@@ -200,6 +200,34 @@ def clean_html(raw):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(raw))).strip()
 
 
+_DESCRIPTION_TAG = re.compile(r"</?(?P<name>[a-zA-Z][\w:-]*)(?=[\s/>])[^>]*>|<[^>]+>")
+_DESCRIPTION_BLOCKS = frozenset({
+    "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "footer", "h1", "h2", "h3",
+    "h4", "h5", "h6", "header", "hr", "li", "main", "ol", "p", "pre", "section", "table", "tr", "ul",
+})
+
+
+def clean_description(raw: str) -> str:
+    """Keep plain-text and HTML block boundaries, but retain legacy spacing around inline tags."""
+    text = _DESCRIPTION_TAG.sub(
+        lambda tag: "\n" if (tag["name"] or "").lower() in _DESCRIPTION_BLOCKS else " ",
+        html_lib.unescape(raw),
+    )
+    return "\n".join(line for raw_line in text.splitlines() if (line := " ".join(raw_line.split())))
+
+
+def _parsed_description(soup: BeautifulSoup) -> str:
+    # The full page already has a DOM; preserve its visible text extraction (including script/style exclusion).
+    for tag in soup.find_all(_DESCRIPTION_BLOCKS):
+        tag.insert_before("\n")
+        tag.insert_after("\n")
+    return clean_description(soup.get_text(" "))
+
+
+def lexical_posting_text(title: str, description: str | None) -> str:
+    return f"{title}\n{' '.join((description or '').split())}"
+
+
 def is_within_max_age(dt):
     if not dt:
         return True
@@ -509,58 +537,135 @@ def skill_pattern(term: str) -> re.Pattern[str]:
     return re.compile(r"(?<![\w+#.])(?:" + "|".join(escaped) + r")(?![\w+#])", re.IGNORECASE)
 
 
-def _skill_patterns(skill: str) -> list[re.Pattern[str]]:
-    return [skill_pattern(term) for term in (skill, *cfg.SKILL_SYNONYMS.get(skill, []))]
+@lru_cache(maxsize=256)
+def _scoring_skill_pattern(skill: str, term: str) -> re.Pattern[str]:
+    pattern = skill_pattern(term)
+    # A specific named skill is not evidence for the broader category embedded in its name.
+    if skill == "api" and term in {"api", "apis"}:
+        return re.compile(r"(?<!\brest\s)(?<!\brestful\s)" + pattern.pattern, pattern.flags)
+    if skill == "sql" and term == "sql":
+        return re.compile(pattern.pattern + r"(?!\s+server\b)", pattern.flags)
+    if skill == "security" and term == "security":
+        return re.compile(r"(?<!\bcloud\s)(?<!\bapplication\s)(?<!\bnetwork\s)" + pattern.pattern, pattern.flags)
+    return pattern
+
+
+def _skill_patterns(skill: str, aliases: Mapping[str, str]) -> list[re.Pattern[str]]:
+    return [_scoring_skill_pattern(skill, term) for term in (skill, *(a for a in aliases if aliases[a] == skill))]
+
+
+_SECTION_HEADINGS = {
+    "required": (
+        "requirements", "required", "required qualifications", "minimum qualifications", "basic qualifications",
+        "must have", "must-haves", "what you bring", "what you'll need", "qualifications",
+        "requisitos", "requisitos obrigatórios", "requisitos mínimos", "requisitos e qualificações", "qualificações",
+        "requisitos y cualificaciones", "requisitos y calificaciones", "cualificaciones", "requisitos indispensables",
+        "requisitos del puesto", "requisitos excluyentes", "requisitos necessários", "o que buscamos",
+    ),
+    "preferred": (
+        "nice to have", "nice-to-have", "preferred", "preferred qualifications", "bonus points", "desirable",
+        "diferenciais", "diferencial", "desejável", "desejáveis", "requisitos desejáveis", "qualificações desejáveis",
+        "deseable", "requisitos deseables", "requisitos preferidos", "cualificaciones deseables",
+        "calificaciones preferidas", "se valorará", "será um diferencial",
+    ),
+    "ignored": (
+        "responsibilities", "key responsibilities", "job responsibilities", "duties",
+        "what you'll do", "what you will do",
+        "responsabilidades", "principais responsabilidades", "atribuições", "atividades",
+        "responsabilidades e atribuições", "o que você vai fazer", "o que você fará", "qué harás", "lo que harás",
+        "funciones", "responsabilidades principales", "responsabilidades del puesto",
+        "about", "about us", "about the company", "about the role", "about the team", "about this role", "who we are",
+        "benefits", "perks", "what we offer", "compensation and benefits", "benefits and perks",
+        "sobre nós", "sobre a empresa", "sobre a vaga",
+        "sobre o cargo", "quem somos", "benefícios", "o que oferecemos", "sobre nosotros", "sobre la empresa",
+        "sobre el puesto", "quiénes somos", "beneficios", "qué ofrecemos", "lo que ofrecemos", "informações adicionais",
+    ),
+}
+_HEADING_SECTIONS = {
+    _normalized_text(heading): section for section, headings in _SECTION_HEADINGS.items() for heading in headings
+}
+_HEADING_LABELS = "|".join(re.escape(label) for label in sorted(_HEADING_SECTIONS, key=len, reverse=True))
+_SECTION_HEADING = re.compile(
+    rf"^(?:[#*>•–—-]+ *)?(?P<bare>{_HEADING_LABELS})(?:[*_]+)? *(?=$|:)"
+    rf"|(?<!\w)(?P<inline>{_HEADING_LABELS})(?:[*_]+)? *(?=:)"
+)
+_LEGACY_PREFERRED = re.compile(r"nice to have|preferred qualifications|bonus points|diferenciais", re.I)
+
+
+def _job_skill_sections(title: str, description: str) -> tuple[str, str]:
+    sections: dict[str, list[str]] = {key: [] for key in ("intro", "required", "preferred", "ignored")}
+    active = "intro"
+    found = set()
+    for raw_line in description.splitlines():
+        line = unicodedata.normalize("NFC", " ".join(raw_line.split()))
+        # Accent removal and Unicode apostrophes allow equivalent headings without altering skill text.
+        heading_line = "".join(c for c in unicodedata.normalize("NFD", line) if not unicodedata.combining(c))
+        heading_line = heading_line.lower().replace("’", "'")
+        start = 0
+        for match in _SECTION_HEADING.finditer(heading_line):
+            sections[active].append(line[start:match.start()])
+            active = _HEADING_SECTIONS[match["bare"] or match["inline"]]
+            found.add(active)
+            start = match.end() + (heading_line[match.end():match.end() + 1] == ":")
+        sections[active].append(line[start:])
+    if not found:
+        text = f"{title}\n{description}"
+        preferred = _LEGACY_PREFERRED.search(text)
+        return (text[:preferred.start()], text[preferred.end():]) if preferred else (text, "")
+    required = sections["required"] if "required" in found else [title, *sections["intro"]]
+    return "\n".join(required), "\n".join(sections["preferred"])
+
+
+_YEARS = r"\b(\d+)\+?\s*(?:years?|anos?|años?)\b"
+_YEARS_GAP = r"[^.\n;•]{0,45}"
+
+
+def _meets_experience(text: str, patterns: list[re.Pattern[str]], years: int | None) -> bool:
+    if years is None:
+        return False
+    # Zero means the skill is known with no stated duration, not that it meets a positive cutoff.
+    return not any(
+        int(match.group(1)) > years
+        for skill_pat in patterns
+        for pattern in (_YEARS + _YEARS_GAP + skill_pat.pattern, skill_pat.pattern + _YEARS_GAP + _YEARS)
+        for match in re.finditer(pattern, text, skill_pat.flags)
+    )
 
 
 def check_exp(text: str, skill: str) -> bool:
-    user_years = cfg.USER_EXPERIENCE_YEARS.get(skill)
-    if user_years is None:
-        return False
-    years_pattern = r"\b(\d+)\+?\s*(?:years|anos)\b"
-    for skill_pat in _skill_patterns(skill):
-        for pattern in (
-            years_pattern + r"[^.\n]{0,45}" + skill_pat.pattern,
-            skill_pat.pattern + r"[^.\n]{0,45}" + years_pattern,
-        ):
-            if any(int(match.group(1)) > user_years for match in re.finditer(pattern, text, skill_pat.flags)):
-                return False
-    return True
+    aliases = cfg.skill_alias_index()
+    key = cfg.canonical_skill(skill, aliases)
+    years = cfg.canonical_experience(cfg.USER_EXPERIENCE_YEARS, aliases).get(key)
+    return _meets_experience(text, _skill_patterns(key, aliases), years)
 
 
 def evaluate_job_fit(title: str, description: str | None, *, resume_text: str | None = None):
-    ft = f"{title}\n{description or ''}"
-    dl = ft.lower()
-    idx = min(
-        [
-            dl.find(mk)
-            for mk in ["nice to have", "preferred qualifications", "bonus points", "diferenciais"]
-            if dl.find(mk) != -1
-        ]
-        or [len(dl)]
-    )
-    req_b, pref_b = ft[:idx], ft[idx:]
-    tot = earned = 0.0
+    req_b, pref_b = _job_skill_sections(title, description or "")
+    aliases = cfg.skill_alias_index()
+    experience = cfg.canonical_experience(cfg.USER_EXPERIENCE_YEARS, aliases)
+    weights: dict[str, float] = {}
+    for skill, weight in cfg.SKILL_WEIGHTS.items():
+        key = cfg.canonical_skill(skill, aliases)
+        weights[key] = max(weights.get(key, weight), weight)
+    tot = earned = preferred_bonus = 0.0
     matched, missing = [], []
-    for sk, bw in cfg.SKILL_WEIGHTS.items():
-        patterns = _skill_patterns(sk)
+    for sk, bw in weights.items():
+        patterns = _skill_patterns(sk, aliases)
+        years = experience.get(sk)
         if any(pattern.search(req_b) for pattern in patterns):
-            w = 1.0 * bw
-            tot += w
-            if check_exp(req_b, sk):
-                earned += w
-                matched.append((sk, w))
-        elif any(pattern.search(pref_b) for pattern in patterns):
+            tot += bw
+            if _meets_experience(req_b, patterns, years):
+                earned += bw
+                matched.append((sk, bw))
+            else:
+                missing.append(sk)
+        elif any(pattern.search(pref_b) for pattern in patterns) and _meets_experience(pref_b, patterns, years):
             w = 0.3 * bw
-            tot += w
-            if cfg.USER_EXPERIENCE_YEARS.get(sk) is not None:
-                earned += w
-                matched.append((sk, w))
-    for tc in cfg.COMMON_TECH_REQUIREMENTS:
-        if tc not in cfg.USER_EXPERIENCE_YEARS and any(pattern.search(ft) for pattern in _skill_patterns(tc)):
-            tot += 0.6
-            missing.append(tc)
-    rs = (earned / max(tot, 4.0)) if tot > 0 else 0.35
+            preferred_bonus += w
+            matched.append((sk, w))
+    base = earned / max(tot, 4.0) if tot > 0 else 0.35
+    rs = min(1.0, base + preferred_bonus / max(tot, 4.0))
+    ft = lexical_posting_text(title, description)
     tf = min(1.0, compute_lexical_overlap(get_full_resume_text() if resume_text is None else resume_text, ft))
     fit = round(((0.70 * rs) + (0.30 * tf)) * 100, 1)
     matched.sort(key=lambda x: x[1], reverse=True)
@@ -630,7 +735,7 @@ def fetch_greenhouse(comp):
             "title": _source_text(it.get("title")),
             "location": _source_text(_source_object(it.get("location")).get("name")),
             "url": _source_text(it.get("absolute_url")),
-            "description": clean_html(_source_text(it.get("content"))),
+            "description": clean_description(_source_text(it.get("content"))),
             "published_dt": dt,
         })
     return out
@@ -652,7 +757,7 @@ def fetch_lever(comp):
             "title": _source_text(it.get("text")),
             "location": _source_text(_source_object(it.get("categories")).get("location")),
             "url": _source_text(it.get("hostedUrl")),
-            "description": clean_html(_source_text(it.get("descriptionPlain") or it.get("description"))),
+            "description": clean_description(_source_text(it.get("descriptionPlain") or it.get("description"))),
             "published_dt": dt,
         })
     return out
@@ -669,7 +774,7 @@ def fetch_ashby(comp):
             "title": _source_text(it.get("title")),
             "location": f"Remote - {loc}" if it.get("isRemote") is True else loc,
             "url": _source_text(it.get("jobUrl")),
-            "description": clean_html(_source_text(it.get("descriptionHtml") or it.get("descriptionPlain"))),
+            "description": clean_description(_source_text(it.get("descriptionHtml") or it.get("descriptionPlain"))),
             "published_dt": None,
         })
     return out
@@ -747,7 +852,7 @@ def fetch_gupy(q):
                             "title": clean_html(h1.get_text(" ")),
                             "location": "Remote - Brazil",
                             "url": jurl,
-                            "description": clean_html(soup.get_text(" "))[:3000],
+                            "description": _parsed_description(soup)[:3000],
                             "published_dt": None,
                         }
                     )
@@ -765,7 +870,7 @@ def fetch_remoteok():
             "title": _source_text(it.get("position")),
             "location": _source_text(it.get("location"), "Worldwide"),
             "url": _source_text(it.get("url")),
-            "description": (f"${smin}/year " if smin else "") + clean_html(_source_text(it.get("description"))),
+            "description": (f"${smin}/year\n" if smin else "") + clean_description(_source_text(it.get("description"))),
             "published_dt": None,
         })
     return out
@@ -785,7 +890,7 @@ def fetch_weworkremotely():
             region_tag = it.find("region")
             reg = region_tag.get_text(strip=True) if region_tag else "Remote - Unspecified"
             desc_tag = it.find("description")
-            dsc = desc_tag.get_text(" ", strip=True) if desc_tag else ""
+            dsc = " ".join(map(str, desc_tag.contents)) if desc_tag else ""
             lnk_m = re.search(r"<link>(https?://[^<]+)</link>", str(it))
             lnk = lnk_m.group(1).strip() if lnk_m else ""
             out.append(
@@ -795,7 +900,7 @@ def fetch_weworkremotely():
                     "title": pts[1].strip() if len(pts) > 1 else pts[0],
                     "location": reg,
                     "url": lnk,
-                    "description": clean_html(dsc),
+                    "description": clean_description(dsc),
                     "published_dt": None,
                 }
             )
@@ -812,7 +917,7 @@ def fetch_jobicy():
             "title": _source_text(it.get("jobTitle")),
             "location": _source_text(it.get("jobGeo"), "LATAM"),
             "url": _source_text(it.get("url")),
-            "description": clean_html(_source_text(it.get("jobDescription"))),
+            "description": clean_description(_source_text(it.get("jobDescription"))),
             "published_dt": None,
         })
     return out
@@ -830,7 +935,7 @@ def fetch_remotive():
                 "title": _source_text(it.get("title")),
                 "location": _source_text(it.get("candidate_required_location")) or "Worldwide",
                 "url": _source_text(it.get("url")),
-                "description": f"{salary}\n{clean_html(_source_text(it.get('description')))}",
+                "description": f"{salary}\n{clean_description(_source_text(it.get('description')))}",
                 "published_dt": None,
             })
     return out
@@ -850,7 +955,7 @@ def fetch_himalayas():
             "title": _source_text(it.get("title")),
             "location": ", ".join(locs) if locs else "Worldwide",
             "url": _source_text(it.get("applicationLink")) or _source_text(it.get("guid")),
-            "description": clean_html(_source_text(it.get("description"))),
+            "description": clean_description(_source_text(it.get("description"))),
             "published_dt": None,
         })
     return out
