@@ -23,6 +23,35 @@ The demo postings and labels are fictional. Use the demo to check that the evalu
 4. For each profile and job pair, apply the same mandatory eligibility filters before comparing scores. These may include title, region, remote work, pay, shift, and posting age. Record why in `reason`. The evaluator uses these fixed eligibility decisions and does not reapply collection or delivery filters. For ineligible pairs, use `eligible=0` and leave `relevance` blank. For eligible pairs, use `eligible=1` and assign `2` for an immediate alert, `1` for the weekly digest, or `0` for an irrelevant job. Give every pair a short reason without looking at the scores. If two reviewers are available, have them label the pairs independently before resolving disagreements.
 5. Keep the holdout labels separate during calibration. Run the demo command with your own files and `--split calibration` first. Use `--split holdout` only after freezing the alternative and the decision criteria. Save the input files and JSON output from each run locally so you can reproduce the results.
 
+## Labeling rubric and reviewer disagreement
+
+Judge each fictional profile and job posting pair from the candidate's perspective. Do not view radar scores, extracted skills, rankings, or alert decisions while labeling.
+
+### 1. Decide eligibility
+
+- Set `eligible=0` and leave `relevance` blank if the posting explicitly conflicts with a mandatory profile constraint, such as location, remote status, or a disclosed salary below the minimum. Record the evidence in `reason`.
+- Set `eligible=1` if no mandatory exclusion applies under the pilot's rules. Agree in advance on how to handle undisclosed pay, unspecified work hours, and other missing information. Missing information is not proof of a conflict.
+
+### 2. Label each eligible pair
+
+| Label | Meaning | Decision rule |
+| --- | --- | --- |
+| `2` | Worth an immediate alert | The posting provides enough evidence that the role and core requirements fit the profile. The candidate would seriously consider applying now. |
+| `1` | Worth a weekly digest | The role is plausible, but a material gap or uncertainty makes it unsuitable for an immediate alert. |
+| `0` | Not worth recommending | The role's core work or a central requirement is incompatible with the profile, or the posting does not provide enough evidence to justify recommending it. |
+
+- **Experience duration:** A skill listed without a duration can satisfy a skill requirement that does not specify years. It is not evidence that an explicit minimum is met. If the role is otherwise plausible, record a near-miss. If the posting clearly makes the unmet requirement non-negotiable, use `0`.
+- **Related technologies:** Do not treat AWS and GCP, or Python and Java, as interchangeable. Treat an alternative as meeting a requirement only if the posting accepts it. Otherwise, a strong match on the rest of the role may still warrant `1`.
+- **Sparse postings:** Do not assign `2` based on a title alone. A credible role summary can justify `1`; a vague title without supporting detail does not.
+- **Example:** A backend profile with two years of Docker experience is a near-miss if the posting asks for three years of Docker and the rest of the role fits. Do not apply that Docker minimum if the posting asks for three years of general backend experience instead.
+
+### 3. Resolve disagreements before looking at scores
+
+1. Copy [`reviewer_labels_template.csv`](reviewer_labels_template.csv) to a separate local file for each reviewer, such as `reviewer_a_labels.csv`. Use a pseudonymous `reviewer_id` such as `reviewer_a`, not a name or email. Enter one row per profile and job pair. Keep these completed files local and retain the original independent decisions and reasons.
+2. Resolve disagreements about eligibility before comparing relevance labels. For a one-point relevance disagreement, prefer the lower label if the evidence remains ambiguous. Record the reason for the final choice.
+3. For a `2` versus `0` disagreement, review the posting and the profile together. Record which requirement or interpretation decided the label.
+4. Copy the final decisions into `labels.csv` using [`labels_template.csv`](labels_template.csv). Do not include `reviewer_id` in that file. Freeze the final labels before opening the scores, and do not revise a label just because a ranking result looks unexpected.
+
 ## Metrics and decision
 
 - The baseline uses the frozen scoring code. Variant A, shown as `unscaled_lexical` in the report, changes only the lexical multiplier, from `1.8` to `1.0`, and keeps the same cap. Both methods rank by rounded fit score, use referrals only as a tiebreaker, and use `job_id` as the final tiebreaker.
