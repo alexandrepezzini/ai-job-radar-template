@@ -63,6 +63,6 @@ Deleting `sanitized_resume.md` from the latest commit does not erase prior versi
 
 ## Offline matching evaluation
 
-The [evaluation kit](avaliacao-job-radar/README.md) compares the pinned production baseline with one lexical scoring variant. It uses fictional profiles and local data, sends no alerts, and does not change the production formula. The protocol is documented in Brazilian Portuguese.
+The [evaluation kit](matching_evaluation/README.md) compares a frozen production baseline with one lexical scoring variant. It uses fictional profiles and local data, sends no alerts, and does not change the production formula.
 
 See [SECURITY.md](SECURITY.md) for private vulnerability reporting and [CHANGELOG.md](CHANGELOG.md) for migration notes.

@@ -1,5 +1,5 @@
 {
-  "suporte_sre": {
+  "support_sre": {
     "resume_text": "Senior Technical Support Engineer. Troubleshoots Linux services and REST APIs, investigates SQL incidents, analyzes logs in Splunk and supports AWS workloads. Familiarity with Kubernetes. Prefers customer-facing incident response.",
     "experience": {"linux": 6, "sql": 5, "rest api": 4, "splunk": 3, "aws": 2, "kubernetes": 0},
     "referrals": {}

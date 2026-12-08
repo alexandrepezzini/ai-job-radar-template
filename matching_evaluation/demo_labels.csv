@@ -1,0 +1,19 @@
+profile_id,job_id,eligible,relevance,reason
+support_sre,D01,1,2,Core support role with a matching tech stack
+support_sre,D02,1,0,Tech stack and type of work do not match
+support_sre,D03,1,0,Lacks IAM and SIEM experience
+support_sre,D04,1,1,Role matches but technical details are sparse
+support_sre,D05,1,0,Software development role with a mismatched tech stack
+support_sre,D06,1,0,Insufficient AWS experience and no IAM experience
+backend,D01,1,0,Support work is outside the profile's focus
+backend,D02,1,2,Tech stack and development work match
+backend,D03,1,0,Security role with a mismatched tech stack
+backend,D04,1,0,Support work is outside the profile's focus
+backend,D05,1,2,Core tech stack and type of work match
+backend,D06,1,0,Lacks cloud and IAM experience
+cloud_security,D01,1,0,Work is outside the profile's security focus
+cloud_security,D02,1,0,Profile does not meet the core backend requirements
+cloud_security,D03,1,2,Core responsibilities and tech stack match
+cloud_security,D04,1,0,Support work is outside the profile's focus
+cloud_security,D05,1,0,Software development is outside the profile's focus
+cloud_security,D06,1,1,Tech stack matches but AWS experience is below the minimum

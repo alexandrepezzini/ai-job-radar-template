@@ -1,23 +1,26 @@
 import io
+import json
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import avaliar
+import evaluate
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+PROFILES = HERE / "profiles.json"
+DEMO_JOBS = HERE / "demo_jobs.csv"
+DEMO_LABELS = HERE / "demo_labels.csv"
 
 
 class ScoringTests(unittest.TestCase):
     def setUp(self):
-        self.cfg, self.engine, self.baseline, self.variant = avaliar.load_engine(REPO)
-        self.cfg.USER_EXPERIENCE_YEARS = {}
+        self.cfg, self.engine, self.baseline, self.variant = evaluate.load_engine()
 
     def fit(self, title, description, resume=""):
         return self.engine["evaluate_job_fit"](title, description, resume_text=resume)
 
-    def test_corrected_support_example_not_alerted(self):
+    def test_corrected_support_example_falls_below_alert_threshold(self):
         title = "Senior Support Engineer"
         description = "Requirements: Strong customer empathy and workflow documentation."
         text = "Senior Support Engineer troubleshooting customer workflows"
@@ -28,7 +31,7 @@ class ScoringTests(unittest.TestCase):
         self.engine["compute_lexical_overlap"] = self.variant
         self.assertEqual(self.fit(title, description, text)["fit_percent"], 33.0)
 
-    def test_pure_lexical_change_keeps_requirements_and_binary_cutoff(self):
+    def test_lexical_change_keeps_requirements_and_binary_cutoff(self):
         cases = [("Requirements: Python and SQL.", {"python": 5, "sql": 5}, 47.5)]
         cases.extend(("Requirements: 5+ years Kubernetes.", exp, 0.0)
                      for exp in ({"kubernetes": 4}, {"kubernetes": 0}, {}))
@@ -49,38 +52,44 @@ class ProtocolTests(unittest.TestCase):
             with (
                 self.subTest(row=row),
                 patch.object(Path, "open", return_value=io.StringIO(f"a,b\n{row}\n")),
-                self.assertRaisesRegex(ValueError, "CSV malformado"),
+                self.assertRaisesRegex(ValueError, "Malformed CSV"),
             ):
-                avaliar.rows(Path("unused.csv"), "a b")
+                evaluate.rows(Path("unused.csv"), "a b")
 
     def test_empty_alert_rate_and_no_relevance_are_undefined(self):
-        result = avaliar.metrics([("test", 10, 0)], threshold=40, baseline_volume=1)
+        result = evaluate.metrics([("test", 10, 0)], threshold=40, baseline_volume=1)
         self.assertIsNone(result["ndcg10"])
         self.assertIsNone(result["threshold"]["irrelevant_rate"])
         self.assertEqual(result["matched_volume"]["irrelevant_rate"], 1.0)
 
     def test_metric_definitions_and_equal_volume(self):
-        result = avaliar.metrics([("j1", 39, 2), ("j2", 30, 1), ("j3", 20, 0)], 40, 2)
+        result = evaluate.metrics([("j1", 39, 2), ("j2", 30, 1), ("j3", 20, 0)], 40, 2)
         self.assertEqual(result["ndcg10"], 1.0)
         self.assertEqual(result["precision5"], 0.2)
         self.assertEqual(result["threshold"]["volume"], 0)
         self.assertEqual(result["matched_volume"], {"volume": 2, "irrelevant": 0, "relevant": 1, "irrelevant_rate": 0})
 
     def test_demo_is_deterministic_for_both_splits_and_cannot_pass_decision_gate(self):
-        profiles, jobs, labels = avaliar.inputs(
-            HERE / "perfis.json", HERE / "vagas_demo.csv", HERE / "rotulos_demo.csv",
-        )
-        for split in ("ajuste", "cego"):
+        profiles, jobs, labels = evaluate.inputs(PROFILES, DEMO_JOBS, DEMO_LABELS)
+        for split in ("calibration", "holdout"):
             with self.subTest(split=split):
-                report = avaliar.evaluate(REPO, profiles, jobs, labels, split)
-                self.assertEqual(report, avaliar.evaluate(REPO, profiles, jobs, labels, split))
+                report = evaluate.evaluate(None, profiles, jobs, labels, split)
+                self.assertEqual(report, evaluate.evaluate(None, profiles, jobs, labels, split))
                 self.assertEqual(report["postings"], 3)
                 self.assertIsNone(report["gates"])
 
+    def test_demo_cli_accepts_calibration_and_holdout(self):
+        for split in ("calibration", "holdout"):
+            args = ["evaluate.py", "--jobs", str(DEMO_JOBS), "--labels", str(DEMO_LABELS), "--split", split]
+            output = io.StringIO()
+            with self.subTest(split=split), patch("sys.argv", args), redirect_stdout(output):
+                evaluate.main()
+                report = json.loads(output.getvalue())
+                self.assertEqual(report["split"], split)
+                self.assertEqual(set(report["per_profile"]), {"support_sre", "backend", "cloud_security"})
+
     def test_partial_label_sheet_is_rejected(self):
-        profiles, jobs, labels = avaliar.inputs(
-            HERE / "perfis.json", HERE / "vagas_demo.csv", HERE / "rotulos_demo.csv",
-        )
+        profiles, jobs, labels = evaluate.inputs(PROFILES, DEMO_JOBS, DEMO_LABELS)
         del labels["backend", "D01"]
-        with self.assertRaisesRegex(ValueError, "Faltam 1 rótulos"):
-            avaliar.evaluate(REPO, profiles, jobs, labels, "ajuste")
+        with self.assertRaisesRegex(ValueError, "Missing 1 label"):
+            evaluate.evaluate(None, profiles, jobs, labels, "calibration")

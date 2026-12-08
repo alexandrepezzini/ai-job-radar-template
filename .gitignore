@@ -8,10 +8,10 @@ uploads/
 *.pdf
 *.csv
 # Only checked-in headers and synthetic evaluation fixtures belong in Git.
-!/avaliacao-job-radar/modelo_vagas.csv
-!/avaliacao-job-radar/modelo_rotulos.csv
-!/avaliacao-job-radar/vagas_demo.csv
-!/avaliacao-job-radar/rotulos_demo.csv
+!/matching_evaluation/jobs_template.csv
+!/matching_evaluation/labels_template.csv
+!/matching_evaluation/demo_jobs.csv
+!/matching_evaluation/demo_labels.csv
 *.docx
 *.doc
 *.rtf
