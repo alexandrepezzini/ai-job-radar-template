@@ -46,6 +46,40 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(self.fit("Backend Engineer", "Requirements: Python and SQL.")["fit_percent"], 45.2)
 
 
+class DiagnosticsTests(unittest.TestCase):
+    def test_hash_and_job_id_order_only_differ_on_exact_ties(self):
+        self.assertEqual(evaluate.production_job_hash(" Exámple  Co ", "ENGINEER"),
+                         evaluate.production_job_hash("example co", "Engineer"))
+        titles = sorted(("Engineer", "Analyst"), key=lambda title: evaluate.production_job_hash("Example", title))
+        jobs = {job_id: {"company": "Example", "title": title} for job_id, title in zip("ab", titles, strict=True)}
+        jobs["c"] = {"company": "Example", "title": "Other"}
+        ranking = [("a", 60.0, 0, 0), ("b", 60.0, 2, 0), ("c", 60.0, 1, 1)]
+        evaluate.sort_ranking(ranking, jobs, production_order=True)
+        self.assertEqual([item[0] for item in ranking], ["c", "b", "a"])
+        self.assertIsNone(evaluate.boundary_tie(ranking, 1))
+        self.assertEqual(evaluate.boundary_tie(ranking, 2), {
+            "cutoff": 2, "score": 60.0, "referrals": 0, "group_size": 2,
+            "last_included": "b", "first_excluded": "a",
+        })
+        self.assertIsNone(evaluate.boundary_tie(ranking, 0))
+        self.assertIsNone(evaluate.boundary_tie(ranking, 3))
+        evaluate.sort_ranking(ranking, jobs, production_order=False)
+        self.assertEqual([item[0] for item in ranking], ["c", "a", "b"])
+
+    def test_company_removal_counts_unique_eligible_postings_and_recomputes_volume(self):
+        profiles, jobs, labels = evaluate.inputs(PROFILES, DEMO_JOBS, DEMO_LABELS)
+        jobs["D02"]["company_group"] = " Example-A "
+        report = evaluate.diagnostics(profiles, jobs, labels, "calibration")
+        reduced = {key: value for key, value in jobs.items() if key not in {"D01", "D02"}}
+        sensitivity = report["company_sensitivity"]
+        self.assertEqual(sensitivity["removed_group"], "example-a")
+        self.assertEqual(sensitivity["eligible_postings"], 2)
+        self.assertEqual(sensitivity["report"], evaluate.evaluate(
+            None, profiles, reduced, labels, "calibration", production_order=True, include_ties=True,
+        ))
+        self.assertTrue(report["inconclusive"])
+
+
 class ProtocolTests(unittest.TestCase):
     def test_csv_rejects_missing_or_extra_fields(self):
         for row in ("one", "one,two,three"):
