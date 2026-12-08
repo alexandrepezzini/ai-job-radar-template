@@ -555,7 +555,17 @@ def _skill_patterns(skill: str, aliases: Mapping[str, str]) -> list[re.Pattern[s
 
 
 _SECTION_HEADINGS = {
+    # Use role summaries as fallback, but prefer explicit requirements when available.
+    "intro": (
+        "about the role", "about this role", "about the position", "about this position",
+        "sobre a vaga", "sobre o cargo", "sobre el puesto", "acerca del puesto",
+    ),
     "required": (
+        "responsibilities & qualifications", "responsibilities and qualifications",
+        "responsibilities & requirements", "responsibilities and requirements",
+        "what you'll do & what you bring", "what you'll do and what you bring",
+        "responsabilidades e qualificações", "responsabilidades e requisitos",
+        "responsabilidades y cualificaciones", "responsabilidades y requisitos", "lo que buscamos",
         "requirements", "required", "required qualifications", "minimum qualifications", "basic qualifications",
         "must have", "must-haves", "what you bring", "what you'll need", "qualifications",
         "requisitos", "requisitos obrigatórios", "requisitos mínimos", "requisitos e qualificações", "qualificações",
@@ -574,20 +584,21 @@ _SECTION_HEADINGS = {
         "responsabilidades", "principais responsabilidades", "atribuições", "atividades",
         "responsabilidades e atribuições", "o que você vai fazer", "o que você fará", "qué harás", "lo que harás",
         "funciones", "responsabilidades principales", "responsabilidades del puesto",
-        "about", "about us", "about the company", "about the role", "about the team", "about this role", "who we are",
+        "about us", "about the company", "about the team", "who we are",
         "benefits", "perks", "what we offer", "compensation and benefits", "benefits and perks",
-        "sobre nós", "sobre a empresa", "sobre a vaga",
-        "sobre o cargo", "quem somos", "benefícios", "o que oferecemos", "sobre nosotros", "sobre la empresa",
-        "sobre el puesto", "quiénes somos", "beneficios", "qué ofrecemos", "lo que ofrecemos", "informações adicionais",
+        "sobre nós", "sobre a empresa", "quem somos", "benefícios", "o que oferecemos",
+        "sobre nosotros", "sobre la empresa", "quiénes somos", "beneficios", "qué ofrecemos", "lo que ofrecemos",
+        "informações adicionais",
     ),
 }
 _HEADING_SECTIONS = {
     _normalized_text(heading): section for section, headings in _SECTION_HEADINGS.items() for heading in headings
 }
 _HEADING_LABELS = "|".join(re.escape(label) for label in sorted(_HEADING_SECTIONS, key=len, reverse=True))
+# Accept list numbers, markup and common emoji prefixes, but only at the start of a line.
 _SECTION_HEADING = re.compile(
-    rf"^(?:[#*>•–—-]+ *)?(?P<bare>{_HEADING_LABELS})(?:[*_]+)? *(?=$|:)"
-    rf"|(?<!\w)(?P<inline>{_HEADING_LABELS})(?:[*_]+)? *(?=:)"
+    rf"^(?:\d+[.)] +|[#*>•_–—\u2600-\u27bf\U0001f000-\U0001faff\ufe0f\u200d-] *)*"
+    rf"(?P<label>{_HEADING_LABELS})(?:[*_]+)? *(?=$|:)"
 )
 _LEGACY_PREFERRED = re.compile(r"nice to have|preferred qualifications|bonus points|diferenciais", re.I)
 
@@ -597,17 +608,17 @@ def _job_skill_sections(title: str, description: str) -> tuple[str, str]:
     active = "intro"
     found = set()
     for raw_line in description.splitlines():
-        line = unicodedata.normalize("NFC", " ".join(raw_line.split()))
-        # Accent removal and Unicode apostrophes allow equivalent headings without altering skill text.
-        heading_line = "".join(c for c in unicodedata.normalize("NFD", line) if not unicodedata.combining(c))
-        heading_line = heading_line.lower().replace("’", "'")
-        start = 0
-        for match in _SECTION_HEADING.finditer(heading_line):
-            sections[active].append(line[start:match.start()])
-            active = _HEADING_SECTIONS[match["bare"] or match["inline"]]
+        line = " ".join(raw_line.split())
+        # Normalize only the label, so Unicode normalization cannot shift the content boundary.
+        label, separator, content = line.partition(":")
+        match = _SECTION_HEADING.fullmatch(_normalized_text(label).replace("’", "'"))
+        if match:
+            active = _HEADING_SECTIONS[match["label"]]
             found.add(active)
-            start = match.end() + (heading_line[match.end():match.end() + 1] == ":")
-        sections[active].append(line[start:])
+            if separator and content.strip():
+                sections[active].append(content.strip())
+        else:
+            sections[active].append(line)
     if not found:
         text = f"{title}\n{description}"
         preferred = _LEGACY_PREFERRED.search(text)
