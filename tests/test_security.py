@@ -1,9 +1,14 @@
 import unittest
 from core_setup import (
-    sanitize_pii, sanitize_untrusted_text, validate_and_extract_upload,
-    extract_recent_roles, is_safe_public_host, parse_linkedin_connections_csv,
+    sanitize_pii,
+    sanitize_untrusted_text,
+    validate_and_extract_upload,
+    extract_recent_roles,
+    is_safe_public_host,
+    parse_linkedin_connections_csv,
 )
 from telegram_commands import handle_command_text
+
 
 class TestSecurityAndArchitecture(unittest.TestCase):
     def test_sanitize_pii_and_candidate_name(self):
@@ -36,7 +41,9 @@ class TestSecurityAndArchitecture(unittest.TestCase):
         self.assertFalse(is_safe_public_host("169.254.169.254"))
 
     def test_linkedin_connections_csv_privacy(self):
-        csv_data = b"First Name,Last Name,Email Address,Company,Position\nJane,Doe,jane@example.com,Atlassian,Staff Engineer\n"
+        csv_data = (
+            b"First Name,Last Name,Email Address,Company,Position\nJane,Doe,jane@example.com,Atlassian,Staff Engineer\n"
+        )
         counts = parse_linkedin_connections_csv(csv_data, "Connections.csv")
         self.assertEqual(counts, {"Atlassian": 1})
         self.assertNotIn("Jane", str(counts))
@@ -52,6 +59,7 @@ class TestSecurityAndArchitecture(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(prof["target_titles"], ["cloud security", "sre"])
         self.assertIn("cloud security", reply)
+
 
 if __name__ == "__main__":
     unittest.main()

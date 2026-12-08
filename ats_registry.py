@@ -51,8 +51,14 @@ def register_boards(found: dict[str, list[str]]) -> list[str]:
     REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=REGISTRY_PATH.parent,
-                                prefix=f".{REGISTRY_PATH.name}.", suffix=".tmp", delete=False) as fh:
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=REGISTRY_PATH.parent,
+            prefix=f".{REGISTRY_PATH.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
             tmp_path = Path(fh.name)
             json.dump(registry, fh, indent=2, sort_keys=True)
             fh.write("\n")

@@ -88,7 +88,9 @@ class PrivacyGuardTests(unittest.TestCase):
 
     def test_setup_fails_without_origin_and_localizes_explanation(self):
         with patch.dict(os.environ, {"LANG": "pt_BR.UTF-8"}, clear=True):
-            with patch.object(core_setup.subprocess, "check_output", side_effect=subprocess.CalledProcessError(2, "git")):
+            with patch.object(
+                core_setup.subprocess, "check_output", side_effect=subprocess.CalledProcessError(2, "git")
+            ):
                 with patch.object(core_setup.requests, "get") as get, redirect_stderr(io.StringIO()) as err:
                     self.assertFalse(core_setup.verify_private_repo_guard())
             get.assert_not_called()

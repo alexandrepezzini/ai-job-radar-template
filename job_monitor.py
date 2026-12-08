@@ -1,6 +1,17 @@
-import os, re, sys, json, time, math, random, hashlib, logging, threading, urllib.parse
+import os
+import re
+import sys
+import json
+import time
+import math
+import random
+import hashlib
+import logging
+import threading
+import urllib.parse
 import html as html_lib
-from datetime import datetime, timezone
+from _thread import LockType
+from datetime import datetime, UTC
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import Counter
 import requests
@@ -16,21 +27,43 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("job_monitor")
 PROTO = "https://"
 
+
 def create_session():
     s = requests.Session()
-    retry = Retry(total=3, backoff_factor=1.2, status_forcelist=tuple((429, 500, 502, 503, 504)), allowed_methods=["GET", "POST"], raise_on_status=False)
+    retry = Retry(
+        total=3,
+        backoff_factor=1.2,
+        status_forcelist=tuple((429, 500, 502, 503, 504)),
+        allowed_methods=["GET", "POST"],
+        raise_on_status=False,
+    )
     ad = HTTPAdapter(max_retries=retry, pool_connections=20, pool_maxsize=20)
     s.mount("http://", ad)
     s.mount(PROTO, ad)
-    s.headers.update({"User-Agent": random.choice(cfg.USER_AGENTS)})
+    # User-agent selection does not protect secrets or authenticate requests.
+    s.headers.update({"User-Agent": random.choice(cfg.USER_AGENTS)})  # noqa: S311
     return s
 
-SESSION = create_session()
-DOMAIN_DELAYS = {".".join(["www", "linkedin", "com"]): (2.8, 4.8), "weworkremotely.com": (1.0, 1.8), "remoteok.com": (1.0, 1.8), "jobicy.com": (1.0, 1.8)}
-_DOMAIN_LOCKS, _DOMAIN_LAST_CALL, _GLOBAL_LOCK = {}, {}, threading.Lock()
-RATE_LIMIT_STATS = Counter()
 
-def safe_get(url, headers=None, timeout=15, max_retries=3):
+SESSION = create_session()
+DOMAIN_DELAYS = {
+    ".".join(["www", "linkedin", "com"]): (2.8, 4.8),
+    "weworkremotely.com": (1.0, 1.8),
+    "remoteok.com": (1.0, 1.8),
+    "jobicy.com": (1.0, 1.8),
+}
+_DOMAIN_LOCKS: dict[str, LockType] = {}
+_DOMAIN_LAST_CALL: dict[str, float] = {}
+_GLOBAL_LOCK = threading.Lock()
+RATE_LIMIT_STATS: Counter[str] = Counter()
+
+
+def safe_get(
+    url: str,
+    headers: dict[str, str] | None = None,
+    timeout: float = 15,
+    max_retries: int = 3,
+) -> requests.Response | None:
     parsed = urllib.parse.urlparse(url)
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or not is_safe_public_host(host):
@@ -41,11 +74,12 @@ def safe_get(url, headers=None, timeout=15, max_retries=3):
     for attempt in range(max_retries):
         with lock:
             now = time.monotonic()
-            wait = random.uniform(min_d, max_d) - (now - _DOMAIN_LAST_CALL.get(host, 0.0))
+            # Throttle jitter is not security-sensitive.
+            wait = random.uniform(min_d, max_d) - (now - _DOMAIN_LAST_CALL.get(host, 0.0))  # noqa: S311
             if wait > 0:
                 time.sleep(wait)
             _DOMAIN_LAST_CALL[host] = time.monotonic()
-        req_headers = {"User-Agent": random.choice(cfg.USER_AGENTS)}
+        req_headers = {"User-Agent": random.choice(cfg.USER_AGENTS)}  # noqa: S311
         if headers:
             req_headers.update(headers)
         try:
@@ -57,7 +91,8 @@ def safe_get(url, headers=None, timeout=15, max_retries=3):
                 r = SESSION.get(next_u, headers=req_headers, timeout=timeout, allow_redirects=False)
             if r.status_code in (429, 999):
                 RATE_LIMIT_STATS[f"{host}:{r.status_code}"] += 1
-                backoff = min(30.0, (2 ** attempt) * 4.0 + random.uniform(1.5, 3.5))
+                # Retry jitter is not security-sensitive.
+                backoff = min(30.0, (2**attempt) * 4.0 + random.uniform(1.5, 3.5))  # noqa: S311
                 logger.warning(f"[RATE LIMIT {r.status_code}] {host} - waiting {backoff:.1f}s")
                 time.sleep(backoff)
                 continue
@@ -68,15 +103,17 @@ def safe_get(url, headers=None, timeout=15, max_retries=3):
             time.sleep(1.0 + attempt)
     return None
 
+
 def load_seen_jobs(fp=cfg.SEEN_JOBS_PATH):
     if not os.path.exists(fp):
         return {}
     try:
-        with open(fp, "r", encoding="utf-8") as f:
+        with open(fp, encoding="utf-8") as f:
             d = json.load(f)
             return d if isinstance(d, dict) else {}
     except Exception:
         return {}
+
 
 def save_seen_jobs(seen, fp=cfg.SEEN_JOBS_PATH):
     tmp = f"{fp}.{os.getpid()}.tmp"
@@ -84,24 +121,30 @@ def save_seen_jobs(seen, fp=cfg.SEEN_JOBS_PATH):
         json.dump(seen, f, ensure_ascii=False, indent=2)
     os.replace(tmp, fp)
 
+
 def compute_job_hash(company, title):
     base_c = re.sub(r"\([^)]*\)", "", company.lower())
     clean_c = re.sub(r"(?:inc|llc|ltd|corp|corporation|sa|s\.a\.|ltda|group|brasil|brazil)\b", "", base_c)
-    return hashlib.sha256(f"{re.sub(r'[^a-z0-9]', '', clean_c)}::{re.sub(r'[^a-z0-9]', '', title.lower())}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(
+        f"{re.sub(r'[^a-z0-9]', '', clean_c)}::{re.sub(r'[^a-z0-9]', '', title.lower())}".encode()
+    ).hexdigest()
+
 
 def clean_html(raw):
     if not raw:
         return ""
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_lib.unescape(raw))).strip()
 
+
 def is_within_max_age(dt):
     if not dt:
         return True
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - dt).days <= cfg.MAX_JOB_AGE_DAYS
+        dt = dt.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - dt).days <= cfg.MAX_JOB_AGE_DAYS
 
-def parse_salary_and_validate(text):
+
+def parse_salary_and_validate(text: str | None) -> tuple[bool, str]:
     if not text:
         return True, "Not disclosed"
     brl_v = []
@@ -117,11 +160,17 @@ def parse_salary_and_validate(text):
         mx = max(brl_v)
         return (mx >= cfg.MIN_SALARY_BRL), (f"R$ {mx:,.0f}/mo" if mx >= cfg.MIN_SALARY_BRL else f"R$ {mx:,.0f}")
     usd_v = []
-    for num, ks, per in re.findall(r"(?:US\$|\$|USD)\s*([0-9,]+)\s*(k|K)?\s*(?:/|\s*per\s*)?(year|yr|annual|month|mo|hour|hr)?", text, re.I):
+    for num, ks, per in re.findall(
+        r"(?:US\$|\$|USD)\s*([0-9,]+)\s*(k|K)?\s*(?:/|\s*per\s*)?(year|yr|annual|month|mo|hour|hr)?", text, re.I
+    ):
         try:
             v = float(num.replace(",", "")) * (1000 if ks else 1)
             pl = (per or "").lower()
-            mo = v * 160 if (pl in ("hour", "hr") or v < 300) else (v / 12.0 if (pl in ("year", "yr", "annual") or v >= 25000) else v)
+            mo = (
+                v * 160
+                if (pl in ("hour", "hr") or v < 300)
+                else (v / 12.0 if (pl in ("year", "yr", "annual") or v >= 25000) else v)
+            )
             if 500 <= mo <= 25000:
                 usd_v.append(mo)
         except ValueError:
@@ -130,6 +179,7 @@ def parse_salary_and_validate(text):
         mx = max(usd_v)
         return (mx >= cfg.MIN_SALARY_USD), (f"~US$ {mx:,.0f}/mo" if mx >= cfg.MIN_SALARY_USD else f"US$ {mx:,.0f}/mo")
     return True, "Not disclosed"
+
 
 def _parse_hour_token(h_str: str, ampm: str = "") -> int:
     h = int(h_str) % 24
@@ -140,6 +190,7 @@ def _parse_hour_token(h_str: str, ampm: str = "") -> int:
         h = 0
     return h
 
+
 def _is_within_window(start_local: float, end_local: float) -> bool:
     s_lim, e_lim = float(cfg.ALLOWED_START_HOUR), float(cfg.ALLOWED_END_HOUR)
     if s_lim <= e_lim:
@@ -149,11 +200,32 @@ def _is_within_window(start_local: float, end_local: float) -> bool:
     in_e = end_local >= s_lim or end_local <= e_lim
     return in_s and in_e
 
-def analyze_and_validate_schedule(text: str) -> tuple[bool, str]:
+
+def analyze_and_validate_schedule(text: str | None) -> tuple[bool, str]:
     if not text:
         return True, "Flexible / async timezone"
-    tz_offsets = getattr(cfg, "TZ_OFFSETS", {"UTC": 0, "GMT": 0, "EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7, "CET": 1, "CEST": 2, "BRT": -3})
-    tz_m = re.search(r"\b(EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|BST|EET|IST|JST|BRT|UTC([+-]\d{1,2})?|GMT([+-]\d{1,2})?)\b", text)
+    tz_offsets = getattr(
+        cfg,
+        "TZ_OFFSETS",
+        {
+            "UTC": 0,
+            "GMT": 0,
+            "EST": -5,
+            "EDT": -4,
+            "CST": -6,
+            "CDT": -5,
+            "MST": -7,
+            "MDT": -6,
+            "PST": -8,
+            "PDT": -7,
+            "CET": 1,
+            "CEST": 2,
+            "BRT": -3,
+        },
+    )
+    tz_m = re.search(
+        r"\b(EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|BST|EET|IST|JST|BRT|UTC([+-]\d{1,2})?|GMT([+-]\d{1,2})?)\b", text
+    )
     if not tz_m:
         return True, "Flexible / async timezone"
     tz_tok = tz_m.group(1).upper()
@@ -162,7 +234,11 @@ def analyze_and_validate_schedule(text: str) -> tuple[bool, str]:
     else:
         job_offset = float(tz_offsets.get(tz_tok, 0))
 
-    shift_m = re.search(r"\b(\d{1,2})(?::\d{2})?\s*(am|pm)?\s*(?:-|to|–|—)\s*(\d{1,2})(?::\d{2})?\s*(am|pm)?\s*(?:EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|BST|BRT|UTC|GMT)\b", text, re.I)
+    shift_m = re.search(
+        r"\b(\d{1,2})(?::\d{2})?\s*(am|pm)?\s*(?:-|to|–|—)\s*(\d{1,2})(?::\d{2})?\s*(am|pm)?\s*(?:EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|BST|BRT|UTC|GMT)\b",
+        text,
+        re.I,
+    )
     if shift_m:
         h1 = _parse_hour_token(shift_m.group(1), shift_m.group(2) or "")
         h2 = _parse_hour_token(shift_m.group(3), shift_m.group(4) or "")
@@ -177,16 +253,29 @@ def analyze_and_validate_schedule(text: str) -> tuple[bool, str]:
         return False, f"Outside availability window: {label}"
     return True, label
 
-def passes_mandatory_filters(title, location, description):
+
+def passes_mandatory_filters(title: str, location: str | None, description: str | None) -> tuple[bool, str]:
     tl, ll, dl = title.lower(), (location or "").lower(), (description or "").lower()
     title_reason = cfg.title_rejection_reason(title)
     if title_reason is not None:
         return False, title_reason
     if cfg.TECH_ANCHORS and not any(re.search(r"\b" + re.escape(ta) + r"\b", dl) for ta in cfg.TECH_ANCHORS):
         return False, "Missing domain technical anchors"
-    strict_blocked = cfg.BLOCKED_LOCATIONS + ["us only", "usa only", "united states only", "uk only", "eu only", "emea only", "canada only", "india only", "apac only"]
+    strict_blocked = cfg.BLOCKED_LOCATIONS + [
+        "us only",
+        "usa only",
+        "united states only",
+        "uk only",
+        "eu only",
+        "emea only",
+        "canada only",
+        "india only",
+        "apac only",
+    ]
     if any(re.search(r"\b" + re.escape(bl) + r"\b", ll) for bl in strict_blocked):
-        if not any(ok in ll for ok in ["brazil", "brasil", "latam", "latin america", "south america", "worldwide", "anywhere"]):
+        if not any(
+            ok in ll for ok in ["brazil", "brasil", "latam", "latin america", "south america", "worldwide", "anywhere"]
+        ):
             return False, f"Blocked location: {ll}"
     for vp in cfg.VISA_BLOCK_PATTERNS:
         if re.search(vp, dl):
@@ -197,7 +286,10 @@ def passes_mandatory_filters(title, location, description):
     rem_body = any(w in dl for w in ["100% remoto", "trabalho remoto", "fully remote", "remote-first", "100% remote"])
     if not (rem_header or rem_body):
         return False, "No explicit remote indicator"
-    geo = any(g in f"{ll} {tl}" for g in cfg.ALLOWED_REMOTE_LOCATIONS) or (ll.strip() in ["remote", "remoto", "home office", "anywhere"] and any(g in dl[:1500] for g in cfg.ALLOWED_REMOTE_LOCATIONS))
+    geo = any(g in f"{ll} {tl}" for g in cfg.ALLOWED_REMOTE_LOCATIONS) or (
+        ll.strip() in ["remote", "remoto", "home office", "anywhere"]
+        and any(g in dl[:1500] for g in cfg.ALLOWED_REMOTE_LOCATIONS)
+    )
     if not geo:
         return False, "Outside allowed remote regions"
     sok, sinfo = parse_salary_and_validate(description)
@@ -207,19 +299,24 @@ def passes_mandatory_filters(title, location, description):
     if not tz_ok:
         return False, tz_info
     return True, sinfo
+
+
 def get_full_resume_text() -> str:
     if os.path.exists("sanitized_resume.md"):
         try:
-            with open("sanitized_resume.md", "r", encoding="utf-8") as f:
+            with open("sanitized_resume.md", encoding="utf-8") as f:
                 return f"{cfg.RESUME_PROFILE_TEXT}\n{f.read()}"
         except Exception:
-            pass
+            # Keep the configured profile when the optional local file cannot be read.
+            return cfg.RESUME_PROFILE_TEXT
     return cfg.RESUME_PROFILE_TEXT
+
 
 def compute_tfidf_cosine(d1, d2):
     def tokenize(txt):
         uni = re.findall(r"[a-z0-9+#.-]{2,}", txt.lower())
-        return uni + [f"{uni[i]}_{uni[i+1]}" for i in range(len(uni) - 1)]
+        return uni + [f"{uni[i]}_{uni[i + 1]}" for i in range(len(uni) - 1)]
+
     t1, t2 = tokenize(d1), tokenize(d2)
     if not t1 or not t2:
         return 0.0
@@ -233,6 +330,7 @@ def compute_tfidf_cosine(d1, d2):
             tf = c2[term]
             score += idf * ((tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * (len(t2) / avgdl))))
     return min(1.0, (score / max_possible) * 1.8) if max_possible > 0 else 0.0
+
 
 def check_exp(dl: str, skill: str) -> bool:
     user_years = cfg.USER_EXPERIENCE_YEARS.get(skill)
@@ -249,10 +347,18 @@ def check_exp(dl: str, skill: str) -> bool:
             return False
     return True
 
+
 def evaluate_job_fit(title, description):
     ft = f"{title}\n{description}"
     dl = ft.lower()
-    idx = min([dl.find(mk) for mk in ["nice to have", "preferred qualifications", "bonus points", "diferenciais"] if dl.find(mk) != -1] or [len(dl)])
+    idx = min(
+        [
+            dl.find(mk)
+            for mk in ["nice to have", "preferred qualifications", "bonus points", "diferenciais"]
+            if dl.find(mk) != -1
+        ]
+        or [len(dl)]
+    )
     req_b, pref_b = dl[:idx], dl[idx:]
     tot = earned = 0.0
     matched, missing = [], []
@@ -281,7 +387,14 @@ def evaluate_job_fit(title, description):
     fit = round(((0.70 * rs) + (0.30 * tf)) * 100, 1)
     matched.sort(key=lambda x: x[1], reverse=True)
     top_ats = list(dict.fromkeys(s.upper() if len(s) <= 4 else s.title() for s, _ in matched))[:5]
-    return {"fit_percent": fit, "req_percent": round(rs * 100, 1), "tfidf_percent": round(tf * 100, 1), "top_ats": top_ats, "missing": list(dict.fromkeys(missing))[:5]}
+    return {
+        "fit_percent": fit,
+        "req_percent": round(rs * 100, 1),
+        "tfidf_percent": round(tf * 100, 1),
+        "top_ats": top_ats,
+        "missing": list(dict.fromkeys(missing))[:5],
+    }
+
 
 def fetch_greenhouse(comp):
     out = []
@@ -290,10 +403,23 @@ def fetch_greenhouse(comp):
         for it in r.json().get("jobs", []):
             dt = None
             if it.get("updated_at"):
-                try: dt = datetime.fromisoformat(it["updated_at"].replace("Z", "+00:00"))
-                except ValueError: pass
-            out.append({"source": "Greenhouse", "company": comp.capitalize(), "title": it.get("title", ""), "location": (it.get("location") or {}).get("name", ""), "url": it.get("absolute_url", ""), "description": clean_html(it.get("content", "")), "published_dt": dt})
+                try:
+                    dt = datetime.fromisoformat(it["updated_at"].replace("Z", "+00:00"))
+                except ValueError:
+                    pass
+            out.append(
+                {
+                    "source": "Greenhouse",
+                    "company": comp.capitalize(),
+                    "title": it.get("title", ""),
+                    "location": (it.get("location") or {}).get("name", ""),
+                    "url": it.get("absolute_url", ""),
+                    "description": clean_html(it.get("content", "")),
+                    "published_dt": dt,
+                }
+            )
     return out
+
 
 def fetch_lever(comp):
     out = []
@@ -301,9 +427,20 @@ def fetch_lever(comp):
     if r and r.status_code == 200:
         for it in r.json():
             ms = it.get("createdAt")
-            dt = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc) if ms else None
-            out.append({"source": "Lever", "company": comp.capitalize(), "title": it.get("text", ""), "location": (it.get("categories") or {}).get("location", ""), "url": it.get("hostedUrl", ""), "description": clean_html(it.get("descriptionPlain") or it.get("description", "")), "published_dt": dt})
+            dt = datetime.fromtimestamp(ms / 1000.0, tz=UTC) if ms else None
+            out.append(
+                {
+                    "source": "Lever",
+                    "company": comp.capitalize(),
+                    "title": it.get("text", ""),
+                    "location": (it.get("categories") or {}).get("location", ""),
+                    "url": it.get("hostedUrl", ""),
+                    "description": clean_html(it.get("descriptionPlain") or it.get("description", "")),
+                    "published_dt": dt,
+                }
+            )
     return out
+
 
 def fetch_ashby(comp):
     out = []
@@ -311,53 +448,120 @@ def fetch_ashby(comp):
     if r and r.status_code == 200:
         for it in r.json().get("jobs", []):
             loc = ("Remote - " + it.get("location", "")) if it.get("isRemote") else it.get("location", "")
-            out.append({"source": "Ashby", "company": comp.capitalize(), "title": it.get("title", ""), "location": loc, "url": it.get("jobUrl", ""), "description": clean_html(it.get("descriptionHtml") or it.get("descriptionPlain", "")), "published_dt": None})
+            out.append(
+                {
+                    "source": "Ashby",
+                    "company": comp.capitalize(),
+                    "title": it.get("title", ""),
+                    "location": loc,
+                    "url": it.get("jobUrl", ""),
+                    "description": clean_html(it.get("descriptionHtml") or it.get("descriptionPlain", "")),
+                    "published_dt": None,
+                }
+            )
     return out
+
 
 def fetch_smartrecruiters(comp):
     out = []
-    r = safe_get(PROTO + ".".join(["api", "smartrecruiters", "com"]) + f"/v1/companies/{comp}/postings?limit=100", timeout=15)
+    r = safe_get(
+        PROTO + ".".join(["api", "smartrecruiters", "com"]) + f"/v1/companies/{comp}/postings?limit=100", timeout=15
+    )
     if r and r.status_code == 200:
         for it in r.json().get("content", []):
             lo = it.get("location") or {}
             loc = ("Remote " if lo.get("remote") else "") + f"{lo.get('city', '')} {lo.get('country', '')}".strip()
-            out.append({"source": "SmartRecruiters", "company": comp.capitalize(), "title": it.get("name", ""), "location": loc, "url": PROTO + ".".join(["jobs", "smartrecruiters", "com"]) + f"/{comp}/{it.get('id', '')}", "description": f"{it.get('name', '')} {loc}", "published_dt": None})
+            out.append(
+                {
+                    "source": "SmartRecruiters",
+                    "company": comp.capitalize(),
+                    "title": it.get("name", ""),
+                    "location": loc,
+                    "url": PROTO + ".".join(["jobs", "smartrecruiters", "com"]) + f"/{comp}/{it.get('id', '')}",
+                    "description": f"{it.get('name', '')} {loc}",
+                    "published_dt": None,
+                }
+            )
     return out
+
 
 def fetch_workday(ep):
     out = []
     try:
-        r = SESSION.post(ep["url"], json={"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "Engineer"}, headers={"Content-Type": "application/json"}, timeout=15)
+        r = SESSION.post(
+            ep["url"],
+            json={"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "Engineer"},
+            headers={"Content-Type": "application/json"},
+            timeout=15,
+        )
         if r.status_code == 200:
             for it in r.json().get("jobPostings", []):
-                out.append({"source": "Workday", "company": ep["company"], "title": it.get("title", ""), "location": it.get("locationsText", ""), "url": ep["base"] + it.get("externalPath", ""), "description": f"{it.get('title', '')} {it.get('locationsText', '')} Remote", "published_dt": None})
+                out.append(
+                    {
+                        "source": "Workday",
+                        "company": ep["company"],
+                        "title": it.get("title", ""),
+                        "location": it.get("locationsText", ""),
+                        "url": ep["base"] + it.get("externalPath", ""),
+                        "description": f"{it.get('title', '')} {it.get('locationsText', '')} Remote",
+                        "published_dt": None,
+                    }
+                )
     except Exception:
-        pass
+        # Keep any postings parsed before the response failed.
+        return out
     return out
+
 
 def fetch_gupy(q):
     out = []
     portal_host = ".".join(["portal", "gupy", "io"])
-    r = safe_get(f"{PROTO}{portal_host}/vagas?searchTerm={urllib.parse.quote(q)}&workplaceType=remote", headers={"Accept": "text/html"}, timeout=15)
+    r = safe_get(
+        f"{PROTO}{portal_host}/vagas?searchTerm={urllib.parse.quote(q)}&workplaceType=remote",
+        headers={"Accept": "text/html"},
+        timeout=15,
+    )
     if r and r.status_code == 200:
-        for jurl in list(dict.fromkeys(re.findall(r'https://[a-z0-9-]+\.gupy\.io/job/[A-Za-z0-9_=+-]+', r.text)))[:10]:
+        for jurl in list(dict.fromkeys(re.findall(r"https://[a-z0-9-]+\.gupy\.io/job/[A-Za-z0-9_=+-]+", r.text)))[:10]:
             rj = safe_get(jurl, timeout=10)
             if rj and rj.status_code == 200:
                 soup = BeautifulSoup(rj.text, "html.parser")
                 h1 = soup.find("h1")
                 if h1:
-                    out.append({"source": "Gupy", "company": urllib.parse.urlparse(jurl).netloc.split(".")[0].capitalize(), "title": clean_html(h1.get_text(" ")), "location": "Remote - Brazil", "url": jurl, "description": clean_html(soup.get_text(" "))[:3000], "published_dt": None})
+                    out.append(
+                        {
+                            "source": "Gupy",
+                            "company": urllib.parse.urlparse(jurl).netloc.split(".")[0].capitalize(),
+                            "title": clean_html(h1.get_text(" ")),
+                            "location": "Remote - Brazil",
+                            "url": jurl,
+                            "description": clean_html(soup.get_text(" "))[:3000],
+                            "published_dt": None,
+                        }
+                    )
     return out
+
 
 def fetch_remoteok():
     out = []
     r = safe_get(PROTO + "remoteok.com" + "/api", timeout=15)
     if r and r.status_code == 200:
         data = r.json()
-        for it in (data[1:] if isinstance(data, list) else []):
+        for it in data[1:] if isinstance(data, list) else []:
             smin = it.get("salary_min") or ""
-            out.append({"source": "RemoteOK", "company": it.get("company", ""), "title": it.get("position", ""), "location": it.get("location", "Worldwide"), "url": it.get("url", ""), "description": (f"${smin}/year " if smin else "") + clean_html(it.get("description", "")), "published_dt": None})
+            out.append(
+                {
+                    "source": "RemoteOK",
+                    "company": it.get("company", ""),
+                    "title": it.get("position", ""),
+                    "location": it.get("location", "Worldwide"),
+                    "url": it.get("url", ""),
+                    "description": (f"${smin}/year " if smin else "") + clean_html(it.get("description", "")),
+                    "published_dt": None,
+                }
+            )
     return out
+
 
 def fetch_weworkremotely():
     out = []
@@ -365,45 +569,93 @@ def fetch_weworkremotely():
     if r and r.status_code == 200:
         soup = BeautifulSoup(r.text, "html.parser")
         for it in soup.find_all("item")[:25]:
-            raw_t = it.find("title").get_text(strip=True) if it.find("title") else ""
+            title_tag = it.find("title")
+            raw_t = title_tag.get_text(strip=True) if title_tag else ""
             pts = raw_t.split(":", 1)
-            reg = it.find("region").get_text(strip=True) if it.find("region") else "Remote - Unspecified"
-            dsc = it.find("description").get_text(" ", strip=True) if it.find("description") else ""
+            region_tag = it.find("region")
+            reg = region_tag.get_text(strip=True) if region_tag else "Remote - Unspecified"
+            desc_tag = it.find("description")
+            dsc = desc_tag.get_text(" ", strip=True) if desc_tag else ""
             lnk_m = re.search(r"<link>(https?://[^<]+)</link>", str(it))
             lnk = lnk_m.group(1).strip() if lnk_m else ""
-            out.append({"source": "WeWorkRemotely", "company": pts[0].strip() if len(pts) > 1 else "WWR", "title": pts[1].strip() if len(pts) > 1 else pts[0], "location": reg, "url": lnk, "description": clean_html(dsc), "published_dt": None})
+            out.append(
+                {
+                    "source": "WeWorkRemotely",
+                    "company": pts[0].strip() if len(pts) > 1 else "WWR",
+                    "title": pts[1].strip() if len(pts) > 1 else pts[0],
+                    "location": reg,
+                    "url": lnk,
+                    "description": clean_html(dsc),
+                    "published_dt": None,
+                }
+            )
     return out
+
 
 def fetch_jobicy():
     out = []
     r = safe_get(PROTO + "jobicy.com" + "/api/v2/remote-jobs?count=50&geo=latam", timeout=15)
     if r and r.status_code == 200:
         for it in r.json().get("jobs", []):
-            out.append({"source": "Jobicy LATAM", "company": it.get("companyName", ""), "title": it.get("jobTitle", ""), "location": it.get("jobGeo", "LATAM"), "url": it.get("url", ""), "description": clean_html(it.get("jobDescription", "")), "published_dt": None})
+            out.append(
+                {
+                    "source": "Jobicy LATAM",
+                    "company": it.get("companyName", ""),
+                    "title": it.get("jobTitle", ""),
+                    "location": it.get("jobGeo", "LATAM"),
+                    "url": it.get("url", ""),
+                    "description": clean_html(it.get("jobDescription", "")),
+                    "published_dt": None,
+                }
+            )
     return out
+
 
 def fetch_remotive():
     out = []
     for cat in ("customer-support", "devops-sysadmin", "software-dev"):
         r = safe_get(PROTO + "remotive.com" + f"/api/remote-jobs?category={cat}&limit=40", timeout=15)
         if r and r.status_code == 200:
-            for it in (r.json().get("jobs") or []):
-                out.append({"source": "Remotive (USD)", "company": it.get("company_name", "Remotive"), "title": it.get("title", ""), "location": it.get("candidate_required_location") or "Worldwide", "url": it.get("url", ""), "description": f"{it.get('salary', '')}\n{clean_html(it.get('description', ''))}", "published_dt": None})
+            for it in r.json().get("jobs") or []:
+                out.append(
+                    {
+                        "source": "Remotive (USD)",
+                        "company": it.get("company_name", "Remotive"),
+                        "title": it.get("title", ""),
+                        "location": it.get("candidate_required_location") or "Worldwide",
+                        "url": it.get("url", ""),
+                        "description": f"{it.get('salary', '')}\n{clean_html(it.get('description', ''))}",
+                        "published_dt": None,
+                    }
+                )
     return out
+
 
 def fetch_himalayas():
     out = []
     r = safe_get(PROTO + "himalayas.app" + "/jobs/api?limit=50", timeout=15)
     if r and r.status_code == 200:
-        for it in (r.json().get("jobs") or []):
+        for it in r.json().get("jobs") or []:
             locs = it.get("locationRestrictions") or []
-            out.append({"source": "Himalayas (USD)", "company": it.get("companyName", "Himalayas"), "title": it.get("title", ""), "location": ", ".join(locs) if locs else "Worldwide", "url": it.get("applicationLink") or it.get("guid", ""), "description": clean_html(it.get("description", "")), "published_dt": None})
+            out.append(
+                {
+                    "source": "Himalayas (USD)",
+                    "company": it.get("companyName", "Himalayas"),
+                    "title": it.get("title", ""),
+                    "location": ", ".join(locs) if locs else "Worldwide",
+                    "url": it.get("applicationLink") or it.get("guid", ""),
+                    "description": clean_html(it.get("description", "")),
+                    "published_dt": None,
+                }
+            )
     return out
+
 
 def fetch_linkedin(q, loc):
     out = []
     li_host = ".".join(["www", "linkedin", "com"])
-    url = f"{PROTO}{li_host}/jobs-guest/jobs/api/seeMoreJobPostings/search?{urllib.parse.urlencode({'keywords': q, 'location': loc, 'f_WT': '2', 'f_TPR': 'r2592000', 'start': 0})}"
+    query = urllib.parse.urlencode({"keywords": q, "location": loc, "f_WT": "2", "f_TPR": "r2592000", "start": 0})
+    url = f"{PROTO}{li_host}/jobs-guest/jobs/api/seeMoreJobPostings/search?{query}"
     r = safe_get(url, timeout=15)
     if r and r.status_code == 200:
         for card in re.findall(r"<li[^>]*>(.*?)</li>", r.text, re.S):
@@ -411,12 +663,24 @@ def fetch_linkedin(q, loc):
             cm_m = re.search(r"base-search-card__subtitle[^>]*>(.*?)</h4>", card, re.S)
             um_m = re.search(r'href="([^"]*linkedin\.com/jobs/view/[^"?]+)', card)
             if tm_m and cm_m and um_m:
-                out.append({"source": "LinkedIn", "company": clean_html(cm_m.group(1)), "title": clean_html(tm_m.group(1)), "location": f"Remote - {loc}", "url": um_m.group(1), "description": f"{clean_html(tm_m.group(1))} {clean_html(cm_m.group(1))} Remote {loc}", "published_dt": None})
+                out.append(
+                    {
+                        "source": "LinkedIn",
+                        "company": clean_html(cm_m.group(1)),
+                        "title": clean_html(tm_m.group(1)),
+                        "location": f"Remote - {loc}",
+                        "url": um_m.group(1),
+                        "description": f"{clean_html(tm_m.group(1))} {clean_html(cm_m.group(1))} Remote {loc}",
+                        "published_dt": None,
+                    }
+                )
     return out
+
 
 def send_email_digest(subject: str, body: str) -> bool:
     import smtplib
     from email.message import EmailMessage
+
     u, p = os.environ.get("GMAIL_USER", ""), os.environ.get("GMAIL_APP_PASSWORD", "")
     if not (u and p):
         return False
@@ -432,13 +696,18 @@ def send_email_digest(subject: str, body: str) -> bool:
         logger.error(f"Email error: {type(e).__name__}")
         return False
 
+
 def send_telegram(token, chat_id, job, fit, sal, tz):
     c, t, u = job["company"], job["title"], (job.get("url") or "").strip()
     if not u.startswith(PROTO):
         return False
     ats = ", ".join(fit["top_ats"]) or "Technical Skills"
     mis = ", ".join(fit["missing"]) or "None"
-    conn_cnt = sum(v for k, v in getattr(cfg, "NETWORK_CONNECTIONS", {}).items() if k.lower() in c.lower() or c.lower() in k.lower())
+    conn_cnt = sum(
+        v
+        for k, v in getattr(cfg, "NETWORK_CONNECTIONS", {}).items()
+        if k.lower() in c.lower() or c.lower() in k.lower()
+    )
     net_line = f"<b>Referral Network:</b> {conn_cnt} LinkedIn connection(s) at this company!\n" if conn_cnt else ""
     msg = (
         f"<b>NEW JOB MATCH ({fit['fit_percent']}% FIT)</b>\n"
@@ -452,14 +721,20 @@ def send_telegram(token, chat_id, job, fit, sal, tz):
         f"<a href='{html_lib.escape(u)}'>Apply now</a>"
     )
     try:
-        r = SESSION.post(PROTO + "api.telegram.org" + f"/bot{token}/sendMessage", json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=15)
+        r = SESSION.post(
+            PROTO + "api.telegram.org" + f"/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True},
+            timeout=15,
+        )
         return r.status_code == 200
     except Exception:
         return False
+
+
 def build_upskilling_summary(evaluated_jobs: list) -> str:
     if not evaluated_jobs:
         return ""
-    gap_counts = Counter()
+    gap_counts: Counter[str] = Counter()
     for item in evaluated_jobs:
         for m in item.get("missing", []):
             gap_counts[m.upper()] += 1
@@ -472,6 +747,7 @@ def build_upskilling_summary(evaluated_jobs: list) -> str:
         lines.append(f"{i}. {sk} — missing in {round((cnt / tot) * 100, 1)}% of roles")
     return "\n".join(lines)
 
+
 def run_monitor():
     enforce_private_actions_guard()
     prof = cfg.load_runtime_profile()
@@ -481,13 +757,27 @@ def run_monitor():
 
     tasks = []
     with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as ex:
-        for c in cfg.ATS_BOARDS["greenhouse"]: tasks.append(ex.submit(fetch_greenhouse, c))
-        for c in cfg.ATS_BOARDS["lever"]: tasks.append(ex.submit(fetch_lever, c))
-        for c in cfg.ATS_BOARDS["ashby"]: tasks.append(ex.submit(fetch_ashby, c))
-        for c in cfg.EMPRESAS_SMARTRECRUITERS: tasks.append(ex.submit(fetch_smartrecruiters, c))
-        for w in cfg.WORKDAY_ENDPOINTS: tasks.append(ex.submit(fetch_workday, w))
-        for q in cfg.GUPY_SHORT_QUERIES: tasks.append(ex.submit(fetch_gupy, q))
-        tasks.extend([ex.submit(fetch_remoteok), ex.submit(fetch_weworkremotely), ex.submit(fetch_jobicy), ex.submit(fetch_remotive), ex.submit(fetch_himalayas)])
+        for c in cfg.ATS_BOARDS["greenhouse"]:
+            tasks.append(ex.submit(fetch_greenhouse, c))
+        for c in cfg.ATS_BOARDS["lever"]:
+            tasks.append(ex.submit(fetch_lever, c))
+        for c in cfg.ATS_BOARDS["ashby"]:
+            tasks.append(ex.submit(fetch_ashby, c))
+        for c in cfg.EMPRESAS_SMARTRECRUITERS:
+            tasks.append(ex.submit(fetch_smartrecruiters, c))
+        for w in cfg.WORKDAY_ENDPOINTS:
+            tasks.append(ex.submit(fetch_workday, w))
+        for q in cfg.GUPY_SHORT_QUERIES:
+            tasks.append(ex.submit(fetch_gupy, q))
+        tasks.extend(
+            [
+                ex.submit(fetch_remoteok),
+                ex.submit(fetch_weworkremotely),
+                ex.submit(fetch_jobicy),
+                ex.submit(fetch_remotive),
+                ex.submit(fetch_himalayas),
+            ]
+        )
         for lq in cfg.LINKEDIN_BOOLEAN_QUERIES:
             tasks.append(ex.submit(fetch_linkedin, lq, prof.get("target_region") or "Brazil"))
         raw_jobs = [j for f in as_completed(tasks) for j in (f.result() or [])]
@@ -496,43 +786,69 @@ def run_monitor():
     sent, evaluated_jobs, approved_jobs, seen_round = 0, [], [], set()
     for j in raw_jobs:
         c, t = (j.get("company") or "").strip(), (j.get("title") or "").strip()
-        if not c or not t or not j.get("url"): continue
+        if not c or not t or not j.get("url"):
+            continue
         h = compute_job_hash(c, t)
-        if h in seen or h in seen_round: continue
+        if h in seen or h in seen_round:
+            continue
         seen_round.add(h)
-        if not is_within_max_age(j.get("published_dt")): continue
+        if not is_within_max_age(j.get("published_dt")):
+            continue
         ok, sal = passes_mandatory_filters(t, j.get("location", ""), j.get("description", ""))
-        if not ok: continue
+        if not ok:
+            continue
         fit = evaluate_job_fit(t, j.get("description", ""))
         evaluated_jobs.append({"hash": h, "missing": fit["missing"]})
-        if fit["fit_percent"] < cfg.MIN_FIT_PERCENT: continue
-        approved_jobs.append((fit["fit_percent"], h, c, t, j, fit, sal, analyze_and_validate_schedule(j.get("description", ""))[1]))
+        if fit["fit_percent"] < cfg.MIN_FIT_PERCENT:
+            continue
+        approved_jobs.append(
+            (fit["fit_percent"], h, c, t, j, fit, sal, analyze_and_validate_schedule(j.get("description", ""))[1])
+        )
 
     approved_jobs.sort(key=lambda x: x[0], reverse=True)
     for fit_pct, h, c, t, j, fit, sal, tz in approved_jobs:
         if use_email:
             email_lines.append(f"[{fit_pct}% FIT] {c} - {t} ({j['location']}) | Salary: {sal} | Apply: {j['url']}")
-            seen[h] = {"company": c, "title": t, "ts": datetime.now(timezone.utc).isoformat()}
+            seen[h] = {"company": c, "title": t, "ts": datetime.now(UTC).isoformat()}
             sent += 1
         elif tok and cid and send_telegram(tok, cid, j, fit, sal, tz):
-            seen[h] = {"company": c, "title": t, "ts": datetime.now(timezone.utc).isoformat()}
+            seen[h] = {"company": c, "title": t, "ts": datetime.now(UTC).isoformat()}
             sent += 1
             time.sleep(0.4)
 
     upskill_txt = build_upskilling_summary(evaluated_jobs)
     if use_email:
         if email_lines:
-            send_email_digest(f"AI Job Radar: {len(email_lines)} new job matches", "\n\n".join(email_lines) + (f"\n\n---\n{upskill_txt}" if upskill_txt else ""))
+            send_email_digest(
+                f"AI Job Radar: {len(email_lines)} new job matches",
+                "\n\n".join(email_lines) + (f"\n\n---\n{upskill_txt}" if upskill_txt else ""),
+            )
         else:
-            send_email_digest("AI Job Radar: Scan completed (No new matches)", f"Checked {len(raw_jobs)} postings. No new matches today.\n\n{upskill_txt}")
+            send_email_digest(
+                "AI Job Radar: Scan completed (No new matches)",
+                f"Checked {len(raw_jobs)} postings. No new matches today.\n\n{upskill_txt}",
+            )
     elif tok and cid:
         if sent == 0:
-            SESSION.post(PROTO + "api.telegram.org" + f"/bot{tok}/sendMessage", json={"chat_id": cid, "text": f"<b>SCAN COMPLETED — NO NEW MATCHES</b>\n<i>Checked {len(raw_jobs)} postings.</i>", "parse_mode": "HTML"}, timeout=15)
+            SESSION.post(
+                PROTO + "api.telegram.org" + f"/bot{tok}/sendMessage",
+                json={
+                    "chat_id": cid,
+                    "text": f"<b>SCAN COMPLETED — NO NEW MATCHES</b>\n<i>Checked {len(raw_jobs)} postings.</i>",
+                    "parse_mode": "HTML",
+                },
+                timeout=15,
+            )
         if upskill_txt:
-            SESSION.post(PROTO + "api.telegram.org" + f"/bot{tok}/sendMessage", json={"chat_id": cid, "text": f"<pre>{html_lib.escape(upskill_txt)}</pre>", "parse_mode": "HTML"}, timeout=15)
+            SESSION.post(
+                PROTO + "api.telegram.org" + f"/bot{tok}/sendMessage",
+                json={"chat_id": cid, "text": f"<pre>{html_lib.escape(upskill_txt)}</pre>", "parse_mode": "HTML"},
+                timeout=15,
+            )
 
     save_seen_jobs(seen)
     logger.info(f"Completed. Sent: {sent}")
+
 
 if __name__ == "__main__":
     run_monitor()

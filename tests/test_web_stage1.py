@@ -5,7 +5,6 @@ import unittest
 from contextlib import ExitStack
 from email.message import Message
 from http.server import HTTPServer
-from types import SimpleNamespace
 from unittest.mock import Mock, mock_open, patch
 
 import web_setup
@@ -19,7 +18,7 @@ POST_PATHS = ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-
 
 def make_handler(path, headers=(), body=b""):
     handler = object.__new__(web_setup.SetupHandler)
-    handler.server = SimpleNamespace(server_port=8765, setup_token=TOKEN)
+    handler.server = Mock(spec=web_setup.SetupServer, server_port=8765, setup_token=TOKEN)
     handler.path = path
     handler.headers = Message()
     for key, value in headers:
@@ -41,9 +40,10 @@ def read_response(handler):
 
 class WebStage1Tests(unittest.TestCase):
     def test_server_issues_one_distinct_token_per_start(self):
-        with patch.object(HTTPServer, "__init__") as init, patch.object(
-            web_setup.secrets, "token_urlsafe", side_effect=["first", "second"]
-        ) as generate:
+        with (
+            patch.object(HTTPServer, "__init__") as init,
+            patch.object(web_setup.secrets, "token_urlsafe", side_effect=["first", "second"]) as generate,
+        ):
             first = web_setup.SetupServer(("127.0.0.1", 8765))
             second = web_setup.SetupServer(("127.0.0.1", 8765))
         self.assertEqual((first.setup_token, second.setup_token), ("first", "second"))
@@ -53,8 +53,11 @@ class WebStage1Tests(unittest.TestCase):
 
     def test_invalid_bootstrap_never_renders_the_profile(self):
         cases = (
-            ("/", HOST), ("/?token=wrong", HOST), ("/?token=%C3%A9", HOST),
-            (f"/?token={TOKEN}&token=", HOST), (f"/?token={TOKEN}", "external.invalid:8765"),
+            ("/", HOST),
+            ("/?token=wrong", HOST),
+            ("/?token=%C3%A9", HOST),
+            (f"/?token={TOKEN}&token=", HOST),
+            (f"/?token={TOKEN}", "external.invalid:8765"),
             (f"/?token={TOKEN}", "localhost:9999"),
         )
         for path, host in cases:
@@ -70,12 +73,18 @@ class WebStage1Tests(unittest.TestCase):
 
     def test_get_serves_script_nonce_and_protective_headers(self):
         handler = make_handler(f"/?token={TOKEN}", [("Host", "localhost:8765")])
-        with patch.object(web_setup.os.path, "exists", return_value=False), patch("sys.stderr", new_callable=io.StringIO) as log:
+        with (
+            patch.object(web_setup.os.path, "exists", return_value=False),
+            patch("sys.stderr", new_callable=io.StringIO) as log,
+        ):
             handler.do_GET()
         status, headers, body = read_response(handler)
         self.assertEqual(status, 200)
         self.assertEqual(log.getvalue(), "")
-        nonce = re.search(r'<script nonce="([\w-]+)">', body)[1]
+        script = re.search(r'<script nonce="([\w-]+)">', body)
+        if script is None:
+            self.fail("Expected a script with a CSP nonce")
+        nonce = script[1]
         csp = headers["content-security-policy"]
         self.assertIn(f"script-src 'nonce-{nonce}';", csp)
         self.assertIn("frame-ancestors 'none'", csp)
@@ -91,7 +100,10 @@ class WebStage1Tests(unittest.TestCase):
             self.assertIn(f"setupPost('{path}'", body)
 
     def test_all_posts_require_token_before_reading_body(self):
-        with patch.object(web_setup, "BytesParser") as parser, patch.object(web_setup, "push_secrets_and_trigger") as push:
+        with (
+            patch.object(web_setup, "BytesParser") as parser,
+            patch.object(web_setup, "push_secrets_and_trigger") as push,
+        ):
             for path in POST_PATHS:
                 with self.subTest(path=path):
                     handler = make_handler(path, [("Host", HOST)])
@@ -103,7 +115,10 @@ class WebStage1Tests(unittest.TestCase):
 
     def test_inconsistent_post_metadata_is_rejected_before_body_read(self):
         handler = make_handler("/", [("Host", HOST), ("X-Setup-Token", TOKEN), ("Origin", "https://external.invalid")])
-        with patch.object(web_setup, "BytesParser") as parser, patch.object(web_setup, "push_secrets_and_trigger") as push:
+        with (
+            patch.object(web_setup, "BytesParser") as parser,
+            patch.object(web_setup, "push_secrets_and_trigger") as push,
+        ):
             handler.do_POST()
         status, headers, body = read_response(handler)
         self.assertEqual(status, 403)
@@ -114,7 +129,7 @@ class WebStage1Tests(unittest.TestCase):
         push.assert_not_called()
 
     def test_post_authorization_metadata(self):
-        cases = (
+        cases: tuple[tuple[list[tuple[str, str]], bool], ...] = (
             ([], True),
             ([("Origin", ORIGIN), ("Sec-Fetch-Site", "same-origin")], True),
             ([("Sec-Fetch-Site", "none")], True),
@@ -142,20 +157,34 @@ class WebStage1Tests(unittest.TestCase):
         self.assertFalse(any(name.startswith("access-control-allow-") for name in headers))
 
     def test_same_origin_save_reaches_mocked_provisioning(self):
-        body = b"--form\r\nContent-Disposition: form-data; name=\"titles\"\r\n\r\nSupport Engineer\r\n--form--\r\n"
-        handler = make_handler("/", [
-            ("Host", HOST), ("Origin", ORIGIN), ("Sec-Fetch-Site", "same-origin"),
-            ("X-Setup-Token", TOKEN), ("Content-Type", "multipart/form-data; boundary=form"),
-            ("Content-Length", str(len(body))),
-        ], body)
+        body = b'--form\r\nContent-Disposition: form-data; name="titles"\r\n\r\nSupport Engineer\r\n--form--\r\n'
+        handler = make_handler(
+            "/",
+            [
+                ("Host", HOST),
+                ("Origin", ORIGIN),
+                ("Sec-Fetch-Site", "same-origin"),
+                ("X-Setup-Token", TOKEN),
+                ("Content-Type", "multipart/form-data; boundary=form"),
+                ("Content-Length", str(len(body))),
+            ],
+            body,
+        )
         with ExitStack() as stack:
             stack.enter_context(patch.object(web_setup, "verify_private_repo_guard", side_effect=[True, False]))
             stack.enter_context(patch.object(web_setup.os.path, "exists", return_value=False))
             stack.enter_context(patch.object(web_setup, "open", mock_open(), create=True))
-            for name in ("update_schedule_cron", "toggle_audit_schedule", "test_telegram", "infer_experience_and_skills"):
+            for name in (
+                "update_schedule_cron",
+                "toggle_audit_schedule",
+                "test_telegram",
+                "infer_experience_and_skills",
+            ):
                 stack.enter_context(patch.object(web_setup, name, return_value=None))
             git = stack.enter_context(patch.object(web_setup.subprocess, "run"))
-            push = stack.enter_context(patch.object(web_setup, "push_secrets_and_trigger", return_value={"secrets_saved": False}))
+            push = stack.enter_context(
+                patch.object(web_setup, "push_secrets_and_trigger", return_value={"secrets_saved": False})
+            )
             handler.do_POST()
         self.assertEqual(read_response(handler)[0], 200)
         push.assert_called_once()

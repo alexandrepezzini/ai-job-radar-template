@@ -1,12 +1,22 @@
-import os, re, json, getpass, smtplib, requests
+import os
+import re
+import json
+import getpass
+import smtplib
+import requests
 from email.message import EmailMessage
 from core_setup import (
-    validate_and_extract_upload, extract_recent_roles, verify_private_repo_guard,
-    update_schedule_cron, toggle_audit_schedule, push_secrets_and_trigger,
+    validate_and_extract_upload,
+    extract_recent_roles,
+    verify_private_repo_guard,
+    update_schedule_cron,
+    toggle_audit_schedule,
+    push_secrets_and_trigger,
 )
 from i18n import STRINGS
 
 PROTO = "https://"
+
 
 def read_and_sanitize_doc(file_path: str) -> str:
     p = os.path.expanduser(file_path.strip().strip("'\""))
@@ -15,17 +25,55 @@ def read_and_sanitize_doc(file_path: str) -> str:
     with open(p, "rb") as f:
         return validate_and_extract_upload(f.read(), p)
 
-def infer_profile_keywords(clean_text: str) -> dict:
+
+def infer_profile_keywords(clean_text: str) -> dict[str, int]:
     low = clean_text.lower()
     catalog = [
-        "python", "sql", "oracle", "sql server", "postgresql", "mysql",
-        "aws", "azure", "gcp", "kubernetes", "docker", "terraform", "linux",
-        "splunk", "datadog", "grafana", "prometheus", "api", "rest api", "webhook",
-        "jira", "confluence", "har", "devtools", "incident response", "rca",
-        "root cause analysis", "sla", "slo", "runbook", "post-mortem", "war room",
-        "cyber security", "cloud security", "siem", "iam", "soar", "devsecops",
+        "python",
+        "sql",
+        "oracle",
+        "sql server",
+        "postgresql",
+        "mysql",
+        "aws",
+        "azure",
+        "gcp",
+        "kubernetes",
+        "docker",
+        "terraform",
+        "linux",
+        "splunk",
+        "datadog",
+        "grafana",
+        "prometheus",
+        "api",
+        "rest api",
+        "webhook",
+        "jira",
+        "confluence",
+        "har",
+        "devtools",
+        "incident response",
+        "rca",
+        "root cause analysis",
+        "sla",
+        "slo",
+        "runbook",
+        "post-mortem",
+        "war room",
+        "cyber security",
+        "cloud security",
+        "siem",
+        "iam",
+        "soar",
+        "devsecops",
     ]
-    return {sk: 3 for sk in catalog if re.search(r"\b" + re.escape(sk) + r"\b", low)} or {"support": 3, "troubleshooting": 3, "sql": 2}
+    return {sk: 3 for sk in catalog if re.search(r"\b" + re.escape(sk) + r"\b", low)} or {
+        "support": 3,
+        "troubleshooting": 3,
+        "sql": 2,
+    }
+
 
 BOT_COMMANDS = [
     {"command": "status", "description": "Show current roles, schedule, and filters"},
@@ -33,7 +81,10 @@ BOT_COMMANDS = [
     {"command": "audit", "description": "Run weekly AI funnel audit & role discovery"},
     {"command": "optimize_resume", "description": "Generate ATS-optimized resume from Growth"},
     {"command": "update", "description": "Sync latest engine updates from official template"},
-    {"command": "preset", "description": "Set career track (auto_resume, support_sre, software_eng, cybersecurity, general_remote)"},
+    {
+        "command": "preset",
+        "description": "Set career track (auto_resume, support_sre, software_eng, cybersecurity, general_remote)",
+    },
     {"command": "roles", "description": "Update target roles (e.g. /roles Role 1, Role 2)"},
     {"command": "region", "description": "Update remote region (e.g. /region Worldwide)"},
     {"command": "schedule", "description": "Set search frequency (1x, 2x, weekly)"},
@@ -47,21 +98,31 @@ BOT_COMMANDS = [
     {"command": "help", "description": "Show all available ChatOps commands"},
 ]
 
-def register_telegram_menu(token: str):
+
+def register_telegram_menu(token: str) -> None:
     try:
-        requests.post(PROTO + "api.telegram.org" + f"/bot{token}/setMyCommands", json={"commands": BOT_COMMANDS}, timeout=10)
+        requests.post(
+            PROTO + "api.telegram.org" + f"/bot{token}/setMyCommands", json={"commands": BOT_COMMANDS}, timeout=10
+        )
     except Exception:
-        pass
+        # Registering the menu is optional; the request URL contains the bot token.
+        return
+
 
 def test_telegram(token: str, chat_id: str) -> bool:
     try:
-        r = requests.post(PROTO + "api.telegram.org" + f"/bot{token}/sendMessage", json={"chat_id": chat_id, "text": "✅ AI Job Radar connected! Tap Menu or type / to see all commands."}, timeout=12)
+        r = requests.post(
+            PROTO + "api.telegram.org" + f"/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": "✅ AI Job Radar connected! Tap Menu or type / to see all commands."},
+            timeout=12,
+        )
         if r.status_code == 200:
             register_telegram_menu(token)
             return True
         return False
     except Exception:
         return False
+
 
 def test_email(user: str, app_pass: str) -> bool:
     try:
@@ -75,8 +136,11 @@ def test_email(user: str, app_pass: str) -> bool:
     except Exception:
         return False
 
-def run_wizard():
-    lang = {"1": "en-US", "2": "pt-BR", "3": "es-MX"}.get(input("Language / Idioma: [1] English | [2] Portugues | [3] Espanol: ").strip(), "en-US")
+
+def run_wizard() -> None:
+    lang = {"1": "en-US", "2": "pt-BR", "3": "es-MX"}.get(
+        input("Language / Idioma: [1] English | [2] Portugues | [3] Espanol: ").strip(), "en-US"
+    )
     t = STRINGS[lang]
     print(f"\n=== {t['title']} ===\n{t['warn']}\n")
     if not verify_private_repo_guard():
@@ -89,7 +153,10 @@ def run_wizard():
     with open("sanitized_resume.md", "w", encoding="utf-8") as f:
         f.write("# Sanitized Professional Profile\n\n" + full + "\n")
     preset_map = {"1": "support_sre", "2": "software_eng", "3": "cybersecurity", "4": "general_remote"}
-    preset = preset_map.get(input(f"3. {t['preset']} [1] Support/SRE | [2] Software Eng | [3] Cybersecurity | [4] General: ").strip(), "support_sre")
+    preset = preset_map.get(
+        input(f"3. {t['preset']} [1] Support/SRE | [2] Software Eng | [3] Cybersecurity | [4] General: ").strip(),
+        "support_sre",
+    )
     sug = extract_recent_roles(full)
     raw_t = input(f"4. {t['roles']} [{', '.join(sug)}]: ").strip()
     titles = [x.strip().lower() for x in (raw_t or ",".join(sug)).split(",") if x.strip()]
@@ -97,19 +164,37 @@ def run_wizard():
     freq = input(f"6. {t['freq']} (1x / 2x / weekly): ").strip() or "1x"
     ch = "email" if input(f"7. {t['chan']} [1] Telegram | [2] Email: ").strip() == "2" else "telegram"
     cid = input("Gmail: " if ch == "email" else "Telegram Token (@BotFather): ").strip()
-    csec = getpass.getpass("Gmail App Password: ").strip().replace(" ", "") if ch == "email" else input("Telegram Chat ID (@userinfobot): ").strip()
+    csec = (
+        getpass.getpass("Gmail App Password: ").strip().replace(" ", "")
+        if ch == "email"
+        else input("Telegram Chat ID (@userinfobot): ").strip()
+    )
     gkey = getpass.getpass(f"{t['gem']}: ").strip()
     update_schedule_cron(freq)
     toggle_audit_schedule(bool(gkey))
     ok = test_email(cid, csec) if ch == "email" else test_telegram(cid, csec)
-    sec = {"GMAIL_USER": cid, "GMAIL_APP_PASSWORD": csec} if ch == "email" else {"TELEGRAM_TOKEN": cid, "TELEGRAM_CHAT_ID": csec}
+    sec = (
+        {"GMAIL_USER": cid, "GMAIL_APP_PASSWORD": csec}
+        if ch == "email"
+        else {"TELEGRAM_TOKEN": cid, "TELEGRAM_CHAT_ID": csec}
+    )
     if gkey:
         sec["GEMINI_API_KEY"] = gkey
-    prof_data = {"language": lang, "career_preset": preset, "notification_channel": ch, "target_titles": titles, "target_region": geo, "frequency": freq, "gemini_enabled": bool(gkey), "experience_years": infer_profile_keywords(full)}
+    prof_data = {
+        "language": lang,
+        "career_preset": preset,
+        "notification_channel": ch,
+        "target_titles": titles,
+        "target_region": geo,
+        "frequency": freq,
+        "gemini_enabled": bool(gkey),
+        "experience_years": infer_profile_keywords(full),
+    }
     with open("user_profile.json", "w", encoding="utf-8") as f:
         json.dump(prof_data, f, indent=2)
     gh = push_secrets_and_trigger(sec, ["job_monitor.yml", "weekly_audit.yml"] if gkey else ["job_monitor.yml"])
     print(f"Notification test: {'OK' if ok else 'Check credentials'} | GitHub Secrets saved: {gh['secrets_saved']}")
+
 
 if __name__ == "__main__":
     run_wizard()

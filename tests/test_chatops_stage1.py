@@ -36,7 +36,9 @@ class TestChatOpsStage1(unittest.TestCase):
         self.get = self.enterContext(patch.object(chatops.requests, "get"))
         self.post = self.enterContext(patch.object(chatops.requests, "post", return_value=response({"ok": True})))
         self.profile = Path("user_profile.json")
-        self.profile.write_text(json.dumps({"language": "pt-BR", "utc_offset": -3, "frequency": "1x"}), encoding="utf-8")
+        self.profile.write_text(
+            json.dumps({"language": "pt-BR", "utc_offset": -3, "frequency": "1x"}), encoding="utf-8"
+        )
 
     def reply_text(self):
         return self.post.call_args.kwargs["json"]["text"]
@@ -127,10 +129,16 @@ class TestChatOpsStage1(unittest.TestCase):
 
     def test_optimizer_return_contract_does_not_send_draft_or_mark_profile_changed(self):
         for ok, key in [(True, "chat_resume_generated"), (False, "chat_resume_failed")]:
-            with self.subTest(ok=ok), patch(
-                "resume_optimizer.generate_ats_resume_suggestion", return_value=(ok, "private API detail", "draft body"),
+            with (
+                self.subTest(ok=ok),
+                patch(
+                    "resume_optimizer.generate_ats_resume_suggestion",
+                    return_value=(ok, "private API detail", "draft body"),
+                ),
             ):
-                self.assertEqual(chatops.handle_command_text("/optimize_resume", {}), (False, STRINGS["en-US"][key], ""))
+                self.assertEqual(
+                    chatops.handle_command_text("/optimize_resume", {}), (False, STRINGS["en-US"][key], "")
+                )
 
     def test_update_aliases_only_reply_with_official_release_guidance(self):
         original = self.profile.read_bytes()
@@ -143,7 +151,9 @@ class TestChatOpsStage1(unittest.TestCase):
         self.assertEqual(self.post.call_count, 2)
         for call in self.post.call_args_list:
             self.assertTrue(call.args[0].endswith("/sendMessage"))
-            self.assertIn("https://github.com/alexandrepezzini/ai-job-radar-template/releases", call.kwargs["json"]["text"])
+            self.assertIn(
+                "https://github.com/alexandrepezzini/ai-job-radar-template/releases", call.kwargs["json"]["text"]
+            )
             self.assertIn("desativadas", call.kwargs["json"]["text"])
         self.assertEqual(self.profile.read_bytes(), original)
         self.assertEqual(list(Path().iterdir()), [self.profile])

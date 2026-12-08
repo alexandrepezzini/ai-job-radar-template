@@ -46,8 +46,8 @@ def safe_reply(tok: str, cid: str, text: str) -> bool:
         )
         if response.status_code == 200 and response.json().get("ok") is True:
             return True
-    except Exception:
-        # Do not log exceptions that may contain a token-bearing URL or response body.
+    except Exception:  # noqa: S110
+        # The warning below intentionally omits token-bearing URLs and response bodies.
         pass
     logger.warning("Telegram reply was not delivered")
     return False
@@ -56,7 +56,10 @@ def safe_reply(tok: str, cid: str, text: str) -> bool:
 def get_updates(tok: str, params: dict) -> list:
     try:
         response = requests.get(
-            f"{TELEGRAM_API}/bot{tok}/getUpdates", params=params, timeout=12, allow_redirects=False,
+            f"{TELEGRAM_API}/bot{tok}/getUpdates",
+            params=params,
+            timeout=12,
+            allow_redirects=False,
         )
         if response.status_code == 200:
             data = response.json()
@@ -66,12 +69,19 @@ def get_updates(tok: str, params: dict) -> list:
         pass
     raise RuntimeError("Telegram getUpdates did not succeed")
 
+
 def trigger_gh_wf(wf: str) -> bool:
     repo, tok = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")
     if not (repo and tok):
         return False
     u = PROTO + ".".join(["api", "github", "com"]) + f"/repos/{repo}/actions/workflows/{wf}/dispatches"
-    return requests.post(u, headers={"Authorization": f"token {tok}", "Accept": "application/vnd.github.v3+json"}, json={"ref": "main"}, timeout=10).status_code in (200, 204)
+    return requests.post(
+        u,
+        headers={"Authorization": f"token {tok}", "Accept": "application/vnd.github.v3+json"},
+        json={"ref": "main"},
+        timeout=10,
+    ).status_code in (200, 204)
+
 
 def handle_command_text(txt: str, prof: dict) -> tuple[bool, str, str]:
     cmd = txt.strip()
@@ -85,16 +95,26 @@ def handle_command_text(txt: str, prof: dict) -> tuple[bool, str, str]:
             f"Schedule: {prof.get('schedule', prof.get('frequency'))}\n"
             f"Min Salary: USD {prof.get('min_salary_usd', 0)} | BRL {prof.get('min_salary_brl', 0)}\n"
             f"Min Fit: {prof.get('min_fit_percent', 40)}% | Max Age: {prof.get('max_job_age_days', 30)}d\n"
-            f"UTC: {prof.get('utc_offset', -3)} | Window: {prof.get('start_hour', 6):02d}h-{prof.get('end_hour', 22):02d}h\n"
+            f"UTC: {prof.get('utc_offset', -3)} | Window: "
+            f"{prof.get('start_hour', 6):02d}h-{prof.get('end_hour', 22):02d}h\n"
             f"Senior Only: {prof.get('senior_only', True)} | LinkedIn Cos: {len(prof.get('network_connections', {}))}"
         )
         return False, reply, ""
     if low in ("/search", "/buscar"):
-        return False, "Immediate job search triggered!" if trigger_gh_wf("job_monitor.yml") else "Failed to trigger workflow.", ""
+        return (
+            False,
+            "Immediate job search triggered!" if trigger_gh_wf("job_monitor.yml") else "Failed to trigger workflow.",
+            "",
+        )
     if low in ("/audit", "/auditoria"):
-        return False, "Weekly AI audit triggered!" if trigger_gh_wf("weekly_audit.yml") else "Failed to trigger workflow.", ""
+        return (
+            False,
+            "Weekly AI audit triggered!" if trigger_gh_wf("weekly_audit.yml") else "Failed to trigger workflow.",
+            "",
+        )
     if low in ("/optimize_resume", "/otimizar_curriculo"):
         from resume_optimizer import generate_ats_resume_suggestion
+
         ok, _detail, _draft = generate_ats_resume_suggestion()
         # Do not expose the resume draft or raw API error details in Telegram.
         key = "chat_resume_generated" if ok else "chat_resume_failed"
@@ -108,19 +128,19 @@ def handle_command_text(txt: str, prof: dict) -> tuple[bool, str, str]:
             return True, f"Preset updated: {val}", ""
     for prefix in ("/roles ", "/cargos "):
         if low.startswith(prefix):
-            roles = [x.strip().lower()[:60] for x in cmd[len(prefix):].split(",") if x.strip()][:12]
+            roles = [x.strip().lower()[:60] for x in cmd[len(prefix) :].split(",") if x.strip()][:12]
             if roles:
                 prof["target_titles"] = roles
                 return True, f"Roles updated: {', '.join(roles)}", ""
     for prefix in ("/region ", "/regiao "):
         if low.startswith(prefix):
-            reg = cmd[len(prefix):].strip()[:100]
+            reg = cmd[len(prefix) :].strip()[:100]
             if reg:
                 prof["target_region"] = reg
                 return True, f"Region updated: {reg}", ""
     for prefix in ("/schedule ", "/frequencia "):
         if low.startswith(prefix):
-            freq = cmd[len(prefix):].strip().lower()
+            freq = cmd[len(prefix) :].strip().lower()
             if freq in SCHEDULES:
                 reply = schedule_reply(freq, prof)
                 prof["schedule"] = freq
@@ -155,14 +175,19 @@ def handle_command_text(txt: str, prof: dict) -> tuple[bool, str, str]:
             prof["senior_only"] = val in ("on", "true", "1")
             return True, f"Senior only updated: {prof['senior_only']}", ""
     if low in ("/start", "/help", "/ajuda"):
-        return False, (
-            "Commands:\n/status\n/search\n/audit\n/optimize_resume\n/update\n"
-            "/preset auto_resume|support_sre|software_eng|cybersecurity|general_remote\n"
-            "/roles role1, role2\n/region Worldwide\n/schedule 1x|2x|weekly\n"
-            "/salary_usd 4000\n/salary_brl 12000\n/fit 40\n/age 30\n"
-            "/timezone -3\n/hours 6-22\n/senior on|off"
-        ), ""
+        return (
+            False,
+            (
+                "Commands:\n/status\n/search\n/audit\n/optimize_resume\n/update\n"
+                "/preset auto_resume|support_sre|software_eng|cybersecurity|general_remote\n"
+                "/roles role1, role2\n/region Worldwide\n/schedule 1x|2x|weekly\n"
+                "/salary_usd 4000\n/salary_brl 12000\n/fit 40\n/age 30\n"
+                "/timezone -3\n/hours 6-22\n/senior on|off"
+            ),
+            "",
+        )
     return False, "", ""
+
 
 def legacy_offset() -> int | None:
     # The job monitor owns this file; ChatOps never updates or migrates it in place.
@@ -189,7 +214,7 @@ def process_commands() -> None:
     if offset is not None:
         params["offset"] = offset
     batch = get_updates(tok, params)
-    updates = {}
+    updates: dict[int, dict] = {}
     for upd in batch:
         uid = upd.get("update_id") if isinstance(upd, dict) else None
         if type(uid) is int and uid >= (offset or 0):
@@ -219,6 +244,7 @@ def process_commands() -> None:
             reply = chat_strings(prof)["chat_command_failed"]
         if reply:
             safe_reply(tok, cid, reply)
+
 
 if __name__ == "__main__":
     process_commands()

@@ -7,22 +7,26 @@ import job_monitor as jm
 
 class TestJobEngineAndFilters(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.multiple(
-            cfg,
-            TITLE_KEYWORDS=["support engineer", "cloud security"],
-            EXCLUDE_TITLE_KEYWORDS=["junior", "intern", "hybrid", "onsite"],
-            TECH_ANCHORS=["api", "linux", "aws"],
-            ALLOWED_REMOTE_LOCATIONS=["brazil", "latam", "latin america", "worldwide"],
-            MIN_SALARY_USD=4000,
-            MIN_SALARY_BRL=12000,
-            LOCAL_UTC_OFFSET=-3,
-            ALLOWED_START_HOUR=6,
-            ALLOWED_END_HOUR=22,
-            USER_EXPERIENCE_YEARS={"linux": 5, "aws": 4, "kubernetes": 3},
-        ))
-        self.resume = self.enterContext(patch.object(
-            jm, "get_full_resume_text", return_value="Senior Support Engineer Linux AWS Kubernetes REST API"
-        ))
+        self.enterContext(
+            patch.multiple(
+                cfg,
+                TITLE_KEYWORDS=["support engineer", "cloud security"],
+                EXCLUDE_TITLE_KEYWORDS=["junior", "intern", "hybrid", "onsite"],
+                TECH_ANCHORS=["api", "linux", "aws"],
+                ALLOWED_REMOTE_LOCATIONS=["brazil", "latam", "latin america", "worldwide"],
+                MIN_SALARY_USD=4000,
+                MIN_SALARY_BRL=12000,
+                LOCAL_UTC_OFFSET=-3,
+                ALLOWED_START_HOUR=6,
+                ALLOWED_END_HOUR=22,
+                USER_EXPERIENCE_YEARS={"linux": 5, "aws": 4, "kubernetes": 3},
+            )
+        )
+        self.resume = self.enterContext(
+            patch.object(
+                jm, "get_full_resume_text", return_value="Senior Support Engineer Linux AWS Kubernetes REST API"
+            )
+        )
 
     def test_salary_validation(self):
         ok_high, _ = jm.parse_salary_and_validate("Compensation: $6,000/month USD")
@@ -115,8 +119,15 @@ class TestJobEngineAndFilters(unittest.TestCase):
             "fetch_ashby": "ashby",
         }
         other_sources = (
-            "fetch_smartrecruiters", "fetch_workday", "fetch_gupy", "fetch_linkedin",
-            "fetch_remoteok", "fetch_weworkremotely", "fetch_jobicy", "fetch_remotive", "fetch_himalayas",
+            "fetch_smartrecruiters",
+            "fetch_workday",
+            "fetch_gupy",
+            "fetch_linkedin",
+            "fetch_remoteok",
+            "fetch_weworkremotely",
+            "fetch_jobicy",
+            "fetch_remotive",
+            "fetch_himalayas",
         )
         seen = {"_tg_offset": 42}
         effective_boards = {ats: [f"registry-{ats}"] for ats in sources.values()}
