@@ -1,24 +1,61 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "ai-job-radar-template"
 version = "2.0.0"
-description = "Serverless remote job discovery, ATS semantic matcher (Okapi BM25 + Bigrams), and Privacy-by-Design career radar."
+description = "Serverless remote job discovery, BM25-style ATS matching with bigrams, and a privacy-by-design career radar."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = { text = "CC-BY-4.0" }
 authors = [{ name = "Alexandre Pezzini" }]
 dependencies = [
-    "requests>=2.32.3",
-    "beautifulsoup4>=4.12.3",
-    "pypdf>=4.0.0",
-    "pynacl>=1.5.0",
+    "requests>=2.34.2",
+    "beautifulsoup4>=4.15.0",
+    "pypdf>=7.3.1",
+    "pynacl>=1.6.2",
 ]
+
+[tool.setuptools]
+py-modules = [
+    "ats_registry",
+    "config",
+    "core_setup",
+    "i18n",
+    "job_monitor",
+    "outbound_https",
+    "provisioning_strings",
+    "resume_optimizer",
+    "role_proposals",
+    "seen_jobs_state",
+    "setup_wizard",
+    "telegram_commands",
+    "web_setup",
+    "weekly_audit",
+    "wizard_i18n",
+]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
 
 [tool.ruff]
 line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E9", "F63", "F7", "F82"]
+select = ["E", "F", "B", "S", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Embedded HTML, CSS, and JavaScript are kept intact in this module.
+"web_setup.py" = ["E501"]
+# These authentication fixtures use synthetic local tokens, not credentials.
+"tests/test_privacy_guard.py" = ["S105"]
+"tests/test_state_persistence.py" = ["S105"]
+"tests/test_web_stage1.py" = ["S105"]
 
 [tool.bandit]
-exclude_dirs = ["tests"]
+exclude_dirs = ["tests", ".venv", "build", "dist"]

@@ -1,5 +1,21 @@
 .venv/
 __pycache__/
-*.pdf
-*.env
 .DS_Store
+.coverage
+
+# Keep raw files here, including plain-text and Markdown uploads.
+uploads/
+*.pdf
+*.csv
+*.docx
+*.doc
+*.rtf
+.env
+.env.*
+*.env
+*.log
+*.key
+*.pem
+
+# Generated drafts are local only.
+optimized_resume_suggestion.md

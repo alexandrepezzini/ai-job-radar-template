@@ -1,9 +1,28 @@
-# Security & Privacy Policy (Privacy by Design)
+# Security policy
 
-- **PII Sanitization (LGPD/GDPR):** Automatically strips emails, phone numbers, CPFs, ZIP codes, street addresses, and personal profile URLs before writing `sanitized_resume.md`.
-- **Upload Hardening:** Enforces strict file extension allowlisting (`.pdf`, `.md`, `.txt`), `%PDF-` magic-byte verification, 5MB payload cap, and 15-page limit.
-- **Prompt Injection Defense (OWASP LLM01):** Neutralizes injection patterns in both uploaded documents and scraped job postings, isolating external data inside `<untrusted_data>` XML delimiters.
-- **Fail-Closed Privacy Guard:** Aborts setup and GitHub Actions execution immediately if a public repository is detected or private status cannot be verified.
-- **DNS & IP-Level SSRF Protection:** Resolves target hostnames via `socket.getaddrinfo` + `ipaddress` to block loopback, link-local cloud metadata (`169.254.169.254`), and RFC1918 private networks, with redirect revalidation (`allow_redirects=False`).
-- **Local CSRF & DNS Rebinding Protection:** Restricts the local setup server (`127.0.0.1:8765`) strictly to loopback `Host` headers.
-- **Automated SAST & CI Verification:** Runs `ruff`, `bandit` SAST, and unit tests on every push and pull request.
+## Supported versions
+
+| Version | Security maintenance |
+| --- | --- |
+| 3.0.x | Supported after the release is published. |
+| 2.x and earlier | Unsupported. Upgrade to the latest supported release. |
+
+## Report a vulnerability privately
+
+Use [GitHub private vulnerability reporting](https://github.com/alexandrepezzini/ai-job-radar-template/security/advisories/new). The repository owner must enable **Private vulnerability reporting** in the upstream repository's security settings before release. If the private form is unavailable, contact the maintainer privately to request a secure reporting channel. Do not file a public issue or post secrets, real résumés, customer data, or sensitive logs. Provide the affected version, impact, and enough context to investigate safely using redacted or synthetic data.
+
+The maintainer aims to acknowledge reports within **7 days** and complete initial triage within **14 days**. Please coordinate disclosure with the maintainer while a fix is being prepared.
+
+## Scope
+
+In scope: security defects in the local setup wizards, GitHub Actions workflows and state persistence, Telegram authorization and commands, résumé and profile handling, and how the radar validates outbound requests and handles third-party responses. Issues in GitHub, Telegram, Gmail, Gemini, LinkedIn, or a job board itself belong with that provider unless radar code causes or exposes the issue. Do not test against private copies or third-party services without authorization.
+
+## Security controls and limits
+
+- **Private repository verification:** The Actions guard fails closed if GitHub does not confirm the repository is private. Without a verified fine-grained token, the wizard does not write GitHub secrets or dispatch workflows. The wizard never saves the token; all requested secret writes must succeed before it dispatches a workflow.
+- **Local wizard:** The server binds to loopback, validates the Host and request origin, and requires a per-run token for access. Keep the setup URL private and shut down the server after setup.
+- **Uploads:** Supported document types are PDF, Markdown, and plain text, with a 5 MiB limit per document. PDFs require the correct file signature, are limited to 15 pages and 512 KiB extracted text, and are parsed in a subprocess with a 10-second limit. Linux also applies an address-space cap.
+- **Data handling:** Redaction removes common direct identifiers. The result is still personal data, and automatic redaction can miss details. Keep raw uploads and the generated draft out of Git. Git retains prior versions even after the current file changes.
+- **Gemini:** Off by default. Sanitizing external text and validating structured role proposals reduces prompt-injection risk; it does not eliminate it. The audit cannot directly rewrite role preferences. Only an authorized Telegram command can approve queued roles.
+- **Outbound ATS traffic:** The guarded HTTPS client checks DNS results before connecting, preserves TLS hostname verification, and revalidates permitted redirects without forwarding sensitive credentials across origins.
+- **Checks:** CI runs unit tests and coverage, Ruff, mypy, Bandit at medium severity and above, pip-audit, zizmor, Gitleaks, and an isolated browser accessibility test. These checks do not replace review or guarantee the absence of vulnerabilities.

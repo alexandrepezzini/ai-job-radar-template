@@ -1,98 +1,451 @@
-import os, re, io, json, base64, socket, ipaddress, smtplib, subprocess
-from email.message import EmailMessage
+import os
+import re
+import base64
+import subprocess
+import sys
+from typing import TypedDict
 import requests
-from pypdf import PdfReader
 from nacl import encoding, public
 
-PROTO = "https://"
+from i18n import PRIVACY_STRINGS, STRINGS
+
+GITHUB_API = "https://api.github.com"
+TEMPLATE_REPO = "alexandrepezzini/ai-job-radar-template"
+_REPO_NAME = r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+?"
+_GITHUB_REMOTE = re.compile(
+    rf"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)({_REPO_NAME})(?:\.git)?", re.IGNORECASE
+)
+
 
 def sanitize_pii(text: str) -> str:
-    lines = [l.strip() for l in (text or "").splitlines()]
-    for idx, line in enumerate(lines[:5]):
-        if line and not line.startswith("#") and 2 <= len(line.split()) <= 5 and re.match(r"^[A-Za-zÀ-ÿ\s.-]+$", line):
-            lines[idx] = "[CANDIDATE_NAME_REMOVED]"
+    """Best-effort local redaction for resume text, not an anonymization guarantee."""
+    from unicodedata import category, normalize
+
+    def without_marks(value: str) -> str:
+        return "".join(ch for ch in normalize("NFKD", value) if not category(ch).startswith("M"))
+
+    punctuation = str.maketrans("’‐‑–", "'---")
+    candidate_marker = "[CANDIDATE_NAME_REMOVED]"
+    lines = [line.strip() for line in (text or "").splitlines()]
+    headings = {
+        "contact", "top skills", "languages", "certifications", "summary", "experience", "education",
+        "contato", "principais competencias", "idiomas", "certificacoes", "resumo", "experiencia",
+        "formacao academica", "contacto", "aptitudes principales", "certificaciones", "extracto", "educacion",
+        "curriculum vitae", "resume", "professional profile", "sobre mi", "sobre mim", "about me",
+    }
+    non_name_words = set((
+        "skills technical support project management data analytics analysis security cloud machine learning engineer "
+        "engineering developer software administrator analyst consultant specialist manager architect professional "
+        "senior junior staff principal lead systems solutions scrum agile sql server python java javascript linux "
+        "kubernetes incident response active directory site reliability service services network product "
+        "customer success amazon web microsoft azure google platform windows office "
+        "quality assurance business intelligence "
+        "english portuguese spanish ingles portugues espanol native fluent proficiency linkedin github gitlab "
+        "suporte tecnico tecnica engenharia engenheiro engenheira analista sistemas dados seguranca gestao projetos "
+        "desenvolvedor desenvolvedora soporte ingenieria ingeniero ingeniera desarrollador desarrolladora gestion "
+        "proyectos especialista consultor consultora gerente servicio servicios"
+    ).split())
+    particles = {"da", "das", "de", "del", "di", "do", "dos", "du", "la", "las", "los", "van", "von"}
+    non_names = non_name_words | particles
+    letter_word = r"[^\W\d_]+(?:[-'][^\W\d_]+)*\.?"
+    name = ""
+    # A LinkedIn export can place multiple sidebar sections before the candidate's name.
+    for line in lines[:100]:
+        candidate_line = line.lstrip("# ").strip("* ")
+        if candidate_line == candidate_marker:
             break
-    joined = "\n".join(lines)
-    joined = re.sub(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", "[EMAIL_REMOVED]", joined)
-    joined = re.sub(r"\+?\d{1,3}[\s.-]?\(?\d{2,3}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}", "[PHONE_REMOVED]", joined)
-    joined = re.sub(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", "[CPF_REMOVED]", joined)
-    joined = re.sub(r"\b\d{5}-\d{3}\b", "[ZIP_REMOVED]", joined)
-    joined = re.sub(r"\b(?:Rua|Av\.|Avenida|Travessa|Street|St\.|Ave\.|Road|Rd\.|Blvd\.)\s+[^\n,]{3,60}", "[ADDRESS_REMOVED]", joined, flags=re.I)
-    joined = re.sub(r"https?://(?:www\.)?(?:linkedin\.com/in|github\.com)/[a-zA-Z0-9_-]+/?", "[PROFILE_URL_REMOVED]", joined, flags=re.I)
-    return joined.strip()
+        candidate = without_marks(candidate_line).translate(punctuation)
+        words = candidate.split()
+        lower_words = [word.casefold() for word in words]
+        if (
+            not 2 <= len(words) <= 4
+            or " ".join(lower_words).rstrip(".") in headings
+            or all(word.rstrip(".") in non_names for word in lower_words)
+            or not all(re.fullmatch(letter_word, word) for word in words)
+        ):
+            continue
+        capitalized = sum(
+            word[0].isupper() and folded not in particles for word, folded in zip(words, lower_words, strict=True)
+        )
+        if capitalized >= 2 and all(word[0].isupper() or word in particles for word in words):
+            name = " ".join(lower_words)
+            break
+
+    # Redact complete links and identifiers before generic phone/address matching can split them.
+    label_sep = r"[^\S\n]*[.:#°-]?[^\S\n]*"
+    birth_date = (
+        r"(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|"
+        r"\d{1,2}\s+(?:de\s+)?[^\W\d_]+\.?\s+(?:de\s+)?\d{4}|[^\W\d_]+\.?\s+\d{1,2},?\s+\d{4})"
+    )
+    rules = (
+        (r"[a-z0-9_.+%-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", "[EMAIL_REMOVED]"),
+        (r"(?<![\w./@-])(?:https?://)?(?:www\.)?(?:linkedin\.com/in|github\.com|gitlab\.com)"
+         r"/[\w%+-][^\s<>\[\](){}|,;\"']*", "[PROFILE_URL_REMOVED]"),
+        (rf"(\b(?:date of birth|data de nascimento|fecha de nacimiento|nascimento|dob)\b{label_sep})"
+         rf"{birth_date}\b", r"\1[DOB_REMOVED]"),
+        (rf"(\bCPF\b{label_sep})\d{{11}}\b", r"\1[CPF_REMOVED]"),
+        (r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", "[CPF_REMOVED]"),
+        (rf"(\bCNPJ\b{label_sep})\d{{14}}\b", r"\1[CNPJ_REMOVED]"),
+        (r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b", "[CNPJ_REMOVED]"),
+        (rf"(\bRG\b{label_sep})(?:[a-z]{{2}}[- ]?)?\d{{1,2}}\.?\d{{3}}\.?\d{{3}}[- ]?[\dx]\b",
+         r"\1[RG_REMOVED]"),
+        (r"\b[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d\b", "[CURP_REMOVED]"),
+        (r"\b[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\b", "[RFC_REMOVED]"),
+        (rf"(\bCEP\b{label_sep})\d{{5}}-?\d{{3}}\b", r"\1[ZIP_REMOVED]"),
+        (rf"(\bC\s*\.\s*P\.{label_sep})\d{{5}}\b", r"\1[ZIP_REMOVED]"),
+    )
+    email, profile, *other_rules = [(re.compile(pattern, re.I), replacement) for pattern, replacement in rules]
+    street = (
+        r"(?:Rua|Av\.|Avenida|Travessa|Street|St\.|Ave\.|Road|Rd\.|Blvd\.|Calle|Col\.|Colonia|N[uú]mero|Piso)"
+    )
+    address_field = re.compile(rf"\b{street}[ \t]+[^,;|\[\]\n]*?[^\s,;|\[\]](?=\s*(?:[,;|\[\]]|$))", re.I)
+    address_label = re.compile(rf"\b(?:{street}\s|endere[cç]o\s*:|direcci[oó]n\s*:|address\s*:)", re.I)
+    cep = re.compile(r"\b\d{5}-?\d{3}\b")
+    phone = re.compile(
+        r"(?<![\w+])(?:"
+        r"(?:\+?\d{1,3}[ .-]?)?(?:\(\d{2,3}\)|\d{2,3})[ .-]?\d{4,5}[ .-]?\d{4}|"
+        r"(?:\+?\d{1,3}[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}"
+        r")(?!\w|[.,]\d)"
+    )
+    currency = re.compile(r"(?:[$€£]|\b(?:USD|BRL|MXN|EUR|GBP)\b)[ \t]*$", re.I)
+
+    def redact_link(match: re.Match[str]) -> str:
+        link = match.group()
+        return profile[1] + link[len(link.rstrip(".!?:")):]
+
+    def redact_address(match: re.Match[str]) -> str:
+        # Common technical phrases can contain tokens such as Road or Piso.
+        field = match.group()
+        if re.search(r"\b(?:road map|street address|piso salarial)\b", field, re.I) and not re.search(r"\d", field):
+            return field
+        return "[ADDRESS_REMOVED]"
+
+    sanitized = []
+    previous_line_is_address = False
+    for line in lines:
+        # Do this before email replacement: a profile URL can contain an email inside its query string.
+        line = profile[0].sub(redact_link, line)
+        line = email[0].sub(email[1], line)
+        for pattern, replacement in other_rules:
+            line = pattern.sub(replacement, line)
+        # CEP is ambiguous with salary; require a nearby address cue in the same field,
+        # or a standalone postal code directly after an address line.
+        if previous_line_is_address and cep.fullmatch(line):
+            line = "[ZIP_REMOVED]"
+        else:
+            line = cep.sub(
+                lambda m: "[ZIP_REMOVED]"
+                if address_label.search(re.split(r"[;|]", m.string[max(0, m.start() - 120):m.start()])[-1])
+                and not currency.search(m.string[max(0, m.start() - 16):m.start()])
+                else m.group(),
+                line,
+            )
+        line = phone.sub(
+            lambda m: m.group() if currency.search(m.string[max(0, m.start() - 16):m.start()]) else "[PHONE_REMOVED]",
+            line,
+        )
+        line = address_field.sub(redact_address, line)
+        previous_line_is_address = "[ADDRESS_REMOVED]" in line
+        sanitized.append(line)
+    joined = "\n".join(sanitized).strip()
+    if not name:
+        return joined
+
+    # Map folded text offsets back to the original, including decomposed combining marks.
+    folded_chars = []
+    starts: list[int] = []
+    ends: list[int] = []
+    for index, char in enumerate(joined):
+        folded_char = without_marks(char).casefold().translate(punctuation)
+        if not folded_char and ends:
+            ends[-1] = index + 1
+        folded_chars.append(folded_char)
+        starts.extend([index] * len(folded_char))
+        ends.extend([index + 1] * len(folded_char))
+    folded_text = "".join(folded_chars)
+    words = name.split()
+    parts = {part for part in re.split(r"[\s.'-]+", name) if len(part) >= 3}
+    parts.update(word.rstrip(".") for word in words if len(word.rstrip(".")) >= 3)
+    alternatives = [r"\s+".join(re.escape(word) for word in words)]
+    alternatives.extend(re.escape(part) for part in sorted(parts, key=lambda part: (-len(part), part)))
+    matches = re.compile(r"\[[a-z_]+_removed\]|(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)")
+    chunks: list[str] = []
+    cursor = 0
+    for match in matches.finditer(folded_text):
+        if match.group().startswith("["):
+            continue
+        start, end = starts[match.start()], ends[match.end() - 1]
+        if start >= cursor:
+            chunks.extend((joined[cursor:start], candidate_marker))
+            cursor = end
+    return "".join((*chunks, joined[cursor:]))
+
 
 def sanitize_untrusted_text(text: str, max_chars: int = 8000) -> str:
-    inj_pats = [
-        r"(?i)ignore\s+(?:all\s+)?(?:previous|above|prior)\s+instructions?",
-        r"(?i)system\s+(?:prompt|override|command|instruction)",
-        r"(?i)you\s+are\s+now\s+(?:a|an|in)\s+",
-        r"(?i)disregard\s+(?:your\s+)?(?:rules|instructions)",
-        r"(?i)</?(?:system|assistant|user|prompt|instruction|untrusted_data)>",
-    ]
-    cleaned = text or ""
-    for p in inj_pats:
-        cleaned = re.sub(p, "[PROMPT_INJECTION_BLOCKED]", cleaned)
-    return cleaned[:max_chars].strip()
+    """Normalize and escape data embedded in a prompt, not model instructions."""
+    from html import escape
+    from unicodedata import normalize
 
-def validate_and_extract_upload(raw_bytes: bytes, filename: str) -> str:
-    if len(raw_bytes) > 5 * 1024 * 1024:
-        raise ValueError("File exceeds 5MB security limit.")
+    cleaned = normalize("NFKC", text or "")
+    cleaned = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u061c]", "", cleaned)
+    # Heuristic markers help identify suspicious text; they are not a security boundary.
+    inj_pats = [
+        r"ignore\s+(?:all\s+)?(?:previous|above|prior)\s+instructions?",
+        r"system\s+(?:prompt|override|command|instruction)",
+        r"you\s+are\s+now\s+(?:a|an|in)\s+",
+        r"disregard\s+(?:your\s+)?(?:rules|instructions)",
+        r"(?:ignore|desconsidere)\s+(?:todas\s+)?as\s+instruções\s+anteriores",
+        r"(?:ignora|ignore|olvida|olvide)\s+(?:todas\s+)?las\s+instrucciones\s+anteriores",
+        r"<\s*/?\s*(?:system|assistant|user|prompt|instruction|untrusted_data)\s*>",
+    ]
+    for pattern in inj_pats:
+        cleaned = re.sub(pattern, "[PROMPT_INJECTION_BLOCKED]", cleaned, flags=re.IGNORECASE)
+    if max_chars <= 0:
+        return ""
+    escaped = escape(cleaned.strip()[:max_chars], quote=False)
+    if len(escaped) <= max_chars:
+        return escaped
+    capped = escaped[:max_chars]
+    # Do not leave a partial escape sequence at the truncation boundary.
+    return re.sub(r"&[^;]*$", "", capped).rstrip()
+
+
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+PDF_MAX_PAGES = 15
+PDF_MAX_TEXT_BYTES = 512 * 1024
+PDF_TIMEOUT_SECONDS = 10
+
+# Fixed worker code; the document goes through stdin, never into an argument or file.
+_PDF_WORKER = """
+import io
+import sys
+
+max_input, max_pages, max_text = map(int, sys.argv[1:])
+try:
+    if sys.platform.startswith('linux'):
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        cap = 512 * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (min(soft, cap) if soft >= 0 else cap, hard))
+    from pypdf import PdfReader, overwrite_configuration
+    stream_cap = 16 * 1024 * 1024
+    overwrite_configuration(
+        array_based_stream_maximum_output_length=stream_cap,
+        brotli_maximum_output_length=stream_cap,
+        jbig2_maximum_output_length=stream_cap,
+        lzw_maximum_output_length=stream_cap,
+        run_length_maximum_output_length=stream_cap,
+        zlib_maximum_output_length=stream_cap,
+        stream_decoding_work_maximum_length=2 * stream_cap,
+        jbig2dec_binary=None,
+    )
+    data = sys.stdin.buffer.read(max_input + 1)
+    if len(data) > max_input:
+        sys.exit(3)
+    reader = PdfReader(io.BytesIO(data))
+    if len(reader.pages) > max_pages:
+        sys.exit(2)
+    output = bytearray()
+    for page in reader.pages:
+        text = page.extract_text() or ''
+        if len(text) > max_text - len(output):
+            sys.exit(3)
+        encoded = (text + '\\n').encode('utf-8', errors='replace')
+        if len(encoded) > max_text - len(output):
+            sys.exit(3)
+        output.extend(encoded)
+except Exception:
+    sys.exit(1)
+sys.stdout.buffer.write(output)
+"""
+
+
+def _extract_pdf(raw_bytes: bytes) -> str:
+    try:
+        result = subprocess.run(  # noqa: S603  # nosec B603
+            [sys.executable, "-I", "-B", "-c", _PDF_WORKER, str(MAX_UPLOAD_BYTES),
+             str(PDF_MAX_PAGES), str(PDF_MAX_TEXT_BYTES)],
+            input=raw_bytes,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=PDF_TIMEOUT_SECONDS,
+            env={},
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"PDF processing exceeded the {PDF_TIMEOUT_SECONDS}-second time limit.") from None
+    except OSError:
+        raise ValueError("Could not start PDF processing.") from None
+    if result.returncode == 2:
+        raise ValueError(f"PDF exceeds {PDF_MAX_PAGES}-page limit.")
+    if result.returncode == 3 or len(result.stdout) > PDF_MAX_TEXT_BYTES:
+        raise ValueError("PDF exceeds the extraction size limit.")
+    if result.returncode != 0:
+        raise ValueError("Could not read the PDF.")
+    return result.stdout.decode("utf-8")
+
+
+RESUME_MAX_CHARS = 60_000
+
+
+def validate_and_extract_upload(raw_bytes: bytes, filename: str, *, max_chars: int = 8000) -> str:
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise ValueError("File exceeds 5 MiB security limit.")
     safe_name = os.path.basename(filename or "").lower()
     if safe_name.endswith(".pdf"):
         if not raw_bytes.startswith(b"%PDF-"):
             raise ValueError("Invalid PDF magic bytes.")
-        reader = PdfReader(io.BytesIO(raw_bytes))
-        if len(reader.pages) > 40:
-            raise ValueError("PDF exceeds 40-page limit.")
-        raw = "\n".join(p.extract_text() or "" for p in reader.pages)
+        raw = _extract_pdf(raw_bytes)
     elif safe_name.endswith((".md", ".txt")):
         raw = raw_bytes.decode("utf-8", errors="ignore")
     else:
         raise ValueError("Unsupported file extension. Allowed: .pdf, .md, .txt")
-    return sanitize_untrusted_text(sanitize_pii(raw))
+    return sanitize_untrusted_text(sanitize_pii(raw), max_chars=max_chars)
+
 
 def is_safe_public_host(hostname: str) -> bool:
-    if not hostname:
+    """Check a public DNS name without opening a connection."""
+    from outbound_https import is_safe_public_host as check_public_host
+
+    return check_public_host(hostname)
+
+
+def get_github_repo() -> str:
+    """Read only the origin URL; never invoke a credential helper."""
+    try:
+        remote = (
+            subprocess.check_output(
+                ["git", "remote", "get-url", "origin"],  # noqa: S607
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            .decode()
+            .strip()
+        )
+        match = _GITHUB_REMOTE.fullmatch(remote)
+        return match.group(1) if match else ""
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return ""
+
+
+def _github_repo_is_private(repo: str, token: str, session: requests.Session | None = None) -> bool:
+    if (
+        not re.fullmatch(_REPO_NAME, repo)
+        or repo.rsplit("/", 1)[-1] in (".", "..")
+        or repo.lower() == TEMPLATE_REPO
+        or not token.strip()
+    ):
         return False
     try:
-        infos = socket.getaddrinfo(hostname, None)
-        if not infos:
+        get = session.get if session is not None else requests.get
+        response = get(
+            f"{GITHUB_API}/repos/{repo}",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            timeout=10,
+            allow_redirects=False,
+        )
+        if response is None or response.status_code != 200:
             return False
-        for _, _, _, _, sockaddr in infos:
-            ip = ipaddress.ip_address(sockaddr[0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-                return False
-        return True
-    except Exception:
+        data = response.json()
+        return isinstance(data, dict) and data.get("private") is True and data.get("visibility", "private") == "private"
+    except (requests.RequestException, ValueError):
         return False
 
-def get_github_repo_and_token():
-    try:
-        remote = subprocess.check_output(["git", "remote", "get-url", "origin"], stderr=subprocess.DEVNULL).decode().strip()
-        m = re.search(r"github\.com[:/]([^/]+/[^/.]+)", remote)
-        repo = m.group(1) if m else ""
-        cred = subprocess.check_output(["git", "credential", "fill"], input=b"protocol=https\nhost=github.com\n\n", stderr=subprocess.DEVNULL).decode()
-        tok = next((l.split("=", 1)[1] for l in cred.splitlines() if l.startswith("password=")), "")
-        return repo, tok
-    except Exception:
-        return "", ""
 
-def verify_private_repo_guard() -> bool:
-    repo, tok = get_github_repo_and_token()
-    if not repo or "alexandrepezzini/ai-job-radar-template" in repo:
-        return True
-    try:
-        hdr = {"Authorization": f"token {tok}"} if tok else {}
-        r = requests.get(PROTO + ".".join(["api", "github", "com"]) + f"/repos/{repo}", headers=hdr, timeout=8)
-        if r.status_code == 200:
-            return r.json().get("private") is True
-        return False
-    except Exception:
-        return False
+def _privacy_message(key: str) -> None:
+    locale = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG", "")
+    locale = locale.split(".", 1)[0].replace("_", "-")
+    print(PRIVACY_STRINGS.get(locale, PRIVACY_STRINGS["en-US"])[key], file=sys.stderr)
+
+
+def enforce_private_actions_guard() -> None:
+    """Stop an Actions run before touching private data unless GitHub confirms a private copy."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    if not _github_repo_is_private(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")):
+        _privacy_message("privacy_guard_abort")
+        raise SystemExit(2)
+
+
+def _valid_provisioning_token(token: str) -> bool:
+    # The prefix rejects classic tokens, but cannot prove scope or expiry.
+    return re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token) is not None
+
+
+def _provisioning_session() -> requests.Session:
+    session = requests.Session()
+    # Do not let .netrc or ambient proxy settings supply credentials.
+    session.trust_env = False
+    return session
+
+
+def verify_private_repo_guard(token: str = "") -> bool:
+    """Verify a private origin using only the explicitly supplied fine-grained token."""
+    if _valid_provisioning_token(token):
+        with _provisioning_session() as session:
+            if _github_repo_is_private(get_github_repo(), token, session):
+                return True
+    _privacy_message("privacy_guard_setup")
+    return False
+
+
+SCHEDULE_CRONS = {"1x": "17 12 * * *", "2x": "17 12,22 * * *", "weekly": "17 12 * * 1"}
+WIZARD_UTC_OFFSETS = (-8, -6, -5, -4, -3, 0, 1, 2, 5.5, 9)
+WIZARD_DEFAULT_OFFSETS = {"en-US": -5, "pt-BR": -3, "es-MX": -6}
+
+
+def parse_utc_offset(value: str | int | float) -> float:
+    """Accept fixed UTC offset hours, with optional HH:MM notation."""
+    text = str(value).strip().upper().removeprefix("UTC")
+    match = re.fullmatch(r"([+-]?)([0-9]{1,2}):([0-5][0-9])", text)
+    if match:
+        sign, hours, minutes = match.groups()
+        offset = (-1 if sign == "-" else 1) * (int(hours) + int(minutes) / 60)
+    else:
+        offset = float(text)
+    if not -12 <= offset <= 14:
+        raise ValueError("Invalid UTC offset")
+    return round(offset * 60) / 60
+
+
+def _clock(minutes: int) -> str:
+    hour, minute = divmod(minutes % 1440, 60)
+    return f"{hour:02}:{minute:02}"
+
+
+def utc_offset_label(offset: float) -> str:
+    minutes = round(abs(offset) * 60)
+    hours, remainder = divmod(minutes, 60)
+    suffix = f":{remainder:02}" if remainder else ""
+    return f"UTC{'-' if offset < 0 else '+'}{hours}{suffix}"
+
+
+def schedule_times(freq: str, offset: float, locale: str) -> tuple[str, str]:
+    """Return UTC and local time labels for a wizard cron expression."""
+    minute, hours, _, _, weekday = SCHEDULE_CRONS[freq].split()
+    utc_minutes = [int(h) * 60 + int(minute) for h in hours.split(",")]
+    local_minutes = [m + round(offset * 60) for m in utc_minutes]
+    utc_text = ", ".join(map(_clock, utc_minutes))
+    local_text = ", ".join(map(_clock, local_minutes))
+    if weekday == "1":
+        strings = STRINGS.get(locale, STRINGS["en-US"])
+        utc_text = strings["chat_monday"].format(times=utc_text)
+        day = "tuesday" if local_minutes[0] >= 1440 else "monday"
+        local_text = strings[f"chat_{day}"].format(times=local_text)
+    return utc_text, local_text
+
+
+def schedule_label(freq: str, offset: float, locale: str) -> str:
+    strings = STRINGS.get(locale, STRINGS["en-US"])
+    utc_times, local_times = schedule_times(freq, offset, locale)
+    name = strings[{"1x": "f1", "2x": "f2", "weekly": "fw"}[freq]]
+    return strings["schedule_label"].format(
+        name=name, utc=utc_times, local=local_times, offset=utc_offset_label(offset),
+    )
+
 
 def update_schedule_cron(freq: str):
-    cron_map = {"1x": "17 12 * * *", "2x": "17 12,22 * * *", "weekly": "17 12 * * 1"}
-    cron_expr = cron_map.get(freq, "17 12 * * *")
+    cron_expr = SCHEDULE_CRONS.get(freq, SCHEDULE_CRONS["1x"])
     wf_path = ".github/workflows/job_monitor.yml"
     if os.path.exists(wf_path):
         with open(wf_path, encoding="utf-8") as f:
@@ -100,6 +453,7 @@ def update_schedule_cron(freq: str):
         txt = re.sub(r"- cron: '[^']+'", f"- cron: '{cron_expr}'", txt, count=1)
         with open(wf_path, "w", encoding="utf-8") as f:
             f.write(txt)
+
 
 def toggle_audit_schedule(has_gemini: bool):
     wf_path = ".github/workflows/weekly_audit.yml"
@@ -113,39 +467,110 @@ def toggle_audit_schedule(has_gemini: bool):
         with open(wf_path, "w", encoding="utf-8") as f:
             f.write(txt)
 
-def push_secrets_and_trigger(secrets_dict: dict, trigger_wfs: list = None) -> dict:
-    repo, tok = get_github_repo_and_token()
-    res = {"secrets_saved": False, "triggered": []}
-    if not repo or not tok or "alexandrepezzini/ai-job-radar-template" in repo:
+
+class SecretsResult(TypedDict):
+    secrets_saved: bool
+    failed_secrets: dict[str, str]
+    triggered: list[str]
+    failed_workflows: list[str]
+
+
+_PROVISIONABLE_SECRETS = frozenset({
+    "GMAIL_USER", "GMAIL_APP_PASSWORD", "TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID", "GEMINI_API_KEY",
+})
+_DISPATCHABLE_WORKFLOWS = frozenset({"job_monitor.yml", "weekly_audit.yml"})
+
+
+def push_secrets_and_trigger(
+    secrets_dict: dict[str, str], trigger_wfs: list[str] | None = None, *, token: str = ""
+) -> SecretsResult:
+    res: SecretsResult = {"secrets_saved": False, "failed_secrets": {}, "triggered": [], "failed_workflows": []}
+    if not secrets_dict:
         return res
-    base = PROTO + ".".join(["api", "github", "com"]) + f"/repos/{repo}/actions"
-    hdr = {"Authorization": f"token {tok}", "Accept": "application/vnd.github.v3+json"}
+    if not _valid_provisioning_token(token):
+        res["failed_secrets"].update(dict.fromkeys(secrets_dict, "repository_not_verified"))
+        return res
+    with _provisioning_session() as session:
+        return _provision(session, get_github_repo(), token, secrets_dict, trigger_wfs or [], res)
+
+
+def _provision(
+    session: requests.Session,
+    repo: str,
+    token: str,
+    secrets_dict: dict[str, str],
+    trigger_wfs: list[str],
+    res: SecretsResult,
+) -> SecretsResult:
+    failures = res["failed_secrets"]
+    if not _github_repo_is_private(repo, token, session):
+        failures.update(dict.fromkeys(secrets_dict, "repository_not_verified"))
+        return res
+    base = f"{GITHUB_API}/repos/{repo}/actions"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
     try:
-        pk = requests.get(f"{base}/secrets/public-key", headers=hdr, timeout=10).json()
-        box = public.SealedBox(public.PublicKey(pk["key"].encode(), encoding.Base64Encoder()))
-        for k, v in secrets_dict.items():
-            if not v:
-                continue
-            enc = base64.b64encode(box.encrypt(v.encode())).decode()
-            requests.put(f"{base}/secrets/{k}", headers=hdr, json={"encrypted_value": enc, "key_id": pk["key_id"]}, timeout=10)
-        res["secrets_saved"] = True
-        for wf in (trigger_wfs or []):
-            r = requests.post(f"{base}/workflows/{wf}/dispatches", headers=hdr, json={"ref": "main"}, timeout=10)
-            if r.status_code in (200, 204):
-                res["triggered"].append(wf)
-    except Exception:
-        pass
+        response = session.get(f"{base}/secrets/public-key", headers=headers, timeout=10, allow_redirects=False)
+        if response.status_code != 200:
+            failures.update(dict.fromkeys(secrets_dict, f"public_key_http_{response.status_code}"))
+            return res
+        payload = response.json()
+        key_id = payload["key_id"]
+        if not isinstance(key_id, str) or not key_id:
+            raise ValueError("Invalid key ID")
+        box = public.SealedBox(public.PublicKey(payload["key"].encode(), encoding.Base64Encoder))
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+        failures.update(dict.fromkeys(secrets_dict, "public_key_unavailable"))
+        return res
+    for name, value in secrets_dict.items():
+        if name not in _PROVISIONABLE_SECRETS or not value.strip():
+            failures[name] = "invalid_secret"
+            continue
+        try:
+            encrypted = base64.b64encode(box.encrypt(value.encode())).decode()
+            response = session.put(
+                f"{base}/secrets/{name}",
+                json={"encrypted_value": encrypted, "key_id": key_id},
+                headers=headers,
+                timeout=10,
+                allow_redirects=False,
+            )
+            if response.status_code not in (201, 204):
+                failures[name] = f"http_{response.status_code}"
+        except (requests.RequestException, ValueError, RuntimeError):
+            failures[name] = "write_failed"
+    if failures:
+        return res
+    res["secrets_saved"] = True
+    for workflow in trigger_wfs:
+        if workflow in _DISPATCHABLE_WORKFLOWS:
+            try:
+                response = session.post(
+                    f"{base}/workflows/{workflow}/dispatches",
+                    json={"ref": "main"},
+                    headers=headers,
+                    timeout=10,
+                    allow_redirects=False,
+                )
+                if response.status_code in (200, 204):
+                    res["triggered"].append(workflow)
+                    continue
+            except requests.RequestException:
+                pass
+        res["failed_workflows"].append(workflow)
     return res
 
-def extract_recent_roles(clean_text: str) -> list:
+
+def extract_recent_roles(clean_text: str) -> list[str]:
     normalized = re.sub(r"[|•·–—/]+", "\n", clean_text)
     role_pat = re.compile(
-        r"\b((?:Senior|Staff|Principal|Lead|Junior|Mid|Enterprise|Cloud|Technical|Application|Product|Security|Software|Backend|Frontend|Full[- ]?Stack|DevOps|SRE|Data|QA|Solutions|Customer|Incident|Systems|Network|IT)?\s*"
+        r"\b((?:Senior|Staff|Principal|Lead|Junior|Mid|Enterprise|Cloud|Technical|Application|Product|Security|"
+        r"Software|Backend|Frontend|Full[- ]?Stack|DevOps|SRE|Data|QA|Solutions|"
+        r"Customer|Incident|Systems|Network|IT)?\s*"
         r"(?:Support|Security|Software|Systems|Network|Cloud|Data|DevOps|Platform|Solutions|Escalation|Reliability|QA|Test|Integration|Implementation)?\s*"
         r"(?:Engineer|Developer|Analyst|Architect|Specialist|Manager|Administrator|Consultant|Lead|Technician|Engenheiro|Analista|Desenvolvedor|Especialista))\b",
         re.I,
     )
-    found = []
+    found: list[str] = []
     for line in normalized.splitlines():
         line_c = line.strip()
         if 4 <= len(line_c) <= 85:
@@ -156,29 +581,37 @@ def extract_recent_roles(clean_text: str) -> list:
                     found.append(title)
         if len(found) == 3:
             break
-    return found or ["Software Engineer", "Technical Support Engineer", "Cloud Security Engineer"]
-    
-def infer_experience_and_skills(clean_text: str) -> dict:
-    low = clean_text.lower()
-    m_years = [int(x) for x in re.findall(r"\b(\d{1,2})\+?\s*(?:years|anos)\b", low) if 1 <= int(x) <= 35]
-    base_years = max(m_years) if m_years else 3
-    catalog = [
-        "python", "java", "typescript", "javascript", "react", "node", "golang", "rust", "c#",
-        "sql", "oracle", "sql server", "postgresql", "mysql", "mongodb",
-        "aws", "azure", "gcp", "kubernetes", "docker", "terraform", "linux",
-        "splunk", "datadog", "grafana", "prometheus", "api", "rest api", "webhook",
-        "jira", "confluence", "incident response", "rca", "root cause", "troubleshooting",
-        "support", "escalation", "security", "cloud security", "siem", "iam", "soar", "git", "ci/cd",
-    ]
-    found = {}
-    for sk in catalog:
-        if re.search(r"\b" + re.escape(sk) + r"\b", low):
-            specific = re.search(r"(\d{1,2})\+?\s*(?:years|anos)[^.\n]{0,35}\b" + re.escape(sk) + r"\b", low)
-            found[sk] = int(specific.group(1)) if specific else base_years
-    return found or {"support": base_years, "troubleshooting": base_years}
+    return found
 
-def parse_linkedin_connections_csv(raw_bytes: bytes, filename: str) -> dict:
+
+_SKILL_CATALOG = (
+    "python", "java", "typescript", "javascript", "react", "node", "golang", "rust", "c#", "c++",
+    "sql", "oracle", "sql server", "postgresql", "mysql", "mongodb", "aws", "azure", "gcp",
+    "kubernetes", "docker", "terraform", "linux", "splunk", "datadog", "grafana", "prometheus",
+    "api", "rest api", "webhook", "jira", "confluence", "atlassian", "incident response", "rca", "root cause",
+    "troubleshooting", "support", "escalation", "security", "cloud security", "siem", "iam", "soar", "git",
+    "ci/cd", "har", "devtools", "root cause analysis", "sla", "slo", "runbook", "post-mortem", "war room",
+    "cyber security", "devsecops", "cloud", "logs", "dns", "ssl", "networking", "observability",
+)
+_SKILL_PATTERNS = {s: re.compile(rf"(?<![\w+#]){re.escape(s)}(?![\w+#])", re.I) for s in _SKILL_CATALOG}
+_EXPERIENCE_SEGMENTS = re.compile(r"[\r\n•●▪◦·]+|(?<=[.!?])\s+")
+_EXPERIENCE_YEARS = re.compile(r"(?<![\w.,])([0-9]{1,2})\+?\s*(?:years?|anos?|años?)\b", re.I)
+
+
+def infer_experience_and_skills(clean_text: str) -> dict[str, int]:
+    """Record mentioned skills; zero means no specific duration was found."""
+    found: dict[str, int] = {}
+    for segment in _EXPERIENCE_SEGMENTS.split(clean_text):
+        years = max((int(n) for n in _EXPERIENCE_YEARS.findall(segment) if 1 <= int(n) <= 35), default=0)
+        for skill, pattern in _SKILL_PATTERNS.items():
+            if pattern.search(segment):
+                found[skill] = max(years, found.get(skill, 0))
+    return found
+
+
+def parse_linkedin_connections_csv(raw_bytes: bytes, filename: str) -> dict[str, int]:
     import csv
+
     if len(raw_bytes) > 10 * 1024 * 1024:
         raise ValueError("Connections file exceeds 10MB limit.")
     if not (filename or "").lower().endswith(".csv"):
@@ -191,7 +624,7 @@ def parse_linkedin_connections_csv(raw_bytes: bytes, filename: str) -> dict:
             start_idx = i
             break
     reader = csv.DictReader(lines[start_idx:])
-    company_counts = {}
+    company_counts: dict[str, int] = {}
     for row in reader:
         comp = sanitize_untrusted_text((row.get("Company") or "").strip(), max_chars=80)
         if comp and len(comp) >= 2:

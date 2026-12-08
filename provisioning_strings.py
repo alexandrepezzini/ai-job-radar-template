@@ -1,0 +1,67 @@
+"""Localized GitHub provisioning instructions and results."""
+
+from core_setup import SecretsResult
+
+PROVISIONING_STRINGS = {
+    "en-US": {
+        "pat_label": "Fine-grained GitHub token (optional)",
+        "pat_hint": (
+            "Create a short-lived fine-grained personal access token for this one private repository. "
+            "Grant Secrets and Actions read/write and Metadata read. Leave blank for local setup only."
+        ),
+        "pat_denied": "Could not confirm a private GitHub origin with this fine-grained token. No changes were made.",
+        "pat_manual": (
+            "Local setup saved. Verify your repository is private before publishing; configure secrets manually."
+        ),
+        "pat_run": "Run workflows now (only if the profile is already published on private main)? [y/N]: ",
+        "pat_run_web": "Run workflows now (only if the profile is already published on private main)",
+        "pat_saved": "All requested GitHub secrets saved.",
+        "pat_failed": "GitHub secrets not fully saved. No workflows dispatched. Failed secrets: {names}.",
+        "pat_triggered": "Workflows dispatched: {names}.",
+        "pat_dispatch_failed": "Workflow dispatch not confirmed: {names}.",
+    },
+    "pt-BR": {
+        "pat_label": "Token do GitHub com permissões granulares (opcional)",
+        "pat_hint": (
+            "Crie um token de acesso pessoal granular de curta duração para este único repositório privado. "
+            "Conceda leitura e gravação para Secrets e Actions e leitura para Metadata. "
+            "Deixe em branco para configurar apenas localmente."
+        ),
+        "pat_denied": "Não foi possível confirmar uma origem privada no GitHub com esse token. Nada foi alterado.",
+        "pat_manual": "Configuração salva localmente. Confirme que o repositório é privado antes de publicar e configure os segredos manualmente.",  # noqa: E501
+        "pat_run": "Executar agora (somente se o perfil já estiver no branch main privado)? [s/N]: ",
+        "pat_run_web": "Executar agora (somente se o perfil já estiver no branch main privado)",
+        "pat_saved": "Todos os segredos solicitados foram salvos no GitHub.",
+        "pat_failed": "Nem todos os segredos foram salvos. Nenhum fluxo foi disparado. Segredos com falha: {names}.",
+        "pat_triggered": "Fluxos de trabalho disparados: {names}.",
+        "pat_dispatch_failed": "Disparo não confirmado para: {names}.",
+    },
+    "es-MX": {
+        "pat_label": "Token de GitHub con permisos específicos (opcional)",
+        "pat_hint": (
+            "Crea un token de acceso personal de corta duración con permisos específicos para este único repositorio "
+            "privado. Otorga lectura y escritura para Secrets y Actions y lectura para Metadata. "
+            "Déjalo en blanco si solo quieres configurar de forma local."
+        ),
+        "pat_denied": "No se pudo confirmar un origen privado en GitHub con este token. No se hicieron cambios.",
+        "pat_manual": "Configuración guardada localmente. Verifica que el repositorio sea privado antes de publicar y configura los secretos manualmente.",  # noqa: E501
+        "pat_run": "¿Ejecutar ahora (solo si el perfil ya se publicó en la rama main privada)? [s/N]: ",
+        "pat_run_web": "Ejecutar ahora (solo si el perfil ya se publicó en la rama main privada)",
+        "pat_saved": "Se guardaron todos los secretos solicitados en GitHub.",
+        "pat_failed": "No se guardaron todos los secretos. No se ejecutó ningún flujo. Secretos con errores: {names}.",
+        "pat_triggered": "Flujos de trabajo iniciados: {names}.",
+        "pat_dispatch_failed": "No se confirmó el inicio de: {names}.",
+    },
+}
+
+
+def provisioning_messages(locale: str, result: SecretsResult) -> list[str]:
+    copy = PROVISIONING_STRINGS[locale]
+    if not result["secrets_saved"]:
+        return [copy["pat_failed"].format(names=", ".join(result["failed_secrets"]))]
+    messages = [copy["pat_saved"]]
+    if result["triggered"]:
+        messages.append(copy["pat_triggered"].format(names=", ".join(result["triggered"])))
+    if result["failed_workflows"]:
+        messages.append(copy["pat_dispatch_failed"].format(names=", ".join(result["failed_workflows"])))
+    return messages
