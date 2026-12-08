@@ -152,7 +152,10 @@ class TestJobEngineAndFilters(unittest.TestCase):
 
         for name, ats in sources.items():
             fetchers[name].assert_called_once_with(*effective_boards[ats])
-        save.assert_called_once_with({"_tg_offset": 42})
+        save.assert_called_once()
+        snapshot = save.call_args.args[0]
+        self.assertEqual(snapshot["_tg_offset"], 42)
+        self.assertEqual(snapshot["source_health"]["Greenhouse"]["zero_runs"], 1)
 
 
 if __name__ == "__main__":

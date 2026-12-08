@@ -4,6 +4,7 @@ import html
 import webbrowser
 import hmac
 import secrets
+from pathlib import Path
 from email import policy
 from email.message import MIMEPart
 from email.parser import BytesParser
@@ -16,6 +17,12 @@ from core_setup import (
     validate_and_extract_upload,
     extract_recent_roles,
     infer_experience_and_skills,
+    parse_utc_offset,
+    schedule_label,
+    SCHEDULE_CRONS,
+    WIZARD_UTC_OFFSETS,
+    WIZARD_DEFAULT_OFFSETS,
+    utc_offset_label,
     parse_linkedin_connections_csv,
     verify_private_repo_guard,
     update_schedule_cron,
@@ -24,7 +31,8 @@ from core_setup import (
 )
 from setup_wizard import GEMINI_SETUP_STRINGS, test_telegram, test_email
 from resume_optimizer import (
-    GEMINI_DISABLED, GEMINI_OPT_IN_FIELD, generate_ats_resume_suggestion, profile_has_gemini_consent,
+    GEMINI_DISABLED, GEMINI_OPT_IN_FIELD, extract_resume_section, generate_ats_resume_suggestion,
+    optimizer_strings, profile_has_gemini_consent, write_resume_text,
 )
 from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
 
@@ -130,10 +138,17 @@ function setLang(l){
   document.getElementById('lbl-run').textContent=d.pat_run_web;
   document.getElementById('lbl-gem-consent').textContent=d.gem_consent;
   const po=document.getElementById('career_preset').options;[d.p_auto,d.p_sup,d.p_swe,d.p_sec,d.p_gen].forEach((t,i)=>po[i].text=t);
-  const fo=document.getElementById('freq').options;[d.f1,d.f2,d.fw].forEach((t,i)=>fo[i].text=t);
   const co=document.getElementById('channel').options;[d.c_tg,d.c_em].forEach((t,i)=>co[i].text=t);
-  if(!HAS_PROF){document.getElementById('utc_offset').value=(l==='pt-BR'?'-3':(l==='es-MX'?'-6':'-5'));}
+  const offset=document.getElementById('utc_offset');
+  if(!HAS_PROF&&!offset.dataset.edited){offset.value=d.default_offset;}
+  updateScheduleLabels(l);
   updateProg(CUR_STEP);
+}
+function updateScheduleLabels(locale){
+  const offset=document.getElementById('utc_offset').value;
+  const labels=__SCHEDULE_LABELS__;
+  const byFreq=(labels[locale]||labels['en-US'])[offset];
+  for(const opt of document.getElementById('freq').options){opt.text=byFreq[opt.value];}
 }
 function updateProg(n){
   const d=I18N[document.getElementById('lang-sel').value]||I18N['en-US'];
@@ -158,7 +173,8 @@ async function goStep(n){
       const res=await setupPost('/preview-roles',fd);
       const d=await res.json();
       if(!res.ok){live.style.color='#b91c1c';live.textContent=d.error||'Upload validation failed.';return;}
-      if(d.roles&&d.roles.length)document.getElementById('titles').value=d.roles.join(', ');
+      const titles=document.getElementById('titles');
+      if(!titles.value.trim()&&d.roles&&d.roles.length)titles.value=d.roles.join(', ');
       live.textContent=d.summary||'Documents processed and sanitized!';
     }catch(e){live.style.color='#b91c1c';live.textContent='Warning: Could not auto-extract roles, please enter them below.';}
     finally{btn.disabled=false;btn.removeAttribute('aria-busy');btn.textContent=origTxt;}
@@ -198,6 +214,10 @@ async function onSaveSubmit(event){
 }
 const langSelect=document.getElementById('lang-sel');
 langSelect.addEventListener('change',()=>setLang(langSelect.value));
+document.getElementById('utc_offset').addEventListener('change',event=>{
+  event.currentTarget.dataset.edited='true';
+  updateScheduleLabels(langSelect.value);
+});
 document.getElementById('channel').addEventListener('change',toggleChannel);
 document.getElementById('btn-opt-only').addEventListener('click',runOptimizeOnly);
 document.getElementById('btn-adopt').addEventListener('click',adoptOptimizedResume);
@@ -247,27 +267,46 @@ def render_html(setup_token: str, nonce: str) -> str:
     titles_v = html.escape(", ".join(prof.get("target_titles", [])))
     geo_v = html.escape(prof.get("target_region", "Worldwide"))
     freq_v, preset_v, ch_v = (
-        prof.get("frequency", "1x"),
+        prof.get("schedule") or prof.get("frequency", "1x"),
         prof.get("career_preset", "auto_resume"),
         prof.get("notification_channel", "telegram"),
     )
-    utc_v = int(prof.get("utc_offset", -5))
     gem_active = profile_has_gemini_consent(prof)
     language = prof.get("language")
-    locale = language if isinstance(language, str) else "en-US"
+    locale = language if isinstance(language, str) and language in SETUP_STRINGS else "en-US"
+    default_offset = WIZARD_DEFAULT_OFFSETS[locale]
+    try:
+        utc_v = parse_utc_offset(prof.get("utc_offset", default_offset))
+    except ValueError:
+        utc_v = default_offset
+    offsets = sorted(set((*WIZARD_UTC_OFFSETS, utc_v)))
+    utc_options = "".join(
+        f'<option value="{offset:g}" {"selected" if offset == utc_v else ""}>{utc_offset_label(offset)}</option>'
+        for offset in offsets
+    )
+    schedule_labels = {
+        lang: {f"{offset:g}": {freq: schedule_label(freq, offset, lang) for freq in SCHEDULE_CRONS}
+               for offset in offsets}
+        for lang in SETUP_STRINGS
+    }
+    freq_options = "".join(
+        f'<option value="{freq}" {"selected" if freq == freq_v else ""}>{html.escape(label)}</option>'
+        for freq, label in schedule_labels[locale][f"{utc_v:g}"].items()
+    )
     gem_text = GEMINI_SETUP_STRINGS.get(locale, GEMINI_SETUP_STRINGS["en-US"])
     cv_badge = (
         '<div class="ok-box">Previous profile found (<code>sanitized_resume.md</code>). Upload a new PDF only to replace it.</div>'
         if has_cv
         else ""
     )
-    localized = {locale: _setup_strings(locale) for locale in SETUP_STRINGS}
+    localized = {lang: {**_setup_strings(lang), "default_offset": WIZARD_DEFAULT_OFFSETS[lang]} for lang in SETUP_STRINGS}
     js_ready = (
         JS_BLOCK.replace("__HAS_CV__", str(has_cv).lower())
         .replace("__HAS_PROF__", str(has_prof).lower())
         .replace("__NONCE__", html.escape(nonce))
         .replace("__SETUP_TOKEN__", json.dumps(setup_token).replace("<", "\\u003c"))
         .replace("__I18N__", json.dumps(localized).replace("<", "\\u003c"))
+        .replace("__SCHEDULE_LABELS__", json.dumps(schedule_labels).replace("<", "\\u003c"))
     )
     ai_url = ".".join(["aistudio", "google", "com"]) + "/api-keys"
     cc_url = "https://" + ".".join(["creativecommons", "org"]) + "/licenses/by/4.0/"
@@ -279,7 +318,7 @@ def render_html(setup_token: str, nonce: str) -> str:
         f'<option value="{h}" {"selected" if int(prof.get("end_hour", 22)) == h else ""}>{h:02d}:00</option>'
         for h in range(24)
     )
-    lang_v = prof.get("language", "en-US")
+    lang_v = locale
     gh_text = PROVISIONING_STRINGS.get(lang_v, PROVISIONING_STRINGS["en-US"])
 
     # This renders HTML form controls and CSS, not SQL.
@@ -331,18 +370,18 @@ button{{padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radi
 <fieldset id="step-2" hidden><legend id="leg-2" tabindex="-1">2. Career Track, Roles, Region & Schedule</legend>
 <label for="career_preset" id="lbl-preset">Career track preset</label>
 <select id="career_preset" name="career_preset"><option value="auto_resume" {"selected" if preset_v == "auto_resume" else ""}>Auto-Detected from Resume (Recommended)</option><option value="support_sre" {"selected" if preset_v == "support_sre" else ""}>Tech Support / SRE / Escalation</option><option value="software_eng" {"selected" if preset_v == "software_eng" else ""}>Software Engineering / DevOps</option><option value="cybersecurity" {"selected" if preset_v == "cybersecurity" else ""}>Cybersecurity / Cloud Security / SecOps</option><option value="general_remote" {"selected" if preset_v == "general_remote" else ""}>General Remote Tech / Product</option></select>
-<label for="titles" id="lbl-roles">Target roles (comma-separated)</label><input id="titles" name="titles" value="{titles_v}" placeholder="e.g., Senior Support Engineer, Software Engineer" required>
+<label for="titles" id="lbl-roles">Target roles (comma-separated)</label><input id="titles" name="titles" value="{titles_v}" placeholder="e.g., Senior Support Engineer, Software Engineer">
 <label for="geo" id="lbl-geo">Preferred remote region</label><span class="hint" id="h-geo">e.g., Worldwide, Global, Americas, US, Europe.</span><input id="geo" name="geo" value="{geo_v}" aria-describedby="h-geo" required>
 <label for="freq" id="lbl-freq">Search schedule</label>
-<select id="freq" name="freq"><option value="1x" {"selected" if freq_v == "1x" else ""}>1x daily (09:00)</option><option value="2x" {"selected" if freq_v == "2x" else ""}>2x daily (09:00 & 19:00)</option><option value="weekly" {"selected" if freq_v == "weekly" else ""}>Weekly (Mondays 09:00)</option></select>
+<select id="freq" name="freq">{freq_options}</select>
 <div class="grid2">
 <div><label for="min_usd">Min Salary USD/mo (0 = any)</label><input id="min_usd" name="min_usd" type="number" min="0" value="{int(prof.get("min_salary_usd", 0))}"></div>
 <div><label for="min_brl">Min Salary BRL/mo (0 = any)</label><input id="min_brl" name="min_brl" type="number" min="0" value="{int(prof.get("min_salary_brl", 0))}"></div>
 <div><label for="min_fit">Min ATS Fit % (default 40)</label><input id="min_fit" name="min_fit" type="number" min="10" max="95" value="{int(prof.get("min_fit_percent", 40))}"></div>
 <div><label for="max_age">Max Job Age (days)</label><input id="max_age" name="max_age" type="number" min="1" max="90" value="{int(prof.get("max_job_age_days", 30))}"></div>
 </div>
-<label for="utc_offset" id="lbl-utc">Your Local Timezone (UTC)</label>
-<select id="utc_offset" name="utc_offset"><option value="-8" {"selected" if utc_v == -8 else ""}>UTC-8 (PST — US Pacific)</option><option value="-6" {"selected" if utc_v == -6 else ""}>UTC-6 (CST — Mexico City / Central)</option><option value="-5" {"selected" if utc_v == -5 else ""}>UTC-5 (EST — US Eastern / Bogota / Lima)</option><option value="-4" {"selected" if utc_v == -4 else ""}>UTC-4 (VET / CLT — Santiago / Manaus)</option><option value="-3" {"selected" if utc_v == -3 else ""}>UTC-3 (BRT — Brasilia / Buenos Aires)</option><option value="0" {"selected" if utc_v == 0 else ""}>UTC+0 (GMT / London / Lisbon)</option><option value="1" {"selected" if utc_v == 1 else ""}>UTC+1 (CET — Berlin / Madrid / Paris)</option><option value="2" {"selected" if utc_v == 2 else ""}>UTC+2 (EET — Bucharest / Cairo)</option><option value="5" {"selected" if utc_v == 5 else ""}>UTC+5:30 (IST — India)</option><option value="9" {"selected" if utc_v == 9 else ""}>UTC+9 (JST — Tokyo)</option></select>
+<label for="utc_offset" id="lbl-utc">{html.escape(STRINGS[locale]['utc'])}</label>
+<select id="utc_offset" name="utc_offset">{utc_options}</select>
 <div class="grid2"><div><label for="start_hour" id="lbl-ws">Earliest Shift Start</label><select id="start_hour" name="start_hour">{hrs_s}</select></div><div><label for="end_hour" id="lbl-we">Latest Shift End</label><select id="end_hour" name="end_hour">{hrs_e}</select></div></div>
 <span class="hint" id="h-win">Availability boundaries (not shift length): e.g., willing to start from 06:00 and wrap up by 22:00.</span>
 <label><input type="checkbox" name="senior_only" value="1" {"checked" if prof.get("senior_only", True) else ""} style="width:auto;margin-right:8px">Exclude Junior / Intern / Entry-Level roles</label>
@@ -481,20 +520,29 @@ class SetupHandler(BaseHTTPRequestHandler):
 
         server = cast(SetupServer, self.server)
         if self.path == "/apply-optimized-resume":
+            strings = optimizer_strings(_read_saved_profile().get("language"))
             if not server.optimized_preview:
-                self._json_error(400, "No optimized resume preview found to apply.")
+                self._json_error(400, strings["no_preview"])
+                return
+            resume = extract_resume_section(server.optimized_preview)
+            if not resume:
+                self._json_error(400, strings["invalid_preview"])
                 return
             try:
-                safe_opt = validate_and_extract_upload(
-                    server.optimized_preview.encode("utf-8"), "optimized_resume_suggestion.md", max_chars=RESUME_MAX_CHARS,
-                )
-            except ValueError as err:
-                self._json_error(400, str(err))
+                safe_opt = validate_and_extract_upload(resume.encode("utf-8"), "resume.md", max_chars=RESUME_MAX_CHARS)
+            except ValueError:
+                self._json_error(400, strings["invalid_preview"])
                 return
-            with open("sanitized_resume.md", "w", encoding="utf-8") as f:
-                f.write(safe_opt + "\n")
+            if not safe_opt:
+                self._json_error(400, strings["invalid_preview"])
+                return
+            try:
+                write_resume_text(Path("sanitized_resume.md"), safe_opt + "\n")
+            except OSError:
+                self._json_error(500, strings["adoption_failed"])
+                return
             server.optimized_preview = ""
-            self._json_response(200, {"message": "Active profile (sanitized_resume.md) replaced with your ATS-optimized resume!"})
+            self._json_response(200, {"message": strings["adopted"]})
             return
 
         fields, files = {}, {}
@@ -549,6 +597,12 @@ class SetupHandler(BaseHTTPRequestHandler):
             return
 
         prev = _read_saved_profile()
+        default_offset = WIZARD_DEFAULT_OFFSETS[locale]
+        try:
+            utc_offset = parse_utc_offset(fields.get("utc_offset") or prev.get("utc_offset", default_offset))
+        except ValueError:
+            self._json_error(400, STRINGS[locale]["utc_invalid"])
+            return
         try:
             net_conns = (
                 parse_linkedin_connections_csv(*files["connections_file"])
@@ -562,9 +616,19 @@ class SetupHandler(BaseHTTPRequestHandler):
             with open("sanitized_resume.md", "w", encoding="utf-8") as f:
                 f.write(full + "\n")
 
-        titles = [x.strip().lower() for x in fields.get("titles", "").split(",") if x.strip()]
+        requested_titles = fields.get("titles", ",".join(prev.get("target_titles", [])))
+        titles = [x.strip().lower() for x in requested_titles.split(",") if x.strip()]
         geo, freq = fields.get("geo", "Worldwide"), fields.get("freq", "1x")
         preset, ch = fields.get("career_preset", "auto_resume"), fields.get("channel", "telegram")
+        if preset == "auto_resume" and not titles:
+            titles = [title.lower() for title in extract_recent_roles(full)]
+        if freq not in SCHEDULE_CRONS:
+            freq = "1x"
+        experience = (
+            infer_experience_and_skills(full)
+            if "experience_years" not in prev or "cv_file" in files or "growth_file" in files
+            else prev["experience_years"]
+        )
         cid, csec, gkey = fields.get("cred_id", ""), fields.get("cred_secret", ""), fields.get("gemini_key", "")
         start_h, end_h = int(fields.get("start_hour") or 6), int(fields.get("end_hour") or 22)
 
@@ -585,16 +649,17 @@ class SetupHandler(BaseHTTPRequestHandler):
             "target_titles": titles,
             "target_region": geo,
             "frequency": freq,
+            "schedule": freq,
             "min_salary_usd": int(fields.get("min_usd") or 0),
             "min_salary_brl": int(fields.get("min_brl") or 0),
             "min_fit_percent": int(fields.get("min_fit") or 40),
             "max_job_age_days": int(fields.get("max_age") or 30),
-            "utc_offset": int(fields.get("utc_offset") or -5),
+            "utc_offset": utc_offset,
             "start_hour": start_h,
             "end_hour": end_h,
             "senior_only": bool(fields.get("senior_only")),
             GEMINI_OPT_IN_FIELD: gemini_opt_in,
-            "experience_years": infer_experience_and_skills(full),
+            "experience_years": experience,
             "network_connections": net_conns,
             "language": locale,
         }

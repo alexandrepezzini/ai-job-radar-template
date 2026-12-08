@@ -12,7 +12,7 @@ from pathlib import Path
 
 # Direct script execution puts scripts/, not the repository root, on sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from seen_jobs_state import LEGACY_OFFSET, parse_seen_timestamp, retain_seen_jobs
+from seen_jobs_state import LEGACY_OFFSET, SOURCE_HEALTH, parse_seen_timestamp, retain_seen_jobs, validate_source_health
 
 
 JOB_HASH = re.compile(r"[0-9a-f]{64}")
@@ -47,6 +47,8 @@ def read_seen(path):
         if key == LEGACY_OFFSET:
             if type(entry) is not int or entry < 0:
                 raise ValueError("invalid legacy Telegram offset")
+        elif key == SOURCE_HEALTH:
+            validate_source_health(entry)
         elif (
             not JOB_HASH.fullmatch(key)
             or not isinstance(entry, dict)
@@ -72,6 +74,10 @@ def merge_seen(local, remote):
             result[key] = entry
         elif key == LEGACY_OFFSET:
             result[key] = max(entry, result[key])
+        elif key == SOURCE_HEALTH:
+            # The monitor is the only health writer. The local snapshot describes
+            # the just-completed scan; counters are not additive or monotonic.
+            result[key] = entry
         else:
             upstream = result[key]
             local_first = parse_seen_timestamp(entry["first_seen"])

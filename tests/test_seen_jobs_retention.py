@@ -72,13 +72,15 @@ class SeenJobsRetentionTests(unittest.TestCase):
             sources["fetch_remoteok"].return_value = [posting]
 
             jm.run_monitor()
-            self.assertEqual(json.loads(self.path.read_text()), {h: original})
+            snapshot = json.loads(self.path.read_text())
+            self.assertIn("source_health", snapshot)
+            self.assertEqual({key: value for key, value in snapshot.items() if key != "source_health"}, {h: original})
             self.assertIn("No new matches", deliver.call_args.args[0])
 
             self.clock.now.return_value = NOW + timedelta(days=81)
             jm.run_monitor()
             observed = self.clock.now.return_value.isoformat()
             self.assertEqual(
-                json.loads(self.path.read_text()), {h: {**original, "ts": observed, "first_seen": observed}},
+                json.loads(self.path.read_text())[h], {**original, "ts": observed, "first_seen": observed},
             )
             self.assertIn("1 new job matches", deliver.call_args.args[0])

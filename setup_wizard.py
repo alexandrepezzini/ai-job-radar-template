@@ -1,5 +1,4 @@
 import os
-import re
 import json
 import getpass
 import warnings
@@ -11,6 +10,13 @@ from core_setup import (
     RESUME_MAX_CHARS,
     validate_and_extract_upload,
     extract_recent_roles,
+    infer_experience_and_skills,
+    parse_utc_offset,
+    schedule_label,
+    SCHEDULE_CRONS,
+    WIZARD_UTC_OFFSETS,
+    WIZARD_DEFAULT_OFFSETS,
+    utc_offset_label,
     verify_private_repo_guard,
     update_schedule_cron,
     toggle_audit_schedule,
@@ -51,55 +57,6 @@ def read_and_sanitize_doc(file_path: str) -> str:
         return ""
     with open(p, "rb") as f:
         return validate_and_extract_upload(f.read(MAX_UPLOAD_BYTES + 1), p, max_chars=RESUME_MAX_CHARS)
-
-
-def infer_profile_keywords(clean_text: str) -> dict[str, int]:
-    low = clean_text.lower()
-    catalog = [
-        "python",
-        "sql",
-        "oracle",
-        "sql server",
-        "postgresql",
-        "mysql",
-        "aws",
-        "azure",
-        "gcp",
-        "kubernetes",
-        "docker",
-        "terraform",
-        "linux",
-        "splunk",
-        "datadog",
-        "grafana",
-        "prometheus",
-        "api",
-        "rest api",
-        "webhook",
-        "jira",
-        "confluence",
-        "har",
-        "devtools",
-        "incident response",
-        "rca",
-        "root cause analysis",
-        "sla",
-        "slo",
-        "runbook",
-        "post-mortem",
-        "war room",
-        "cyber security",
-        "cloud security",
-        "siem",
-        "iam",
-        "soar",
-        "devsecops",
-    ]
-    return {sk: 3 for sk in catalog if re.search(r"\b" + re.escape(sk) + r"\b", low)} or {
-        "support": 3,
-        "troubleshooting": 3,
-        "sql": 2,
-    }
 
 
 BOT_COMMANDS = [
@@ -194,16 +151,29 @@ def run_wizard() -> None:
         full += "\n\n## Growth & Achievements\n" + gr
     with open("sanitized_resume.md", "w", encoding="utf-8") as f:
         f.write("# Sanitized Professional Profile\n\n" + full + "\n")
-    preset_map = {"1": "support_sre", "2": "software_eng", "3": "cybersecurity", "4": "general_remote"}
-    preset = preset_map.get(
-        input(f"3. {t['preset']} [1] Support/SRE | [2] Software Eng | [3] Cybersecurity | [4] General: ").strip(),
-        "support_sre",
-    )
+    presets = ("auto_resume", "support_sre", "software_eng", "cybersecurity", "general_remote")
+    labels = ("p_auto", "p_sup", "p_swe", "p_sec", "p_gen")
+    choices = " | ".join(f"[{i}] {t[key]}" for i, key in enumerate(labels, 1))
+    choice = input(f"3. {t['preset']} {choices}: ").strip()
+    preset = {str(i): key for i, key in enumerate(presets, 1)}.get(choice, "auto_resume")
     sug = extract_recent_roles(full)
     raw_t = input(f"4. {t['roles']} [{', '.join(sug)}]: ").strip()
     titles = [x.strip().lower() for x in (raw_t or ",".join(sug)).split(",") if x.strip()]
     geo = input(f"5. {t['geo']}: ").strip() or "Worldwide"
-    freq = input(f"6. {t['freq']} (1x / 2x / weekly): ").strip() or "1x"
+    default_offset = WIZARD_DEFAULT_OFFSETS[lang]
+    offsets = " / ".join(utc_offset_label(value) for value in WIZARD_UTC_OFFSETS)
+    while True:
+        raw_offset = input(f"6. {t['utc']} ({offsets}) [{default_offset}]: ").strip()
+        try:
+            offset = parse_utc_offset(raw_offset or default_offset)
+            break
+        except ValueError:
+            print(t["utc_invalid"])
+    for key in SCHEDULE_CRONS:
+        print(f"  {key}: {schedule_label(key, offset, lang)}")
+    freq = input(f"{t['freq']} [1x]: ").strip()
+    if freq not in SCHEDULE_CRONS:
+        freq = "1x"
     ch = "email" if input(f"7. {t['chan']} [1] Telegram | [2] Email: ").strip() == "2" else "telegram"
     cid = input("Gmail: ").strip() if ch == "email" else _read_secret("Telegram Token (@BotFather): ")
     csec = (
@@ -232,8 +202,10 @@ def run_wizard() -> None:
         "target_titles": titles,
         "target_region": geo,
         "frequency": freq,
+        "schedule": freq,
         GEMINI_OPT_IN_FIELD: gemini_opt_in,
-        "experience_years": infer_profile_keywords(full),
+        "experience_years": infer_experience_and_skills(full),
+        "utc_offset": offset,
     }
     with open("user_profile.json", "w", encoding="utf-8") as f:
         json.dump(prof_data, f, indent=2)

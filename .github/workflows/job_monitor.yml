@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['job_monitor.py', 'config.py', 'user_profile.json', '.github/workflows/job_monitor.yml']
+    # Setup explicitly dispatches after provisioning succeeds.
+    paths: ['job_monitor.py', 'config.py', 'i18n.py', 'seen_jobs_state.py', 'scripts/merge_seen_jobs.py', '.github/workflows/job_monitor.yml']
 
 permissions: {}
 

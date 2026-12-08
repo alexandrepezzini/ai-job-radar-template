@@ -68,11 +68,20 @@ class GeminiConsentTests(unittest.TestCase):
         self.get.assert_not_called()
         self.post.assert_not_called()
 
+    def _mock_optimizer_draft(self, resume_text):
+        self.get.return_value.status_code = 200
+        self.get.return_value.json.return_value = {
+            "models": [{"name": "models/gemini-fixture", "supportedGenerationMethods": ["generateContent"]}]
+        }
+        self.post.return_value.status_code = 200
+        self.post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps({
+            "resume": resume_text, "keywords": "Terraform", "tips": "Study Kubernetes",
+        })}]}}]}
+
     def test_explicit_saved_opt_in_uses_60k_budget_for_optimizer_and_audit(self):
         PROFILE.write_text('{"gemini_opt_in":true}', encoding="utf-8")
         RESUME.write_text("x" * 59_970 + " GROWTH-LATE-MARKER " + "x" * 10 + " TAIL-MARKER", encoding="utf-8")
-        self.post.return_value.status_code = 200
-        self.post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Draft"}]}}]}
+        self._mock_optimizer_draft("Draft")
         self.audit_post.return_value.status_code = 200
         self.audit_post.return_value.json.return_value = {
             "candidates": [{"content": {"parts": [{"text": '{"suggested_roles": []}'}]}}]
@@ -109,10 +118,7 @@ class GeminiConsentTests(unittest.TestCase):
             self.assertEqual(read_response(preview)[0], 400)
         self.get.assert_not_called()
         self.post.assert_not_called()
-        self.post.return_value.status_code = 200
-        self.post.return_value.json.return_value = {
-            "candidates": [{"content": {"parts": [{"text": "Updated fixture."}]}}]
-        }
+        self._mock_optimizer_draft("Updated fixture. Improved throughput by 83%.")
         preview = multipart("/optimize-resume-only", fields=fields + (("gemini_opt_in", "1"),), files=files)
         preview.do_POST()
         self.assertEqual(read_response(preview)[0], 200)
@@ -124,8 +130,34 @@ class GeminiConsentTests(unittest.TestCase):
         apply.server = preview.server
         apply.do_POST()
         self.assertEqual(read_response(apply)[0], 200)
-        self.assertIn("Updated fixture.", RESUME.read_text(encoding="utf-8"))
+        self.assertEqual(RESUME.read_text(encoding="utf-8"), "Updated fixture. Improved throughput by 83%.\n")
+        self.assertIn("⚠ Numbers to verify: 83%", json.loads(read_response(preview)[2])["content"])
+        self.assertEqual(PROFILE.read_text(encoding="utf-8"), '{"gemini_opt_in":true}')
         self.assertEqual(apply.server.optimized_preview, "")
+
+    def test_apply_rejects_unstructured_preview_in_saved_locale(self):
+        PROFILE.write_text('{"language":"pt-BR"}', encoding="utf-8")
+        RESUME.write_text("Existing fixture", encoding="utf-8")
+        apply = multipart("/apply-optimized-resume")
+        apply.server.optimized_preview = "Old unstructured preview containing recommendations"
+        apply.do_POST()
+        status, _, reply = read_response(apply)
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(reply)["error"], optimizer.optimizer_strings("pt-BR")["invalid_preview"])
+        self.assertEqual(RESUME.read_text(encoding="utf-8"), "Existing fixture")
+
+    def test_telegram_generates_draft_without_changing_active_resume(self):
+        saved = '{"gemini_opt_in":true,"language":"es-MX"}'
+        PROFILE.write_text(saved, encoding="utf-8")
+        RESUME.write_text("Existing fixture", encoding="utf-8")
+        self._mock_optimizer_draft("Replacement fixture.")
+        with patch.object(telegram_commands, "reserve_rate_limit", return_value=True):
+            changed, reply, _ = telegram_commands.handle_command_text("/optimize_resume", json.loads(saved))
+        self.assertFalse(changed)
+        self.assertEqual(reply, telegram_commands.STRINGS["es-MX"]["chat_resume_generated"])
+        self.assertEqual(RESUME.read_text(encoding="utf-8"), "Existing fixture")
+        self.assertEqual(PROFILE.read_text(encoding="utf-8"), saved)
+        self.assertIn("Replacement fixture.", DRAFT.read_text(encoding="utf-8"))
 
     def test_csv_and_resume_preview_are_write_free_save_persists_only_sanitized_values(self):
         files = (("cv_file", "resume.txt", b"support engineering: contact mock@example.invalid"),
@@ -179,7 +211,7 @@ class GeminiConsentTests(unittest.TestCase):
     def test_cli_writes_consent_from_answer_even_without_a_key(self):
         for answer, expected in (("", False), ("y", True)):
             with self.subTest(answer=answer), ExitStack() as stack:
-                answers = ["1", "", "", "", "", "", "", "1", "1", answer]
+                answers = ["1", "", "", "", "", "", "", "", "1", "1", answer]
                 stack.enter_context(patch("builtins.input", side_effect=answers))
                 stack.enter_context(patch("builtins.print"))
                 secret = stack.enter_context(patch.object(setup_wizard, "_read_secret", return_value=""))

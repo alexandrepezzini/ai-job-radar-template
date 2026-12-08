@@ -5,7 +5,7 @@ import logging
 from itertools import islice
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, NamedTuple
 from datetime import datetime, UTC
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -385,132 +385,200 @@ def analyze_with_gemini(report_md: str) -> list[str]:
     return []
 
 
-def run_weekly_audit():
+class NearMiss(NamedTuple):
+    company: str
+    title: str
+    location: str
+    reason: str
+    url: str
+    lexical_percent: float
+    fit_percent: float | None = None
+
+    def scores(self) -> tuple[str, str]:
+        fit = "Not scored" if self.fit_percent is None else f"{self.fit_percent:.1f}%"
+        return f"{self.lexical_percent:.1f}%", fit
+
+
+def _near_miss_table(items: list[NearMiss]) -> list[str]:
+    def cell(text: str) -> str:
+        return " ".join(text.split()).replace("|", "&#124;")
+
+    if not items:
+        return ["- None"]
+    rows = [
+        "| Company | Role | Location | Reason | Lexical overlap (BM25-style) | Fit % | Link |",
+        "| --- | --- | --- | --- | ---: | ---: | --- |",
+    ]
+    for item in islice(items, 10):
+        lexical, fit = item.scores()
+        try:
+            url, _, _ = https_target(item.url)
+        except OutboundPolicyError:
+            link = "N/A"
+        else:
+            link = f"[Posting](<{url.replace('|', '%7C').replace('>', '%3E').replace('<', '%3C')}>)"
+        rows.append("| " + " | ".join((
+            cell(item.company), cell(item.title), cell(item.location), cell(item.reason), lexical, fit, link,
+        )) + " |")
+    return rows
+
+
+def _telegram_delivery_status(token: str | None, chat_id: str | None, text: str, label: str) -> str:
+    if not token or not chat_id:
+        return "Not attempted (Telegram not configured)"
+    if mv._send_telegram_text(token, chat_id, text):
+        logger.info("[TELEGRAM] %s accepted by Telegram", label)
+        return "Accepted by Telegram"
+    logger.warning("[TELEGRAM] %s delivery not confirmed", label)
+    return "Not confirmed"
+
+
+def run_weekly_audit() -> None:
     enforce_private_actions_guard()
     profile = cfg.load_runtime_profile()
-    tasks = []
+    run_time = datetime.now(UTC)
+    resume_text = mv.get_full_resume_text()
+    age_days, min_fit = cfg.MAX_JOB_AGE_DAYS, cfg.MIN_FIT_PERCENT
+    age_limit = f"{age_days} {'day' if age_days == 1 else 'days'}"
+    raw_jobs, health = mv.collect_sources(profile)
     with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as ex:
-        for c in cfg.ATS_BOARDS["greenhouse"]:
-            tasks.append(ex.submit(mv.fetch_greenhouse, c))
-        for c in cfg.ATS_BOARDS["lever"]:
-            tasks.append(ex.submit(mv.fetch_lever, c))
-        for c in cfg.ATS_BOARDS["ashby"]:
-            tasks.append(ex.submit(mv.fetch_ashby, c))
-        for c in cfg.EMPRESAS_SMARTRECRUITERS:
-            tasks.append(ex.submit(mv.fetch_smartrecruiters, c))
-        for w in cfg.WORKDAY_ENDPOINTS:
-            tasks.append(ex.submit(mv.fetch_workday, w))
-        for q in cfg.GUPY_SHORT_QUERIES:
-            tasks.append(ex.submit(mv.fetch_gupy, q))
-        for cp in getattr(cfg, "DIRECT_CAREER_URLS", []):
-            tasks.append(ex.submit(extract_jsonld_jobs, cp.get("company", ""), cp.get("url", "")))
-        tasks.extend([ex.submit(mv.fetch_remoteok), ex.submit(mv.fetch_weworkremotely), ex.submit(mv.fetch_jobicy)])
-        for lq in cfg.LINKEDIN_BOOLEAN_QUERIES:
-            tasks.extend(
-                [ex.submit(mv.fetch_linkedin, lq, "Brazil"), ex.submit(mv.fetch_linkedin, lq, "Latin America")]
-            )
-        raw_jobs = [j for f in as_completed(tasks) for j in (f.result() or [])]
+        direct_tasks = [
+            ex.submit(extract_jsonld_jobs, cp.get("company", ""), cp.get("url", ""))
+            for cp in getattr(cfg, "DIRECT_CAREER_URLS", [])
+        ]
+        if direct_tasks:
+            direct = health.setdefault("CareerPage (JSON-LD)", {"jobs": 0, "errors": 0})
+            for future in as_completed(direct_tasks):
+                try:
+                    jobs = future.result()
+                    if not isinstance(jobs, list):
+                        raise TypeError("Unexpected career page result")
+                except Exception as exc:
+                    logger.warning("[SOURCE] CareerPage (JSON-LD) failed (%s)", type(exc).__name__)
+                    direct["errors"] += 1
+                    continue
+                raw_jobs.extend(jobs)
+                direct["jobs"] += len(jobs)
 
-    by_source = Counter(j.get("source", "?") for j in raw_jobs)
     reasons: Counter[str] = Counter()
-    near_misses, seen_round = [], set()
+    filter_misses: list[NearMiss] = []
+    fit_misses: list[NearMiss] = []
+    seen_round: set[str] = set()
+    malformed = duplicates = passed_age = passed_filters = met_fit = 0
     for j in raw_jobs:
-        c, t = (j.get("company") or "").strip(), (j.get("title") or "").strip()
-        if not c or not t or not j.get("url"):
+        company, title, url = (mv._source_text(j.get(key)).strip() for key in ("company", "title", "url"))
+        if not company or not title or not url:
+            malformed += 1
             continue
-        h = mv.compute_job_hash(c, t)
-        if h in seen_round:
+        job_hash = mv.compute_job_hash(company, title)
+        if job_hash in seen_round:
+            duplicates += 1
             continue
-        seen_round.add(h)
+        seen_round.add(job_hash)
         if not mv.is_within_max_age(j.get("published_dt")):
-            reasons["Listing older than 30 days"] += 1
+            reasons[f"Listing older than {age_limit}"] += 1
             continue
-        ok, info = mv.passes_mandatory_filters(t, j.get("location", ""), j.get("description", ""))
-        bm25 = mv.compute_tfidf_cosine(mv.get_full_resume_text(), f"{t}\n{j.get('description', '')}")
+        passed_age += 1
+        location, description = (mv._source_text(j.get(key)) for key in ("location", "description"))
+        ok, info = mv.passes_mandatory_filters(
+            title, location, description, target_region=profile.get("target_region"), now=run_time,
+        )
         if not ok:
-            cat = info if info.startswith("Blocked:") else next(iter(info.split(":")), info)
-            reasons[cat] += 1
-            if bm25 >= 0.22 and any(k in t.lower() for k in cfg.TITLE_KEYWORDS):
-                near_misses.append((bm25, c, t, j.get("location", ""), info, j.get("url", "")))
+            reasons[info if info.startswith("Blocked:") else info.partition(":")[0]] += 1
+            if any(k in title.lower() for k in cfg.TITLE_KEYWORDS):
+                overlap = mv.compute_lexical_overlap(resume_text, f"{title}\n{description}")
+                if overlap >= 0.22:
+                    filter_misses.append(NearMiss(company, title, location, info, url, overlap * 100))
             continue
-        fit = mv.evaluate_job_fit(t, j.get("description", ""))
-        if 28.0 <= fit.get("fit_percent", 0) < cfg.MIN_FIT_PERCENT:
-            reasons[f"Near-Fit (28-{cfg.MIN_FIT_PERCENT}%)"] += 1
-            near_misses.append(
-                (
-                    fit.get("fit_percent", 0) / 100.0,
-                    c,
-                    t,
-                    j.get("location", ""),
-                    f"Fit {fit.get('fit_percent')}%",
-                    j.get("url", ""),
-                )
-            )
+        passed_filters += 1
+        fit = mv.evaluate_job_fit(title, description, resume_text=resume_text)
+        fit_percent = fit["fit_percent"]
+        if fit_percent >= min_fit:
+            met_fit += 1
+            continue
+        reason = f"Fit below {min_fit}%"
+        reasons[reason] += 1
+        if fit_percent >= 28.0:
+            # The fit engine already computed lexical overlap for this posting.
+            fit_misses.append(NearMiss(company, title, location, reason, url, fit["tfidf_percent"], fit_percent))
 
-    near_misses.sort(key=lambda x: x[0], reverse=True)
+    filter_misses.sort(key=lambda item: item.lexical_percent, reverse=True)
+    fit_misses.sort(key=lambda item: item.fit_percent or 0.0, reverse=True)
     new_boards = discover_new_ats_boards(raw_jobs)
     auto_added = auto_register_verified_boards(new_boards)
+    funnel = [
+        f"Fetched postings: {len(raw_jobs)}",
+        f"Unique complete postings: {len(seen_round)} ({duplicates} duplicates, {malformed} incomplete excluded)",
+        f"Passed age filter ({age_limit}): {passed_age}",
+        f"Passed mandatory filters: {passed_filters}",
+        f"Met fit threshold ({min_fit}%): {met_fit}",
+        "Individual job alerts sent by this audit: 0 (the audit does not send job alerts)",
+    ]
     md_lines = [
-        f"# Weekly Funnel Audit & ATS Discovery Report ({datetime.now(UTC).strftime('%Y-%m-%d')})",
-        f"\n- **Total unique postings analyzed:** {len(seen_round)}",
-        f"- **Active sources:** {dict(by_source)}",
-        f"- **Recorded rate limits:** {dict(mv.RATE_LIMIT_STATS) if mv.RATE_LIMIT_STATS else 'None'}",
+        f"# Weekly Funnel Audit & ATS Discovery Report ({run_time:%Y-%m-%d})",
+        "\n## Job Funnel",
+        *(f"- {line}" for line in funnel),
+        "\n## Source Health",
+        "| Configured source | Postings | Recorded errors |",
+        "| --- | ---: | ---: |",
+        *(f"| {label} | {counts['jobs']} | {counts['errors']} |" for label, counts in sorted(health.items())),
+        f"\n- **Recorded rate limits:** {dict(mv.RATE_LIMIT_STATS) if mv.RATE_LIMIT_STATS else 'None'}",
+        "\n## Top Rejection Reasons",
+        *([f"- **{reason}:** {count}" for reason, count in reasons.most_common(25)] or ["- None"]),
+        "\n## Near-Miss Jobs",
+        "\n### Mandatory filter failures (ranked by lexical overlap; fit not scored)",
+        *_near_miss_table(filter_misses),
+        "\n### Below fit threshold (ranked by fit %)",
+        *_near_miss_table(fit_misses),
+        "\n## Newly Discovered ATS Boards",
         f"- **Auto-registered ATS boards in the registry:** {auto_added or 'None added in this run'}",
-        "\n## 1. Top Rejection Reasons",
     ]
-    md_lines += [f"- **{r}:** {cnt}" for r, cnt in reasons.most_common(25)] + [
-        "\n## 2. Top 10 Near-Miss Jobs (High Semantic Match)"
-    ]
-    md_lines += [
-        f"- **{c} - {t}** (`{loc}`) | Reason: `{motivo}` | [Link]({u})"
-        for sc, c, t, loc, motivo, u in islice(near_misses, 10)
-    ] + ["\n## 3. Newly Discovered ATS Boards"]
     md_lines += (
         [f"- **{ats.capitalize()}:** `{', '.join(slugs)}`" for ats, slugs in new_boards.items()]
         if new_boards
         else ["- No new ATS slugs outside current watchlist this week."]
     )
 
+    report_path = Path("weekly_audit_report.md")
     report_text = "\n".join(md_lines) + "\n"
     proposals = _render_role_proposals(analyze_with_gemini(report_text), profile.get("language"))
     if proposals:
         report_text += f"\n## {proposals}\n"
-    with open("weekly_audit_report.md", "w", encoding="utf-8") as f:
-        f.write(report_text)
+    report_path.write_text(report_text, encoding="utf-8")
 
-    tok, cid = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if tok and cid:
-        zero_sources = [s for s in ("Greenhouse", "Lever", "Ashby", "Gupy", "LinkedIn") if by_source.get(s, 0) == 0]
-        health_txt = (
-            f"[ALERT] Zero-result sources: {', '.join(zero_sources)}"
-            if zero_sources
-            else "[OK] All primary sources active"
-        )
-        r_name, r_cnt = next(iter(reasons.most_common(1)), ("N/A", 0))
-        boards_txt = (
-            "\n".join(f"- {k.capitalize()}: {', '.join(islice(v, 5))}" for k, v in new_boards.items())
-            or "- No new boards detected"
-        )
-        auto_txt = f"\nAuto-registered in the ATS registry: {', '.join(auto_added)}" if auto_added else ""
-        nm_txt = (
-            "\n".join(
-                f"- {c} - {''.join(islice(t, 42))} ({''.join(islice(mot, 45))})"
-                for _, c, t, _, mot, _ in islice(near_misses, 4)
-            )
-            or "- No borderline roles"
-        )
-        msg = (
-            f"WEEKLY FUNNEL AUDIT & ATS DISCOVERY\nAnalyzed: {len(seen_round)} unique postings\nHealth: {health_txt}\n"
-            f"Top filter: {r_name} ({r_cnt}){auto_txt}\n\nNear-Miss Jobs:\n{nm_txt}\n\n"
-            f"Newly Discovered ATS Boards:\n{boards_txt}\n\nFull report saved to weekly_audit_report.md on GitHub."
-        )
-        # Keep the bounded approval notification separate from the scraped summary.
-        for text in (msg, proposals) if proposals else (msg,):
-            mv.SESSION.post(
-                PROTO + "api.telegram.org" + f"/bot{tok}/sendMessage",
-                json={"chat_id": cid, "text": text, "disable_web_page_preview": True},
-                timeout=15,
-            )
+    zero_sources = [s for s, counts in sorted(health.items()) if not counts["jobs"]]
+    source_errors = sum(counts["errors"] for counts in health.values())
+    r_name, r_cnt = next(iter(reasons.most_common(1)), ("N/A", 0))
+    msg_lines = [
+        "WEEKLY FUNNEL AUDIT & ATS DISCOVERY",
+        *funnel,
+        f"\nSources with no postings: {', '.join(zero_sources) or 'None'}",
+        f"Recorded source errors: {source_errors}",
+        f"Top rejection reason: {r_name} ({r_cnt})",
+        f"Auto-registered boards: {', '.join(auto_added) or 'None'}",
+    ]
+    for label, items in (("Filter near misses", filter_misses), ("Fit near misses", fit_misses)):
+        msg_lines.append(f"\n{label}:")
+        for item in islice(items, 2):
+            lexical, fit = item.scores()
+            msg_lines.append(f"- {item.company[:64]} - {item.title[:64]} (lexical: {lexical}; fit: {fit})")
+        if not items:
+            msg_lines.append("- None")
+    msg_lines.append("\nNewly discovered ATS boards:")
+    msg_lines.extend(
+        [f"- {ats.capitalize()}: {', '.join(islice(slugs, 5))}" for ats, slugs in new_boards.items()] or ["- None"]
+    )
+    msg_lines.append(f"\nFull audit: {report_path.name}")
+
+    token, chat_id = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    report_status = _telegram_delivery_status(token, chat_id, "\n".join(msg_lines), "Audit report")
+    delivery = [f"- Audit report Telegram delivery: {report_status}"]
+    # The proposal notification is independent of the audit summary and uses plain text.
+    if proposals:
+        proposal_status = _telegram_delivery_status(token, chat_id, proposals, "Role proposal")
+        delivery.append(f"- Role proposal Telegram delivery: {proposal_status}")
+    with report_path.open("a", encoding="utf-8") as report:
+        report.write("\n## Notification Status\n" + "\n".join(delivery) + "\n")
 
 
 if __name__ == "__main__":

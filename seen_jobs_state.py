@@ -4,7 +4,21 @@ from datetime import UTC, datetime, timedelta
 
 
 LEGACY_OFFSET = "_tg_offset"
+SOURCE_HEALTH = "source_health"
 SEEN_JOBS_RETENTION = timedelta(days=90)
+
+
+def validate_source_health(value: object) -> None:
+    if not isinstance(value, dict):
+        raise ValueError("Invalid source health")
+    for label, metrics in value.items():
+        if (
+            not isinstance(label, str) or not label or not isinstance(metrics, dict)
+            or metrics.keys() != {"jobs", "errors", "zero_runs", "warned"}
+            or any(type(metrics[key]) is not int or metrics[key] < 0 for key in ("jobs", "errors", "zero_runs"))
+            or type(metrics["warned"]) is not bool
+        ):
+            raise ValueError("Invalid source health entry")
 
 
 def parse_seen_timestamp(value: object) -> datetime:
@@ -24,6 +38,9 @@ def retain_seen_jobs(seen: dict, now: datetime) -> dict:
     result = {}
     for key, entry in seen.items():
         if key == LEGACY_OFFSET:
+            result[key] = entry
+        elif key == SOURCE_HEALTH:
+            validate_source_health(entry)
             result[key] = entry
         elif not isinstance(entry, dict):
             raise ValueError("Invalid seen-job entry")

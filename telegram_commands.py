@@ -10,7 +10,7 @@ from typing import Any
 
 import requests
 
-from core_setup import enforce_private_actions_guard
+from core_setup import SCHEDULE_CRONS, enforce_private_actions_guard, parse_utc_offset, schedule_times, utc_offset_label
 from i18n import STRINGS
 from role_proposals import MAX_PENDING_ROLES, PENDING_ROLES_PATH as PENDING_ROLES_PATH, validate_role_suggestions
 
@@ -20,7 +20,6 @@ TELEGRAM_API = "https://api.telegram.org"
 RELEASES_URL = "https://github.com/alexandrepezzini/ai-job-radar-template/releases"
 PROFILE_PATH = Path("user_profile.json")
 LIMITS_PATH = Path("state/chatops_limits.json")
-SCHEDULES = {"1x": ((12,), "*"), "2x": ((12, 22), "*"), "weekly": ((12,), "1")}
 PRESETS = ("auto_resume", "support_sre", "software_eng", "cybersecurity", "general_remote")
 ALIASES = {
     "start": "help", "ajuda": "help", "buscar": "search", "auditoria": "audit",
@@ -31,8 +30,8 @@ ALIASES = {
 USAGE = {
     "status": "", "search": "", "audit": "", "optimize_resume": "", "update": "", "help": "",
     "preset": " " + "|".join(PRESETS), "roles": " Cloud Security, SRE", "region": " Worldwide",
-    "schedule": " 1x|2x|weekly", "salary_usd": " 4000|4,000|4.000", "salary_brl": " 12000|12,000|12.000",
-    "fit": " 10-95", "age": " 1-90", "timezone": " -12 to +14", "hours": " 6-22",
+    "schedule": " " + "|".join(SCHEDULE_CRONS), "salary_usd": " 4000|4,000|4.000", "salary_brl": " 12000|12,000|12.000",
+    "fit": " 10-95", "age": " 1-90", "timezone": " -3|5.5|UTC+5:30", "hours": " 6-22",
     "senior": " on|off", "accept_roles": " 1 3", "reject_roles": "",
 }
 SUPPLIED_ARGS = {command for command, example in USAGE.items() if example}
@@ -40,27 +39,29 @@ DISPATCH = {"search": "job_monitor.yml", "audit": "weekly_audit.yml"}
 LONG_LIMITS = {"update", "optimize_resume"}
 HOURLY_LIMITS = SUPPLIED_ARGS | set(DISPATCH) | {"reject_roles"}
 COMMAND_PATTERN = re.compile(r"/([a-zA-Z0-9_]+)(?:@([a-zA-Z0-9_]{5,32}))?(?=\s|$)")
+UTC_OFFSET_ARGUMENT = re.compile(r"(?:UTC)?[+-]?[0-9]{1,2}(?:\.[0-9]+|:[0-9]{2})?", re.IGNORECASE | re.ASCII)
+
+
+def _chat_locale(prof: dict) -> str:
+    language = prof.get("language")
+    return language if isinstance(language, str) and language in STRINGS else "en-US"
 
 
 def chat_strings(prof: dict) -> dict[str, str]:
-    language = prof.get("language")
-    return STRINGS.get(language, STRINGS["en-US"]) if isinstance(language, str) else STRINGS["en-US"]
+    return STRINGS[_chat_locale(prof)]
 
 
 def schedule_reply(freq: str, prof: dict) -> str:
-    strings = chat_strings(prof)
-    utc_hours, cron_day = SCHEDULES[freq]
-    offset = prof.get("utc_offset", -3)
-    if type(offset) is not int or not -12 <= offset <= 14:
-        offset = -3
-    local_hours = sorted((hour + offset) % 24 for hour in utc_hours)
-    local_times = ", ".join(f"{hour:02d}:17" for hour in local_hours)
-    if cron_day == "1":
-        day = "tuesday" if utc_hours[0] + offset >= 24 else "monday"
-        local_times = strings[f"chat_{day}"].format(times=local_times)
-    hours = ",".join(str(hour) for hour in utc_hours)
-    cron_line = f"- cron: '17 {hours} * * {cron_day}'"
-    return strings["chat_schedule_saved"].format(freq=freq, cron=cron_line, times=local_times, offset=f"{offset:+d}")
+    locale = _chat_locale(prof)
+    try:
+        offset = parse_utc_offset(prof.get("utc_offset", -3))
+    except ValueError:
+        offset = -3.0
+    utc_times, local_times = schedule_times(freq, offset, locale)
+    return STRINGS[locale]["chat_schedule_saved"].format(
+        freq=freq, cron=f"- cron: '{SCHEDULE_CRONS[freq]}'",
+        utc=utc_times, local=local_times, offset=utc_offset_label(offset),
+    )
 
 
 def safe_reply(tok: str, cid: str, text: str) -> bool:
@@ -193,6 +194,7 @@ def _status(prof: dict, strings: dict[str, str]) -> str:
     network = prof.get("network_connections", {})
     start = prof.get("start_hour", 6)
     end = prof.get("end_hour", 22)
+    offset = prof.get("utc_offset", -3)
     unset = strings["chat_unset"]
     return strings["chat_status"].format(
         preset=prof.get("career_preset") or "auto_resume",
@@ -201,7 +203,8 @@ def _status(prof: dict, strings: dict[str, str]) -> str:
         schedule=prof.get("schedule") or prof.get("frequency") or unset,
         usd=prof.get("min_salary_usd", 0), brl=prof.get("min_salary_brl", 0),
         fit=prof.get("min_fit_percent", 40), age=prof.get("max_job_age_days", 30),
-        offset=prof.get("utc_offset", -3), start=start if type(start) is int else 6,
+        offset=f"{offset:g}" if isinstance(offset, float) else offset,
+        start=start if type(start) is int else 6,
         end=end if type(end) is int else 22,
         senior=strings["chat_off" if prof.get("senior_only") is False else "chat_on"],
         network=len(network) if isinstance(network, dict) else 0,
@@ -218,18 +221,21 @@ def _profile_changes(command: str, arg: str) -> dict | None:
             return {"target_titles": [role.lower() for role in roles]}
     if command == "region" and _short_text(arg, 100, "-,/.'()"):
         return {"target_region": arg}
-    if command == "schedule" and val in SCHEDULES:
+    if command == "schedule" and val in SCHEDULE_CRONS:
         return {"schedule": val, "frequency": val}
     if command in {"salary_usd", "salary_brl"}:
         if re.fullmatch(r"(?:[0-9]{1,9}|[1-9][0-9]{0,2}(?P<sep>[,.])[0-9]{3}(?:(?P=sep)[0-9]{3})?)", arg):
             return {f"min_{command}": int(arg.replace(",", "").replace(".", ""))}
-    if command in {"fit", "age", "timezone"}:
+    if command == "timezone" and UTC_OFFSET_ARGUMENT.fullmatch(arg):
+        try:
+            return {"utc_offset": parse_utc_offset(arg)}
+        except ValueError:
+            return None
+    if command in {"fit", "age"}:
         key, low, high = {
             "fit": ("min_fit_percent", 10, 95), "age": ("max_job_age_days", 1, 90),
-            "timezone": ("utc_offset", -12, 14),
         }[command]
-        pattern = r"[+-]?[0-9]{1,2}" if command == "timezone" else r"[0-9]{1,2}"
-        if re.fullmatch(pattern, arg) and low <= int(arg) <= high:
+        if re.fullmatch(r"[0-9]{1,2}", arg) and low <= int(arg) <= high:
             return {key: int(arg)}
     if command == "hours":
         match = re.fullmatch(r"([0-9]{1,2})-([0-9]{1,2})", arg)
@@ -317,6 +323,8 @@ def handle_command_text(
                 value = f"{prof['start_hour']:02d}:00-{prof['end_hour']:02d}:00"
             elif command == "fit":
                 value = f"{value}%"
+            elif command == "timezone":
+                value = utc_offset_label(value)
             reply = strings["chat_setting_saved"].format(field=field, value=value)
         return changed, reply, ""
     if command == "status":
@@ -327,6 +335,7 @@ def handle_command_text(
     if command == "optimize_resume":
         from resume_optimizer import generate_ats_resume_suggestion
 
+        # This command creates a review draft only. It never replaces the matching profile.
         ok, _detail, _draft = generate_ats_resume_suggestion()
         key = "chat_resume_generated" if ok else "chat_resume_failed"
         return False, strings[key], ""

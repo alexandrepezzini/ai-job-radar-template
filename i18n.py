@@ -1,3 +1,72 @@
+RESUME_OPTIMIZER_STRINGS = {
+    "en-US": {
+        "disabled": "Gemini is disabled. Opt in through the setup wizard before sending your profile to Google.",
+        "missing_key": "A Gemini API key is required.",
+        "missing_resume": "Could not read the saved résumé (sanitized_resume.md).",
+        "empty_resume": "No usable résumé or Growth text was found.",
+        "listing_failed": "Could not list Gemini models. No draft was generated.",
+        "request_failed": "The Gemini request failed. No draft was generated.",
+        "request_status": "The Gemini request failed (HTTP {status}). No draft was generated.",
+        "invalid_response": "Gemini did not return a valid three-section draft.",
+        "write_failed": "Could not save your résumé draft.",
+        "generated": "Résumé draft generated with {model}. Review it before adopting it.",
+        "title": "ATS-Optimized Résumé and Career Strategy Draft",
+        "model": "Gemini model: `{model}`",
+        "numbers": "⚠ Numbers to verify: {numbers}",
+        "section_resume": "ATS-Optimized Résumé Draft",
+        "section_keywords": "ATS Keyword and Skill Matrix",
+        "section_tips": "Search and Positioning Recommendations",
+        "no_preview": "No optimized résumé preview to apply.",
+        "invalid_preview": "The preview does not contain a valid résumé section. Generate a new draft.",
+        "adoption_failed": "Could not save the optimized résumé as your active profile.",
+        "adopted": "Only the résumé section was saved as your active profile.",
+    },
+    "pt-BR": {
+        "disabled": "O Gemini está desativado. Autorize o uso na configuração antes de enviar seu perfil ao Google.",
+        "missing_key": "É necessário informar uma chave de API do Gemini.",
+        "missing_resume": "Não foi possível ler o currículo salvo (sanitized_resume.md).",
+        "empty_resume": "Nenhum texto de currículo ou realizações pôde ser aproveitado.",
+        "listing_failed": "Não foi possível listar os modelos do Gemini. Nenhum rascunho foi gerado.",
+        "request_failed": "A solicitação ao Gemini falhou. Nenhum rascunho foi gerado.",
+        "request_status": "A solicitação ao Gemini falhou (HTTP {status}). Nenhum rascunho foi gerado.",
+        "invalid_response": "O Gemini não retornou um rascunho válido com três seções.",
+        "write_failed": "Não foi possível salvar o rascunho do currículo.",
+        "generated": "Rascunho de currículo gerado com {model}. Revise-o antes de adotá-lo.",
+        "title": "Rascunho de currículo otimizado para ATS e estratégia de carreira",
+        "model": "Modelo do Gemini: `{model}`",
+        "numbers": "⚠ Números a verificar: {numbers}",
+        "section_resume": "Rascunho de currículo otimizado para ATS",
+        "section_keywords": "Matriz de palavras-chave e competências para ATS",
+        "section_tips": "Recomendações de busca e posicionamento",
+        "no_preview": "Não há uma prévia de currículo otimizado para aplicar.",
+        "invalid_preview": "A prévia não contém uma seção de currículo válida. Gere um novo rascunho.",
+        "adoption_failed": "Não foi possível salvar o currículo otimizado como seu perfil ativo.",
+        "adopted": "Apenas a seção do currículo foi salva como seu perfil ativo.",
+    },
+    "es-MX": {
+        "disabled": "Gemini está desactivado. Autoriza su uso en la configuración antes de enviar tu perfil a Google.",
+        "missing_key": "Se requiere una clave de API de Gemini.",
+        "missing_resume": "No se pudo leer el currículum guardado (sanitized_resume.md).",
+        "empty_resume": "No se encontró texto utilizable del currículum o de los logros.",
+        "listing_failed": "No se pudieron listar los modelos de Gemini. No se generó ningún borrador.",
+        "request_failed": "La solicitud a Gemini falló. No se generó ningún borrador.",
+        "request_status": "La solicitud a Gemini falló (HTTP {status}). No se generó ningún borrador.",
+        "invalid_response": "Gemini no devolvió un borrador válido con tres secciones.",
+        "write_failed": "No se pudo guardar el borrador del currículum.",
+        "generated": "Borrador de currículum generado con {model}. Revísalo antes de adoptarlo.",
+        "title": "Borrador de currículum optimizado para ATS y estrategia profesional",
+        "model": "Modelo de Gemini: `{model}`",
+        "numbers": "⚠ Números por verificar: {numbers}",
+        "section_resume": "Borrador de currículum optimizado para ATS",
+        "section_keywords": "Matriz de palabras clave y habilidades para ATS",
+        "section_tips": "Recomendaciones de búsqueda y posicionamiento",
+        "no_preview": "No hay una vista previa de currículum optimizado para aplicar.",
+        "invalid_preview": "La vista previa no contiene una sección de currículum válida. Genera un nuevo borrador.",
+        "adoption_failed": "No se pudo guardar el currículum optimizado como tu perfil activo.",
+        "adopted": "Solo se guardó la sección del currículum como tu perfil activo.",
+    },
+}
+
 PRIVACY_STRINGS = {
     "en-US": {
         "privacy_guard_abort": (
@@ -76,10 +145,12 @@ STRINGS = {
         "geo": "Preferred remote region",
         "h_geo": "e.g., Worldwide, Global, Americas, US, Europe.",
         "freq": "Search schedule",
-        "f1": "1x daily (09:00)",
-        "f2": "2x daily (09:00 & 19:00)",
-        "fw": "Weekly (Mondays 09:00)",
-        "utc": "Your Local Timezone (UTC)",
+        "f1": "Once daily",
+        "f2": "Twice daily",
+        "fw": "Weekly",
+        "utc": "Your local UTC offset (fixed; adjust for daylight saving time)",
+        "utc_invalid": "Enter a UTC offset between -12 and +14, for example UTC+5:30.",
+        "schedule_label": "{name}: {utc} UTC | Local ({offset}): {local}",
         "win_s": "Earliest Shift Start",
         "win_e": "Latest Shift End",
         "h_win": "Availability boundaries (not shift length): e.g., willing to start from 06:00 and wrap up by 22:00.",
@@ -99,7 +170,7 @@ STRINGS = {
         "credits": "Built by Alexandre Pezzini • Free to share and adapt with attribution",
         "chat_schedule_saved": (
             "Schedule preference saved: {freq}. To apply it, manually replace the cron line in "
-            ".github/workflows/job_monitor.yml with:\n{cron}\nLocal time (UTC{offset}): {times}."
+            ".github/workflows/job_monitor.yml with:\n{cron}\nUTC time: {utc}\nLocal time ({offset}): {local}."
         ),
         "chat_monday": "Monday at {times}",
         "chat_tuesday": "Tuesday at {times}",
@@ -140,10 +211,12 @@ STRINGS = {
         "geo": "Regiao remota desejada",
         "h_geo": "Ex: Brazil, Latin America, Worldwide, Global.",
         "freq": "Periodicidade das buscas",
-        "f1": "1x ao dia (09:00)",
-        "f2": "2x ao dia (09:00 e 19:00)",
-        "fw": "Semanal (Segundas 09:00)",
-        "utc": "Seu Fuso Horario Local (UTC)",
+        "f1": "Uma vez ao dia",
+        "f2": "Duas vezes ao dia",
+        "fw": "Semanal",
+        "utc": "Seu deslocamento UTC local (fixo; ajuste para o horário de verão)",
+        "utc_invalid": "Informe um deslocamento UTC entre -12 e +14, como UTC+5:30.",
+        "schedule_label": "{name}: {utc} UTC | Horário local ({offset}): {local}",
         "win_s": "Inicio Mais Cedo Aceito",
         "win_e": "Fim Mais Tarde Aceito",
         "h_win": (
@@ -166,7 +239,7 @@ STRINGS = {
         "credits": "Desenvolvido por Alexandre Pezzini • Distribuicao livre mediante creditos",
         "chat_schedule_saved": (
             "Preferência de frequência salva: {freq}. Para aplicá-la, substitua manualmente a linha de cron em "
-            ".github/workflows/job_monitor.yml por:\n{cron}\nHorário local (UTC{offset}): {times}."
+            ".github/workflows/job_monitor.yml por:\n{cron}\nHorário UTC: {utc}\nHorário local ({offset}): {local}."
         ),
         "chat_monday": "segunda-feira às {times}",
         "chat_tuesday": "terça-feira às {times}",
@@ -211,10 +284,12 @@ STRINGS = {
         "geo": "Region remota deseada",
         "h_geo": "Ej: Mexico, Latin America, Worldwide, Global.",
         "freq": "Frecuencia de busqueda",
-        "f1": "1x al dia (09:00)",
-        "f2": "2x al dia (09:00 y 19:00)",
-        "fw": "Semanal (Lunes 09:00)",
-        "utc": "Tu Zona Horaria Local (UTC)",
+        "f1": "Una vez al día",
+        "f2": "Dos veces al día",
+        "fw": "Semanal",
+        "utc": "Tu desfase local respecto a UTC (fijo; ajústalo para el horario de verano)",
+        "utc_invalid": "Ingresa un desfase UTC entre -12 y +14, por ejemplo UTC+5:30.",
+        "schedule_label": "{name}: {utc} UTC | Hora local ({offset}): {local}",
         "win_s": "Inicio Mas Temprano",
         "win_e": "Fin Mas Tardio",
         "h_win": (
@@ -237,7 +312,7 @@ STRINGS = {
         "credits": "Desarrollado por Alexandre Pezzini • Distribucion libre manteniendo creditos",
         "chat_schedule_saved": (
             "Preferencia de frecuencia guardada: {freq}. Para aplicarla, reemplaza manualmente la línea de cron "
-            "en .github/workflows/job_monitor.yml por:\n{cron}\nHora local (UTC{offset}): {times}."
+            "en .github/workflows/job_monitor.yml por:\n{cron}\nHora UTC: {utc}\nHora local ({offset}): {local}."
         ),
         "chat_monday": "lunes a las {times}",
         "chat_tuesday": "martes a las {times}",
@@ -365,3 +440,43 @@ CHATOPS_STRINGS = {
 
 for locale, translations in CHATOPS_STRINGS.items():
     STRINGS[locale].update(translations)
+
+
+MONITOR_STRINGS = {
+    "en-US": {
+        "health": "No jobs from these sources for 3 scans or more: {sources}",
+        "health_heading": "Source health",
+        "health_table": "| Source | Jobs | Errors | Consecutive empty scans |",
+        "rate_heading": "Rate limits",
+        "none": "None",
+        "digest_heading": "Additional job matches",
+        "overflow": "+{count} more matches. Open your job digest: {url}",
+        "deferred": "+{count} more matches could not be included. They were not marked as seen.",
+        "no_matches": "Scan completed. No new matches. Checked {count} postings.",
+        "delivery_failed": "Could not deliver {count} job matches. They were not marked as seen.",
+    },
+    "pt-BR": {
+        "health": "Fontes sem vagas há 3 buscas ou mais: {sources}",
+        "health_heading": "Status das fontes",
+        "health_table": "| Fonte | Vagas | Erros | Buscas consecutivas sem vagas |",
+        "rate_heading": "Limites de requisições",
+        "none": "Nenhum",
+        "digest_heading": "Mais vagas compatíveis",
+        "overflow": "+{count} vagas compatíveis. Abra seu resumo de vagas: {url}",
+        "deferred": "Não foi possível incluir mais {count} vagas. Elas não foram marcadas como vistas.",
+        "no_matches": "Busca concluída. Nenhuma nova vaga compatível. {count} anúncios verificados.",
+        "delivery_failed": "Não foi possível enviar {count} vagas. Elas não foram marcadas como vistas.",
+    },
+    "es-MX": {
+        "health": "Fuentes sin vacantes durante 3 búsquedas o más: {sources}",
+        "health_heading": "Estado de las fuentes",
+        "health_table": "| Fuente | Vacantes | Errores | Búsquedas consecutivas sin vacantes |",
+        "rate_heading": "Límites de solicitudes",
+        "none": "Ninguno",
+        "digest_heading": "Más vacantes compatibles",
+        "overflow": "+{count} vacantes compatibles. Abre tu resumen de vacantes: {url}",
+        "deferred": "No se pudieron incluir otras {count} vacantes. No se marcaron como vistas.",
+        "no_matches": "Búsqueda completada. No hay nuevas coincidencias. Se revisaron {count} anuncios.",
+        "delivery_failed": "No se pudieron enviar {count} vacantes. No se marcaron como vistas.",
+    },
+}

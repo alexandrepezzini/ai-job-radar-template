@@ -1,8 +1,9 @@
-import os
 import re
 import json
+from pathlib import Path
 
 from ats_registry import load_registry, valid_slug
+from core_setup import extract_recent_roles, infer_experience_and_skills, parse_utc_offset
 
 PROTO = "https://"
 
@@ -11,11 +12,15 @@ MIN_SALARY_BRL = 0
 MIN_SALARY_USD = 0
 MAX_JOB_AGE_DAYS = 30
 MAX_WORKERS = 8
+MAX_TELEGRAM_JOB_MESSAGES = 20
 
-LOCAL_UTC_OFFSET = -3
+LOCAL_UTC_OFFSET = -3.0
 ALLOWED_START_HOUR = 6
 ALLOWED_END_HOUR = 22
 SEEN_JOBS_PATH = "seen_jobs.json"
+
+# Prefer these IDs only when Gemini lists them as stable generateContent models.
+GEMINI_RESUME_MODEL_PREFERENCES = ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite")
 
 RESUME_PROFILE_TEXT = ""
 USER_EXPERIENCE_YEARS: dict[str, int] = {}
@@ -27,7 +32,16 @@ TECH_ANCHORS: list[str] = []
 NETWORK_CONNECTIONS: dict[str, int] = {}
 ACTIVE_PRESET = "general_remote"
 
+_DEFAULT_PROFILE_LIMITS = (
+    MIN_FIT_PERCENT, MIN_SALARY_BRL, MIN_SALARY_USD, MAX_JOB_AGE_DAYS,
+    LOCAL_UTC_OFFSET, ALLOWED_START_HOUR, ALLOWED_END_HOUR,
+)
+_BASE_EXCLUDED_TITLES = tuple(EXCLUDE_TITLE_KEYWORDS)
+_SENIOR_ONLY_EXCLUSIONS = ("junior", "jr", "intern", "estagio", "trainee", "n1", "l1", "tier 1")
+
 CAREER_PRESETS = {
+    # The resume supplies these titles and skills, not a hard-coded career filter.
+    "auto_resume": {"exclude_titles": list(_BASE_EXCLUDED_TITLES), "tech_anchors": []},
     "support_sre": {
         "exclude_titles": [
             "sales",
@@ -207,6 +221,7 @@ ALLOWED_REMOTE_LOCATIONS = [
     "work from anywhere",
     "americas",
 ]
+_DEFAULT_REMOTE_LOCATIONS = tuple(ALLOWED_REMOTE_LOCATIONS)
 
 BLOCKED_LOCATIONS = [
     "us only",
@@ -395,6 +410,8 @@ def title_rejection_reason(title: str) -> str | None:
             if bad[0].isalnum()
             else r"(?:^|[^a-z0-9])" + re.escape(bad) + r"(?:$|[^a-z0-9])"
         )
+        if bad == "hybrid":
+            pattern = r"\bhybrid\b(?!\s+cloud\b)"
         if re.search(pattern, lower_title):
             return f"Blocked: {bad}"
     if not any(keyword in lower_title for keyword in TITLE_KEYWORDS):
@@ -410,52 +427,55 @@ def load_runtime_profile(profile_path: str = "user_profile.json") -> dict:
     global LOCAL_UTC_OFFSET, ALLOWED_START_HOUR, ALLOWED_END_HOUR
     global LINKEDIN_BOOLEAN_QUERIES, GUPY_SHORT_QUERIES
 
-    if os.path.exists("sanitized_resume.md"):
-        with open("sanitized_resume.md", encoding="utf-8") as f:
-            RESUME_PROFILE_TEXT = f.read()
-
+    path = Path(profile_path)
     try:
-        with open(profile_path, encoding="utf-8") as f:
-            prof = json.load(f)
+        prof = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         prof = {}
+    try:
+        resume = path.with_name("sanitized_resume.md").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        resume = ""
 
-    registry = load_registry()
-    NETWORK_CONNECTIONS = dict(prof.get("network_connections") or {})
-    network_slugs = [re.sub(r"[^a-z0-9]", "", name.lower()) for name in NETWORK_CONNECTIONS]
-    ATS_BOARDS = _effective_ats_boards(
-        registry, [slug for slug in network_slugs if len(slug) >= 3 and valid_slug(slug)]
+    fit, brl, usd, age, offset, start, end = _DEFAULT_PROFILE_LIMITS
+    limits = (
+        int(prof.get("min_fit_percent", fit)), int(prof.get("min_salary_brl", brl)),
+        int(prof.get("min_salary_usd", usd)), int(prof.get("max_job_age_days", age)),
+        parse_utc_offset(prof.get("utc_offset", offset)), int(prof.get("start_hour", start)),
+        int(prof.get("end_hour", end)),
     )
-    TITLE_KEYWORDS = [t.strip().lower() for t in prof.get("target_titles", []) if t.strip()]
-    LINKEDIN_BOOLEAN_QUERIES = []
-    GUPY_SHORT_QUERIES = []
-    if not prof:
-        return prof
-
-    MIN_FIT_PERCENT = int(prof.get("min_fit_percent", MIN_FIT_PERCENT))
-    MIN_SALARY_BRL = int(prof.get("min_salary_brl", MIN_SALARY_BRL))
-    MIN_SALARY_USD = int(prof.get("min_salary_usd", MIN_SALARY_USD))
-    MAX_JOB_AGE_DAYS = int(prof.get("max_job_age_days", MAX_JOB_AGE_DAYS))
-    LOCAL_UTC_OFFSET = int(prof.get("utc_offset", LOCAL_UTC_OFFSET))
-    ALLOWED_START_HOUR = int(prof.get("start_hour", ALLOWED_START_HOUR))
-    ALLOWED_END_HOUR = int(prof.get("end_hour", ALLOWED_END_HOUR))
-
     preset_key = prof.get("career_preset", "general_remote")
-    if preset_key in CAREER_PRESETS:
-        ACTIVE_PRESET = preset_key
-        EXCLUDE_TITLE_KEYWORDS = list(CAREER_PRESETS[preset_key]["exclude_titles"])
-        TECH_ANCHORS = list(CAREER_PRESETS[preset_key]["tech_anchors"])
+    if preset_key not in CAREER_PRESETS:
+        preset_key = "general_remote"
+    preset = CAREER_PRESETS[preset_key]
+    titles = prof.get("target_titles", [])
+    experience = prof.get("experience_years") or {}
+    if preset_key == "auto_resume":
+        # Inference fills missing fields, never overrides edited titles or skills.
+        if "target_titles" not in prof:
+            titles = extract_recent_roles(resume)
+        if "experience_years" not in prof:
+            experience = infer_experience_and_skills(resume)
 
-    if prof.get("senior_only", True):
-        EXCLUDE_TITLE_KEYWORDS.extend(["junior", "jr", "intern", "estagio", "trainee", "n1", "l1", "tier 1"])
+    titles = [t.strip().lower() for t in titles if t.strip()]
+    connections = dict(prof.get("network_connections") or {})
+    network_slugs = [re.sub(r"[^a-z0-9]", "", name.lower()) for name in connections]
+    boards = _effective_ats_boards(load_registry(), [s for s in network_slugs if len(s) >= 3 and valid_slug(s)])
+    excluded = list(preset["exclude_titles"])
+    if prof and prof.get("senior_only", True):
+        excluded.extend(_SENIOR_ONLY_EXCLUSIONS)
+    region = prof.get("target_region")
+    locations = [region.lower()] if region else []
 
-    if TITLE_KEYWORDS:
-        LINKEDIN_BOOLEAN_QUERIES = [" OR ".join(f'"{t.title()}"' for t in TITLE_KEYWORDS[:4])]
-        GUPY_SHORT_QUERIES = list(dict.fromkeys(w for t in TITLE_KEYWORDS for w in re.findall(r"[a-zA-Z]{4,}", t)))[:6]
-
-    if prof.get("experience_years"):
-        USER_EXPERIENCE_YEARS = dict(prof["experience_years"])
-    if prof.get("target_region"):
-        ALLOWED_REMOTE_LOCATIONS = list(dict.fromkeys([prof["target_region"].lower()] + ALLOWED_REMOTE_LOCATIONS))
-
+    # Publish fresh effective settings. No value defaults to the previous profile.
+    (
+        MIN_FIT_PERCENT, MIN_SALARY_BRL, MIN_SALARY_USD, MAX_JOB_AGE_DAYS,
+        LOCAL_UTC_OFFSET, ALLOWED_START_HOUR, ALLOWED_END_HOUR,
+    ) = limits
+    ATS_BOARDS, NETWORK_CONNECTIONS = boards, connections
+    ACTIVE_PRESET, EXCLUDE_TITLE_KEYWORDS, TECH_ANCHORS = preset_key, excluded, list(preset["tech_anchors"])
+    TITLE_KEYWORDS, USER_EXPERIENCE_YEARS, RESUME_PROFILE_TEXT = titles, dict(experience), resume
+    ALLOWED_REMOTE_LOCATIONS = list(dict.fromkeys([*locations, *_DEFAULT_REMOTE_LOCATIONS]))
+    LINKEDIN_BOOLEAN_QUERIES = [" OR ".join(f'"{t.title()}"' for t in titles[:4])] if titles else []
+    GUPY_SHORT_QUERIES = list(dict.fromkeys(w for t in titles for w in re.findall(r"[a-zA-Z]{4,}", t)))[:6]
     return prof

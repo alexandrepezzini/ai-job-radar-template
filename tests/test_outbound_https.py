@@ -111,12 +111,14 @@ class TestDirectHTTPS(unittest.TestCase):
     def test_workday_sends_json_post_and_does_not_follow_redirect(self):
         ep = monitor.cfg.WORKDAY_ENDPOINTS[0]
         self.stream.makefile.return_value = wire("307 Temporary Redirect", b"Location: /elsewhere\r\n")
-        self.assertEqual(monitor.fetch_workday(ep), [])
+        self.assertEqual(monitor.fetch_workday(ep, "support analyst"), [])
         self.dns.assert_called_once()
         request, body = [call.args[0] for call in self.stream.sendall.call_args_list]
         self.assertTrue(request.startswith(b"POST /wday/cxs/"))
         self.assertIn(b"Content-Type: application/json\r\n", request)
-        self.assertEqual(json.loads(body), {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "Engineer"})
+        self.assertEqual(json.loads(body), {
+            "appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "support analyst",
+        })
 
     def test_workday_parses_successful_json(self):
         data = b'{"jobPostings":[{"title":"Engineer","externalPath":"/job/42"}]}'

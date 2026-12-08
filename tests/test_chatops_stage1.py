@@ -113,7 +113,8 @@ class TestChatOpsStage1(unittest.TestCase):
         workflow.parent.mkdir(parents=True)
         original = b"on:\n  schedule:\n    - cron: '17 12 * * *'\n"
         workflow.write_bytes(original)
-        self.get.side_effect = [updates(command(42, "/frequencia 2x")), updates()]
+        self.get.side_effect = [updates(command(41, "/timezone UTC+5:30"), command(42, "/frequencia 2x")),
+                                updates(), updates()]
 
         snapshots = []
 
@@ -124,19 +125,55 @@ class TestChatOpsStage1(unittest.TestCase):
         self.post.side_effect = reply
         chatops.process_commands()
         saved = json.loads(self.profile.read_text(encoding="utf-8"))
-        self.assertEqual(snapshots, [saved])
+        self.assertEqual(snapshots, [{"language": "pt-BR", "utc_offset": 5.5, "frequency": "1x"}, saved])
+        self.assertEqual(saved["utc_offset"], 5.5)
         self.assertEqual(saved["schedule"], "2x")
         self.assertEqual(saved["frequency"], "2x")
         self.assertEqual(workflow.read_bytes(), original)
         self.assertEqual(list(Path(".github").rglob("*.yml")), [workflow])
+        self.assertIn("UTC+5:30", self.post.call_args_list[0].kwargs["json"]["text"])
         self.assertIn("Preferência de frequência salva", self.reply_text())
         self.assertIn("- cron: '17 12,22 * * *'", self.reply_text())
-        self.assertIn("09:17, 19:17", self.reply_text())
+        self.assertIn("Horário UTC: 12:17, 22:17", self.reply_text())
+        self.assertIn("Horário local (UTC+5:30): 17:47, 03:47", self.reply_text())
 
     def test_weekly_cron_local_time_can_roll_into_tuesday(self):
         _, reply, _ = chatops.handle_command_text("/schedule weekly", {"language": "es-MX", "utc_offset": 14})
         self.assertIn("- cron: '17 12 * * 1'", reply)
-        self.assertIn("martes a las 02:17", reply)
+        self.assertIn("Hora UTC: lunes a las 12:17", reply)
+        self.assertIn("Hora local (UTC+14): martes a las 02:17", reply)
+
+    def test_timezone_accepts_fixed_offset_formats(self):
+        for value, expected, label in (("5.5", 5.5, "UTC+5:30"), ("-03:30", -3.5, "UTC-3:30"),
+                                       ("utc+5:45", 5.75, "UTC+5:45"), ("-12", -12, "UTC-12"),
+                                       ("+14", 14, "UTC+14")):
+            with self.subTest(value=value):
+                prof: dict[str, object] = {}
+                changed, reply, _ = chatops.handle_command_text(f"/timezone {value}", prof)
+                self.assertTrue(changed)
+                self.assertEqual(prof["utc_offset"], expected)
+                self.assertEqual(reply, f"UTC offset updated: {label}")
+
+    def test_schedule_uses_existing_offset_or_safe_default(self):
+        for offset, label, time in ((5.5, "UTC+5:30", "17:47"), (-3.5, "UTC-3:30", "08:47"),
+                                    (False, "UTC-3", "09:17"), ("NaN", "UTC-3", "09:17")):
+            with self.subTest(offset=offset):
+                _, reply, _ = chatops.handle_command_text("/schedule 1x", {"utc_offset": offset})
+                self.assertIn("UTC time: 12:17", reply)
+                self.assertIn(f"Local time ({label}): {time}", reply)
+
+    def test_invalid_timezone_args_do_not_change_profile_or_reserve_quota(self):
+        prof = {"language": "pt-BR", "utc_offset": 5.5}
+        reserve = Mock()
+        for value in ("UTC+05:60", "14.25", "-12.5", "NaN", "inf", "5_0e-1", "５.５", "UTC+5:30\n"):
+            with self.subTest(value=value):
+                changed, reply, action = chatops.handle_command_text(f"/timezone {value}", prof, reserve=reserve)
+                self.assertFalse(changed)
+                self.assertEqual(action, "")
+                self.assertTrue(reply.startswith("Formato esperado: /timezone"))
+                self.assertIn("UTC+5:30", reply)
+                self.assertEqual(prof["utc_offset"], 5.5)
+        reserve.assert_not_called()
 
     def test_optimizer_return_contract_does_not_send_draft_or_mark_profile_changed(self):
         for ok, key in [(True, "chat_resume_generated"), (False, "chat_resume_failed")]:

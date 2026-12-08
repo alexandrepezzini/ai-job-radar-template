@@ -7,7 +7,7 @@ from typing import TypedDict
 import requests
 from nacl import encoding, public
 
-from i18n import PRIVACY_STRINGS
+from i18n import PRIVACY_STRINGS, STRINGS
 
 GITHUB_API = "https://api.github.com"
 TEMPLATE_REPO = "alexandrepezzini/ai-job-radar-template"
@@ -389,9 +389,63 @@ def verify_private_repo_guard(token: str = "") -> bool:
     return False
 
 
+SCHEDULE_CRONS = {"1x": "17 12 * * *", "2x": "17 12,22 * * *", "weekly": "17 12 * * 1"}
+WIZARD_UTC_OFFSETS = (-8, -6, -5, -4, -3, 0, 1, 2, 5.5, 9)
+WIZARD_DEFAULT_OFFSETS = {"en-US": -5, "pt-BR": -3, "es-MX": -6}
+
+
+def parse_utc_offset(value: str | int | float) -> float:
+    """Accept fixed UTC offset hours, with optional HH:MM notation."""
+    text = str(value).strip().upper().removeprefix("UTC")
+    match = re.fullmatch(r"([+-]?)([0-9]{1,2}):([0-5][0-9])", text)
+    if match:
+        sign, hours, minutes = match.groups()
+        offset = (-1 if sign == "-" else 1) * (int(hours) + int(minutes) / 60)
+    else:
+        offset = float(text)
+    if not -12 <= offset <= 14:
+        raise ValueError("Invalid UTC offset")
+    return round(offset * 60) / 60
+
+
+def _clock(minutes: int) -> str:
+    hour, minute = divmod(minutes % 1440, 60)
+    return f"{hour:02}:{minute:02}"
+
+
+def utc_offset_label(offset: float) -> str:
+    minutes = round(abs(offset) * 60)
+    hours, remainder = divmod(minutes, 60)
+    suffix = f":{remainder:02}" if remainder else ""
+    return f"UTC{'-' if offset < 0 else '+'}{hours}{suffix}"
+
+
+def schedule_times(freq: str, offset: float, locale: str) -> tuple[str, str]:
+    """Return UTC and local time labels for a wizard cron expression."""
+    minute, hours, _, _, weekday = SCHEDULE_CRONS[freq].split()
+    utc_minutes = [int(h) * 60 + int(minute) for h in hours.split(",")]
+    local_minutes = [m + round(offset * 60) for m in utc_minutes]
+    utc_text = ", ".join(map(_clock, utc_minutes))
+    local_text = ", ".join(map(_clock, local_minutes))
+    if weekday == "1":
+        strings = STRINGS.get(locale, STRINGS["en-US"])
+        utc_text = strings["chat_monday"].format(times=utc_text)
+        day = "tuesday" if local_minutes[0] >= 1440 else "monday"
+        local_text = strings[f"chat_{day}"].format(times=local_text)
+    return utc_text, local_text
+
+
+def schedule_label(freq: str, offset: float, locale: str) -> str:
+    strings = STRINGS.get(locale, STRINGS["en-US"])
+    utc_times, local_times = schedule_times(freq, offset, locale)
+    name = strings[{"1x": "f1", "2x": "f2", "weekly": "fw"}[freq]]
+    return strings["schedule_label"].format(
+        name=name, utc=utc_times, local=local_times, offset=utc_offset_label(offset),
+    )
+
+
 def update_schedule_cron(freq: str):
-    cron_map = {"1x": "17 12 * * *", "2x": "17 12,22 * * *", "weekly": "17 12 * * 1"}
-    cron_expr = cron_map.get(freq, "17 12 * * *")
+    cron_expr = SCHEDULE_CRONS.get(freq, SCHEDULE_CRONS["1x"])
     wf_path = ".github/workflows/job_monitor.yml"
     if os.path.exists(wf_path):
         with open(wf_path, encoding="utf-8") as f:
@@ -527,65 +581,32 @@ def extract_recent_roles(clean_text: str) -> list[str]:
                     found.append(title)
         if len(found) == 3:
             break
-    return found or ["Software Engineer", "Technical Support Engineer", "Cloud Security Engineer"]
+    return found
+
+
+_SKILL_CATALOG = (
+    "python", "java", "typescript", "javascript", "react", "node", "golang", "rust", "c#", "c++",
+    "sql", "oracle", "sql server", "postgresql", "mysql", "mongodb", "aws", "azure", "gcp",
+    "kubernetes", "docker", "terraform", "linux", "splunk", "datadog", "grafana", "prometheus",
+    "api", "rest api", "webhook", "jira", "confluence", "atlassian", "incident response", "rca", "root cause",
+    "troubleshooting", "support", "escalation", "security", "cloud security", "siem", "iam", "soar", "git",
+    "ci/cd", "har", "devtools", "root cause analysis", "sla", "slo", "runbook", "post-mortem", "war room",
+    "cyber security", "devsecops", "cloud", "logs", "dns", "ssl", "networking", "observability",
+)
+_SKILL_PATTERNS = {s: re.compile(rf"(?<![\w+#]){re.escape(s)}(?![\w+#])", re.I) for s in _SKILL_CATALOG}
+_EXPERIENCE_SEGMENTS = re.compile(r"[\r\n•●▪◦·]+|(?<=[.!?])\s+")
+_EXPERIENCE_YEARS = re.compile(r"(?<![\w.,])([0-9]{1,2})\+?\s*(?:years?|anos?|años?)\b", re.I)
 
 
 def infer_experience_and_skills(clean_text: str) -> dict[str, int]:
-    low = clean_text.lower()
-    m_years = [int(x) for x in re.findall(r"\b(\d{1,2})\+?\s*(?:years|anos)\b", low) if 1 <= int(x) <= 35]
-    base_years = max(m_years) if m_years else 3
-    catalog = [
-        "python",
-        "java",
-        "typescript",
-        "javascript",
-        "react",
-        "node",
-        "golang",
-        "rust",
-        "c#",
-        "sql",
-        "oracle",
-        "sql server",
-        "postgresql",
-        "mysql",
-        "mongodb",
-        "aws",
-        "azure",
-        "gcp",
-        "kubernetes",
-        "docker",
-        "terraform",
-        "linux",
-        "splunk",
-        "datadog",
-        "grafana",
-        "prometheus",
-        "api",
-        "rest api",
-        "webhook",
-        "jira",
-        "confluence",
-        "incident response",
-        "rca",
-        "root cause",
-        "troubleshooting",
-        "support",
-        "escalation",
-        "security",
-        "cloud security",
-        "siem",
-        "iam",
-        "soar",
-        "git",
-        "ci/cd",
-    ]
-    found = {}
-    for sk in catalog:
-        if re.search(r"\b" + re.escape(sk) + r"\b", low):
-            specific = re.search(r"(\d{1,2})\+?\s*(?:years|anos)[^.\n]{0,35}\b" + re.escape(sk) + r"\b", low)
-            found[sk] = int(specific.group(1)) if specific else base_years
-    return found or {"support": base_years, "troubleshooting": base_years}
+    """Record mentioned skills; zero means no specific duration was found."""
+    found: dict[str, int] = {}
+    for segment in _EXPERIENCE_SEGMENTS.split(clean_text):
+        years = max((int(n) for n in _EXPERIENCE_YEARS.findall(segment) if 1 <= int(n) <= 35), default=0)
+        for skill, pattern in _SKILL_PATTERNS.items():
+            if pattern.search(segment):
+                found[skill] = max(years, found.get(skill, 0))
+    return found
 
 
 def parse_linkedin_connections_csv(raw_bytes: bytes, filename: str) -> dict[str, int]:

@@ -18,6 +18,7 @@ class GeminiTransportTests(unittest.TestCase):
             headers={"x-goog-api-key": "example-value"},
             allow_redirects=False,
             timeout=15,
+            params=None,
         )
 
     def test_generation_uses_header_and_reports_only_status(self):
@@ -30,7 +31,8 @@ class GeminiTransportTests(unittest.TestCase):
         ):
             post.return_value.status_code = 400
             ok, reason, text = optimizer.generate_ats_resume_suggestion("example-value")
-        self.assertEqual((ok, reason, text), (False, "gemini-example: HTTP 400", ""))
+        self.assertEqual((ok, text), (False, ""))
+        self.assertEqual(reason, "The Gemini request failed (HTTP 400). No draft was generated.")
         self.assertEqual(post.call_args.args[0], "https://generativelanguage.googleapis.com/v1beta/models/"
                          "gemini-example:generateContent")
         self.assertEqual(post.call_args.kwargs["headers"], {"x-goog-api-key": "example-value"})

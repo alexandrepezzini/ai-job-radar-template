@@ -138,10 +138,12 @@ class PendingRoleTests(unittest.TestCase):
             status_code=200,
             **{"json.return_value": {"candidates": [{"content": {"parts": [{"text": output}]}}]}},
         )
-        self.post.side_effect = [model_response, Mock(), Mock()]
+        accepted = Mock(status_code=200, **{"json.return_value": {"ok": True}})
+        self.post.side_effect = [model_response, accepted, accepted]
         with (
             patch.dict(os.environ, {"TELEGRAM_TOKEN": "mock-token", "TELEGRAM_CHAT_ID": "1"}),
             patch.object(audit.cfg, "load_runtime_profile", return_value=profile),
+            patch.object(audit.mv, "collect_sources", return_value=([], {})),
             patch.object(audit, "ThreadPoolExecutor") as executor,
         ):
             complete: Future[list[dict]] = Future()
