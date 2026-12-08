@@ -100,7 +100,12 @@ def normalize(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
-def inputs(profiles_path, jobs_path, labels_path):
+type Profiles = dict[str, dict[str, Any]]
+type Jobs = dict[str, dict[str, str]]
+type Labels = dict[tuple[str, str], int | None]
+
+
+def inputs(profiles_path: Path, jobs_path: Path, labels_path: Path) -> tuple[Profiles, Jobs, Labels]:
     profiles = json.loads(profiles_path.read_text(encoding="utf-8"))
     if not isinstance(profiles, dict) or not profiles:
         raise ValueError("Informe perfis fictícios no JSON")
@@ -113,8 +118,9 @@ def inputs(profiles_path, jobs_path, labels_path):
                 not k.strip() or type(v) is not int or v < 0 for k, v in counts.items()
             ):
                 raise ValueError(f"{name}: {field} deve mapear nomes a inteiros não negativos")
-    jobs = {}
-    companies, descriptions = {}, set()
+    jobs: Jobs = {}
+    companies: dict[str, str] = {}
+    descriptions: set[tuple[str, str]] = set()
     for job in rows(jobs_path, "job_id split company_group company source language title description"):
         key, split = job["job_id"], job["split"]
         if (not all(job.values()) or key in jobs or split not in {"ajuste", "cego"}
@@ -128,7 +134,7 @@ def inputs(profiles_path, jobs_path, labels_path):
             raise ValueError(f"Anúncio duplicado: {key}")
         descriptions.add(fingerprint)
         jobs[key] = job
-    labels = {}
+    labels: Labels = {}
     for row in rows(labels_path, "profile_id job_id eligible relevance reason"):
         pair = row["profile_id"], row["job_id"]
         if pair in labels or pair[0] not in profiles or pair[1] not in jobs or not row["reason"]:
@@ -171,7 +177,7 @@ def mean(values: list[float | None]) -> float | None:
     return sum(numeric) / len(numeric) if numeric and len(numeric) == len(values) else None
 
 
-def evaluate(repo, profiles, jobs, labels, split):
+def evaluate(repo: Path, profiles: Profiles, jobs: Jobs, labels: Labels, split: str) -> dict[str, Any]:
     cfg, monitor, original, variant = load_engine(repo)
     pool = sorted(key for key, job in jobs.items() if job["split"] == split)
     if not pool:
@@ -233,8 +239,9 @@ def main():
     parser.add_argument("--split", choices=("ajuste", "cego"), required=True)
     args = parser.parse_args()
     try:
-        print(json.dumps(evaluate(args.repo, *inputs(args.profiles, args.jobs, args.labels), args.split),
-                         ensure_ascii=False, indent=2, allow_nan=False))
+        profiles, jobs, labels = inputs(args.profiles, args.jobs, args.labels)
+        report = evaluate(args.repo, profiles, jobs, labels, args.split)
+        print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 

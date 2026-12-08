@@ -67,11 +67,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(result["matched_volume"], {"volume": 2, "irrelevant": 0, "relevant": 1, "irrelevant_rate": 0})
 
     def test_demo_is_deterministic_for_both_splits_and_cannot_pass_decision_gate(self):
-        data = avaliar.inputs(HERE / "perfis.json", HERE / "vagas_demo.csv", HERE / "rotulos_demo.csv")
+        profiles, jobs, labels = avaliar.inputs(HERE / "perfis.json", HERE / "vagas_demo.csv", HERE / "rotulos_demo.csv")
         for split in ("ajuste", "cego"):
             with self.subTest(split=split):
-                report = avaliar.evaluate(REPO, *data, split)
-                self.assertEqual(report, avaliar.evaluate(REPO, *data, split))
+                report = avaliar.evaluate(REPO, profiles, jobs, labels, split)
+                self.assertEqual(report, avaliar.evaluate(REPO, profiles, jobs, labels, split))
                 self.assertEqual(report["postings"], 3)
                 self.assertIsNone(report["gates"])
 
