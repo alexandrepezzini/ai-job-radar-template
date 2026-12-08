@@ -148,6 +148,49 @@ class WizardPersistenceTests(unittest.TestCase):
             self.assertEqual(web_profile[key], cli_profile[key])
         self.assertEqual(web_profile["schedule"], "2x")
 
+    def test_cli_and_web_offer_the_same_presets(self):
+        with (
+            patch("builtins.input", side_effect=["1", "resume.txt", "", "3", "", "", "", "", "", "", ""]) as cli,
+            patch("builtins.print"),
+            patch.object(setup_wizard, "read_and_sanitize_doc", side_effect=[self.text, ""]),
+            patch.object(setup_wizard, "_read_secret", return_value=""),
+            patch.object(setup_wizard, "test_telegram", return_value=True),
+        ):
+            setup_wizard.run_wizard()
+        html = web_setup.render_html("token", "nonce")
+        options = html.split('<select id="career_preset"', 1)[1].split("</select>", 1)[0]
+        preset_prompt = cli.call_args_list[3].args[0]
+        for index, (preset, label) in enumerate(setup_wizard.CAREER_PRESET_LABELS.items(), 1):
+            self.assertIn(f'<option value="{preset}"', options)
+            self.assertIn(f"[{index}] {setup_wizard.STRINGS['en-US'][label]}", preset_prompt)
+        profile = json.loads(self.profile.read_text(encoding="utf-8"))
+        self.assertEqual(profile["career_preset"], "software_eng")
+        self.assertEqual(profile["target_titles"], [])
+
+    def test_cli_reads_api_credentials_and_app_password_with_hidden_input(self):
+        with (
+            patch("builtins.input", side_effect=["1", "", "", "", "", "", "", "", "2", "fixture@invalid", "y"]),
+            patch("builtins.print"),
+            patch.object(setup_wizard.getpass, "getpass", side_effect=["", "mock app password", "mock Gemini key"])
+            as hidden,
+            patch.object(setup_wizard, "test_email", return_value=True) as notify,
+        ):
+            setup_wizard.run_wizard()
+        self.assertEqual(hidden.call_count, 3)
+        notify.assert_called_once_with("fixture@invalid", "mockapppassword")
+        saved = self.profile.read_text(encoding="utf-8")
+        for value in ("mock", "fixture@invalid"):
+            self.assertNotIn(value, saved)
+
+    def test_cli_heading_honors_no_color_and_redirected_stdout(self):
+        with patch.object(setup_wizard.sys.stdout, "isatty", return_value=True) as tty:
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertIn("\x1b[", setup_wizard._heading("Setup"))
+            with patch.dict(os.environ, {"NO_COLOR": "1"}):
+                self.assertEqual(setup_wizard._heading("Setup"), "Setup")
+            tty.return_value = False
+            self.assertEqual(setup_wizard._heading("Setup"), "Setup")
+
     def test_invalid_web_offset_does_not_replace_profile_or_resume(self):
         self.profile.write_text('{"utc_offset":5.5}', encoding="utf-8")
         self.resume.write_text(self.text, encoding="utf-8")

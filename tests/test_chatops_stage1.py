@@ -188,22 +188,93 @@ class TestChatOpsStage1(unittest.TestCase):
                     chatops.handle_command_text("/optimize_resume", {}), (False, STRINGS["en-US"][key], "")
                 )
 
-    def test_update_aliases_only_reply_with_official_release_guidance(self):
+    def test_update_confirmation_persists_and_only_replies_with_official_release_guidance(self):
         original = self.profile.read_bytes()
-        self.get.side_effect = [updates(command(42, "/update"), command(43, "/atualizar")), updates(), updates()]
-        with patch("subprocess.Popen") as spawn:
-            chatops.process_commands()
+        messages = STRINGS["pt-BR"]
+        with (
+            patch("subprocess.Popen") as spawn,
+            patch.object(chatops, "trigger_gh_wf") as dispatch,
+            patch.object(chatops.time, "time", return_value=100_000) as clock,
+        ):
+            self.poll(command(1, "/update confirm", date=100_000))
+            self.assertEqual(self.reply_text(), messages["chat_update_expired"])
+            self.assertFalse(chatops.LIMITS_PATH.exists())
+            self.poll(command(2, "/atualizar"))
+            self.assertEqual(self.reply_text(), messages["chat_update_prompt"].format(confirm="/update confirm"))
+            self.assertEqual(json.loads(chatops.LIMITS_PATH.read_text())[chatops.UPDATE_PENDING_KEY], 100_000)
+            clock.return_value += 300
+            self.poll(command(3, "/update"))
+            self.assertEqual(self.reply_text(), messages["chat_update_pending"].format(confirm="/update confirm"))
+            self.assertEqual(json.loads(chatops.LIMITS_PATH.read_text())[chatops.UPDATE_PENDING_KEY], 100_000)
+            clock.return_value += 3300  # Telegram is polled hourly; use when the reply was sent.
+            self.poll(command(4, "/update confirm", date=100_599))
+            self.assertEqual(self.reply_text(), messages["chat_update_manual"].format(url=chatops.RELEASES_URL))
+            self.assertEqual(json.loads(chatops.LIMITS_PATH.read_text()), {"update": [103_600]})
+            self.poll(command(5, "/update confirm", date=100_599))
+            self.assertEqual(self.reply_text(), messages["chat_update_expired"])
+            self.poll(command(6, "/update"))
+            self.assertEqual(self.reply_text(), messages["chat_daily_limit"])
         spawn.assert_not_called()
-        self.assertEqual(self.get.call_count, 3)
-        self.assertTrue(all(call.args[0].endswith("/getUpdates") for call in self.get.call_args_list))
-        self.assertEqual(self.post.call_count, 2)
-        first, second = [call.kwargs["json"]["text"] for call in self.post.call_args_list]
-        self.assertIn("https://github.com/alexandrepezzini/ai-job-radar-template/releases", first)
-        self.assertIn("desativadas", first)
-        self.assertEqual(second, STRINGS["pt-BR"]["chat_daily_limit"])
+        dispatch.assert_not_called()
+        self.assertTrue(all(call.args[0].endswith("/sendMessage") for call in self.post.call_args_list))
         self.assertEqual(self.profile.read_bytes(), original)
         self.assertEqual({*Path().iterdir()}, {self.profile, Path("state")})
         self.assertEqual({*Path("state").iterdir()}, {chatops.LIMITS_PATH})
+
+    def test_expired_update_preserves_legacy_limits_and_allows_restart(self):
+        chatops.LIMITS_PATH.parent.mkdir()
+        existing = {"hourly": [99_999], "optimize_resume": [99_999], "update": [13_600]}
+        chatops.LIMITS_PATH.write_text(json.dumps(existing), encoding="utf-8")
+        with patch.object(chatops.time, "time", return_value=99_999) as clock:
+            self.poll(command(0, "/update"))
+            self.assertEqual(self.reply_text(), STRINGS["pt-BR"]["chat_daily_limit"])
+            self.assertEqual(json.loads(chatops.LIMITS_PATH.read_text()), existing)
+            clock.return_value += 1
+            self.poll(command(1, "/update"))
+            clock.return_value += 600
+            self.poll(command(2, "/update confirm", date=100_600))
+            self.assertEqual(self.reply_text(), STRINGS["pt-BR"]["chat_update_expired"])
+            self.poll(command(3, "/update"))
+            self.poll(command(4, "/update confirm", date=100_599))  # Sent before the replacement prompt.
+            self.assertEqual(self.reply_text(), STRINGS["pt-BR"]["chat_update_expired"])
+            self.poll(command(5, "/age 14"))
+            saved = json.loads(chatops.LIMITS_PATH.read_text())
+            self.assertEqual(saved, {**existing, "update": [], "hourly": [99_999, 100_600],
+                                     chatops.UPDATE_PENDING_KEY: 100_600})
+
+    def test_settings_is_read_only_and_omits_secrets(self):
+        profile = {
+            "language": "es-MX", "career_preset": "auto_resume", "target_titles": ["Platform Engineer"],
+            "target_region": "Latinoamérica", "frequency": "weekly", "notification_channel": "email",
+            "gemini_opt_in": True, "utc_offset": 5.5, "min_salary_usd": 4000, "min_fit_percent": 72,
+            "network_connections": {"Private Company": 1}, "GITHUB_TOKEN": "private-pat",
+            "GEMINI_API_KEY": "private-key", "TELEGRAM_TOKEN": "private-bot", "GMAIL_USER": "private-email",
+            "TELEGRAM_CHAT_ID": "999999999", "GMAIL_APP_PASSWORD": "private-password",
+            "min_salary_brl": {"token": "nested-private-token"},
+        }
+        self.profile.write_text(json.dumps(profile), encoding="utf-8")
+        original = self.profile.read_bytes()
+        self.poll(command(1, "/settings"))
+        reply = self.reply_text()
+        for value in ("Platform Engineer", "Latinoamérica", "weekly", "USD 4000", "72%", "UTC: 5.5",
+                      "Correo electrónico", "Gemini: Activado"):
+            self.assertIn(value, reply)
+        for value in ("private-", "Private Company", "999999999"):
+            self.assertNotIn(value, reply)
+        self.assertEqual(self.profile.read_bytes(), original)
+        self.assertFalse(chatops.LIMITS_PATH.exists())
+
+    def test_help_has_one_localized_example_per_canonical_command(self):
+        for language in STRINGS:
+            with self.subTest(language=language):
+                _, reply, _ = chatops.handle_command_text("/help", {"language": language})
+                examples = reply.split("\n\n", 1)[0].splitlines()[1:]
+                self.assertEqual([line.split()[0] for line in examples], [f"/{c}" for c in chatops.USAGE])
+                localized_region = STRINGS[language]["chat_example_region"]
+                self.assertIn(f"/region {localized_region}", examples)
+                self.assertIn("/fit 65", examples)
+                self.assertIn("/update confirm", reply)
+                self.assertNotIn(chatops.RELEASES_URL, reply)
 
     def test_safe_reply_failure_does_not_block_later_command(self):
         self.get.side_effect = [updates(command(42, "/status"), command(43, "/status")), updates(), updates()]
@@ -309,7 +380,7 @@ class TestChatOpsStage1(unittest.TestCase):
             self.poll(command(2, "/otimizar_curriculo"))
             self.assertEqual(self.reply_text(), STRINGS["pt-BR"]["chat_daily_limit"])
             self.poll(command(3, "/update"))
-            self.assertIn("desativadas", self.reply_text())
+            self.assertIn("/update confirm", self.reply_text())
             clock.return_value += 86400
             self.poll(command(4, "/optimize_resume"))
             self.assertEqual(optimize.call_count, 2)

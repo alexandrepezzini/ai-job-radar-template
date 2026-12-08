@@ -11,7 +11,7 @@ from typing import Any
 import requests
 
 from core_setup import SCHEDULE_CRONS, enforce_private_actions_guard, parse_utc_offset, schedule_times, utc_offset_label
-from i18n import STRINGS
+from i18n import CAREER_PRESET_LABELS, STRINGS
 from role_proposals import MAX_PENDING_ROLES, PENDING_ROLES_PATH as PENDING_ROLES_PATH, validate_role_suggestions
 
 
@@ -20,21 +20,28 @@ TELEGRAM_API = "https://api.telegram.org"
 RELEASES_URL = "https://github.com/alexandrepezzini/ai-job-radar-template/releases"
 PROFILE_PATH = Path("user_profile.json")
 LIMITS_PATH = Path("state/chatops_limits.json")
-PRESETS = ("auto_resume", "support_sre", "software_eng", "cybersecurity", "general_remote")
+PRESETS = tuple(CAREER_PRESET_LABELS)
+UPDATE_CONFIRM_SECONDS = 600
+UPDATE_PENDING_KEY = "update_requested_at"
+UPDATE_CONFIRM = "/update confirm"
 ALIASES = {
     "start": "help", "ajuda": "help", "buscar": "search", "auditoria": "audit",
     "otimizar_curriculo": "optimize_resume", "atualizar": "update", "cargos": "roles",
     "regiao": "region", "frequencia": "schedule",
 }
-# Commands without arguments use the command itself as the usage example.
 USAGE = {
-    "status": "", "search": "", "audit": "", "optimize_resume": "", "update": "", "help": "",
-    "preset": " " + "|".join(PRESETS), "roles": " Cloud Security, SRE", "region": " Worldwide",
+    "status": "", "settings": "", "search": "", "audit": "", "optimize_resume": "", "update": "", "help": "",
+    "preset": " " + "|".join(PRESETS), "roles": " {roles}", "region": " {region}",
     "schedule": " " + "|".join(SCHEDULE_CRONS), "salary_usd": " 4000|4,000|4.000", "salary_brl": " 12000|12,000|12.000",
     "fit": " 10-95", "age": " 1-90", "timezone": " -3|5.5|UTC+5:30", "hours": " 6-22",
     "senior": " on|off", "accept_roles": " 1 3", "reject_roles": "",
 }
 SUPPLIED_ARGS = {command for command, example in USAGE.items() if example}
+EXAMPLES = {
+    "preset": " support_sre", "roles": " {roles}", "region": " {region}", "schedule": " 2x",
+    "salary_usd": " 4000", "salary_brl": " 12000", "fit": " 65", "age": " 14", "timezone": " UTC+5:30",
+    "hours": " 6-22", "senior": " on", "accept_roles": " 1 3",
+}
 DISPATCH = {"search": "job_monitor.yml", "audit": "weekly_audit.yml"}
 LONG_LIMITS = {"update", "optimize_resume"}
 HOURLY_LIMITS = SUPPLIED_ARGS | set(DISPATCH) | {"reject_roles"}
@@ -148,21 +155,56 @@ def read_json(path: Path, default: Any) -> Any:
         return default
 
 
-def reserve_rate_limit(command: str) -> bool:
-    if command not in LONG_LIMITS and command not in HOURLY_LIMITS:
-        return True
+def _load_limits(now: int) -> dict:
     state = read_json(LIMITS_PATH, {})
-    now = int(time.time())
-    if not isinstance(state, dict) or set(state) - (LONG_LIMITS | {"hourly"}):
+    if not isinstance(state, dict) or set(state) - (LONG_LIMITS | {"hourly", UPDATE_PENDING_KEY}):
         raise ValueError("Invalid ChatOps rate state")
     for key, times in state.items():
+        if key == UPDATE_PENDING_KEY:
+            if type(times) is not int or times < 0:
+                raise ValueError("Invalid ChatOps update timestamp")
+            continue
         limit = 10 if key == "hourly" else 1
         if not isinstance(times, list) or len(times) > limit or any(type(t) is not int or t < 0 for t in times):
             raise ValueError("Invalid ChatOps rate timestamps")
-    bucket = command if command in LONG_LIMITS else "hourly"
-    for key in list(state):
         window = 3600 if key == "hourly" else 86400
-        state[key] = [t for t in state[key] if now - t < window]
+        state[key] = [t for t in times if now - t < window]
+    return state
+
+
+def _update_reply(arg: str, sent_at: int | None, strings: dict[str, str]) -> str:
+    now = int(time.time())
+    state = _load_limits(now)
+    requested_at = state.get(UPDATE_PENDING_KEY)
+    if arg:
+        # Telegram may not deliver the message until the next workflow poll.
+        # Measure the user's confirmation window by Telegram's message timestamp.
+        submitted_at = sent_at if sent_at is not None else now
+        if requested_at is None or not (
+            requested_at <= submitted_at < requested_at + UPDATE_CONFIRM_SECONDS and submitted_at <= now
+        ):
+            return strings["chat_update_expired"]
+        if state.get("update"):
+            return strings["chat_daily_limit"]
+        del state[UPDATE_PENDING_KEY]
+        state["update"] = [now]
+        write_json(LIMITS_PATH, state)
+        return strings["chat_update_manual"].format(url=RELEASES_URL)
+    if state.get("update"):
+        return strings["chat_daily_limit"]
+    if requested_at is not None and now < requested_at + UPDATE_CONFIRM_SECONDS:
+        return strings["chat_update_pending"].format(confirm=UPDATE_CONFIRM)
+    state[UPDATE_PENDING_KEY] = now
+    write_json(LIMITS_PATH, state)
+    return strings["chat_update_prompt"].format(confirm=UPDATE_CONFIRM)
+
+
+def reserve_rate_limit(command: str) -> bool:
+    if command not in LONG_LIMITS and command not in HOURLY_LIMITS:
+        return True
+    now = int(time.time())
+    state = _load_limits(now)
+    bucket = command if command in LONG_LIMITS else "hourly"
     timestamps = state.setdefault(bucket, [])
     if len(timestamps) >= (10 if bucket == "hourly" else 1):
         return False
@@ -190,25 +232,47 @@ def _pending_roles() -> list:
 
 
 def _status(prof: dict, strings: dict[str, str]) -> str:
-    roles = prof.get("target_titles", [])
-    network = prof.get("network_connections", {})
-    start = prof.get("start_hour", 6)
-    end = prof.get("end_hour", 22)
-    offset = prof.get("utc_offset", -3)
+    # Only display named preferences; never render raw profile dictionaries or environment variables.
+    roles = prof.get("target_titles")
+    visible_roles = [
+        role for role in roles if isinstance(role, str) and _short_text(role, 60, "- /&+.#()")
+    ] if isinstance(roles, list) else []
+    network = prof.get("network_connections")
+    preset, region = prof.get("career_preset"), prof.get("target_region")
+    schedule = prof.get("schedule") or prof.get("frequency")
     unset = strings["chat_unset"]
+
+    def number(key: str, default: int) -> int:
+        value = prof.get(key)
+        return value if type(value) is int else default
+
+    offset = prof.get("utc_offset", -3)
+    try:
+        offset = parse_utc_offset(offset)
+    except (ValueError, OverflowError):
+        offset = -3.0
     return strings["chat_status"].format(
-        preset=prof.get("career_preset") or "auto_resume",
-        roles=", ".join(role for role in roles if isinstance(role, str)) if isinstance(roles, list) else unset,
-        region=prof.get("target_region") or unset,
-        schedule=prof.get("schedule") or prof.get("frequency") or unset,
-        usd=prof.get("min_salary_usd", 0), brl=prof.get("min_salary_brl", 0),
-        fit=prof.get("min_fit_percent", 40), age=prof.get("max_job_age_days", 30),
-        offset=f"{offset:g}" if isinstance(offset, float) else offset,
-        start=start if type(start) is int else 6,
-        end=end if type(end) is int else 22,
+        preset=preset if preset in PRESETS else "general_remote",
+        roles=", ".join(visible_roles) or unset,
+        region=region if isinstance(region, str) and _short_text(region, 100, "-,/.'()") else unset,
+        schedule=schedule if isinstance(schedule, str) and schedule in SCHEDULE_CRONS else unset,
+        usd=number("min_salary_usd", 0), brl=number("min_salary_brl", 0),
+        fit=number("min_fit_percent", 40), age=number("max_job_age_days", 30),
+        offset=f"{offset:g}", start=number("start_hour", 6), end=number("end_hour", 22),
         senior=strings["chat_off" if prof.get("senior_only") is False else "chat_on"],
         network=len(network) if isinstance(network, dict) else 0,
     )
+
+
+def _settings(prof: dict, strings: dict[str, str]) -> str:
+    channel = prof.get("notification_channel")
+    channel_label = (strings["chat_channel_email"] if channel == "email" else
+                     "Telegram" if channel == "telegram" else strings["chat_unset"])
+    extra = strings["chat_settings_extra"].format(
+        language=_chat_locale(prof), channel=channel_label,
+        ai=strings["chat_on" if prof.get("gemini_opt_in") is True else "chat_off"],
+    )
+    return f"{_status(prof, strings)}\n{extra}"
 
 
 def _profile_changes(command: str, arg: str) -> dict | None:
@@ -248,8 +312,12 @@ def _profile_changes(command: str, arg: str) -> dict | None:
     return None
 
 
+def _example(template: str, strings: dict[str, str]) -> str:
+    return template.format(roles=strings["chat_example_roles"], region=strings["chat_example_region"])
+
+
 def handle_command_text(
-    txt: str, prof: dict, *, reserve: Callable[[str], bool] | None = None,
+    txt: str, prof: dict, *, reserve: Callable[[str], bool] | None = None, sent_at: int | None = None,
 ) -> tuple[bool, str, str]:
     """Handle a canonical, authorized command; return profile-changed, reply, and state action."""
     txt = txt.lstrip(" \t")
@@ -260,10 +328,16 @@ def handle_command_text(
     if command not in USAGE:
         return False, "", ""
     strings = chat_strings(prof)
-    invalid = (False, strings["chat_usage"].format(usage=f"/{command}{USAGE[command]}"), "")
+    usage = (strings["chat_update_usage"].format(confirm=UPDATE_CONFIRM) if command == "update"
+             else f"/{command}{_example(USAGE[command], strings)}")
+    invalid = (False, strings["chat_usage"].format(usage=usage), "")
     if len(txt) > 4096 or any(not c.isprintable() and c != "\t" for c in txt):
         return invalid
     arg = txt[match.end():].strip(" \t")
+    if command == "update":
+        if arg.lower() not in {"", "confirm"}:
+            return invalid
+        return False, _update_reply(arg, sent_at, strings), ""
     if bool(arg) != (command in SUPPLIED_ARGS):
         return invalid
 
@@ -329,6 +403,8 @@ def handle_command_text(
         return changed, reply, ""
     if command == "status":
         return False, _status(prof, strings), ""
+    if command == "settings":
+        return False, _settings(prof, strings), ""
     if command in DISPATCH:
         key = f"chat_{command}_requested" if trigger_gh_wf(DISPATCH[command]) else "chat_dispatch_failed"
         return False, strings[key], ""
@@ -339,10 +415,8 @@ def handle_command_text(
         ok, _detail, _draft = generate_ats_resume_suggestion()
         key = "chat_resume_generated" if ok else "chat_resume_failed"
         return False, strings[key], ""
-    if command == "update":
-        return False, strings["chat_update_manual"].format(url=RELEASES_URL), ""
-    examples = "\n".join(f"/{name}{arg}" for name, arg in USAGE.items())
-    return False, strings["chat_help"].format(examples=examples), ""
+    examples = "\n".join(f"/{name}{_example(EXAMPLES.get(name, ''), strings)}" for name in USAGE)
+    return False, strings["chat_help"].format(examples=examples, confirm=UPDATE_CONFIRM), ""
 
 
 def legacy_offset() -> int | None:
@@ -412,7 +486,10 @@ def process_commands() -> None:
                     continue
                 txt = f"/{match[1]}{txt[match.end():]}"
             updated_profile = prof.copy()
-            changed, reply, action = handle_command_text(txt, updated_profile, reserve=reserve_rate_limit)
+            sent_at = upd["message"].get("date")
+            changed, reply, action = handle_command_text(
+                txt, updated_profile, reserve=reserve_rate_limit, sent_at=sent_at if type(sent_at) is int else -1,
+            )
             if changed:
                 write_json(PROFILE_PATH, updated_profile)
                 prof = updated_profile

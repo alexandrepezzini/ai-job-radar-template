@@ -3,10 +3,12 @@ import json
 import re
 import subprocess
 import unittest
+from pathlib import Path
 from contextlib import ExitStack
 from email.message import Message
-from http.server import HTTPServer
-from unittest.mock import Mock, mock_open, patch
+from http.server import HTTPServer, ThreadingHTTPServer
+from threading import Lock
+from unittest.mock import Mock, patch
 
 import web_setup
 
@@ -19,7 +21,10 @@ POST_PATHS = ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-
 
 def make_handler(path, headers=(), body=b""):
     handler = object.__new__(web_setup.SetupHandler)
-    handler.server = Mock(spec=web_setup.SetupServer, server_port=8765, setup_token=TOKEN)
+    handler.server = Mock(
+        spec=web_setup.SetupServer, server_port=8765, setup_token=TOKEN,
+        mutation_lock=Lock(), preview_generation=0, optimized_preview="",
+    )
     handler.path = path
     handler.headers = Message()
     for key, value in headers:
@@ -47,6 +52,8 @@ class WebStage1Tests(unittest.TestCase):
         ):
             first = web_setup.SetupServer(("127.0.0.1", 8765))
             second = web_setup.SetupServer(("127.0.0.1", 8765))
+        self.assertIsInstance(first, ThreadingHTTPServer)
+        self.assertIsNot(first.mutation_lock, second.mutation_lock)
         self.assertEqual((first.setup_token, second.setup_token), ("first", "second"))
         self.assertEqual(generate.call_count, 2)
         generate.assert_called_with(32)
@@ -191,7 +198,7 @@ class WebStage1Tests(unittest.TestCase):
                 )
                 verify = stack.enter_context(patch.object(web_setup, "verify_private_repo_guard", return_value=True))
                 stack.enter_context(patch.object(web_setup.os.path, "exists", return_value=False))
-                files = stack.enter_context(patch.object(web_setup, "open", mock_open(), create=True))
+                files = stack.enter_context(patch.object(web_setup, "write_resume_text"))
                 for name in ("update_schedule_cron", "toggle_audit_schedule", "test_telegram"):
                     stack.enter_context(patch.object(web_setup, name))
                 spawn = stack.enter_context(patch.object(subprocess, "Popen"))
@@ -200,8 +207,9 @@ class WebStage1Tests(unittest.TestCase):
 
                 status, _, text = read_response(handler)
                 self.assertEqual(status, 200)
-                files.assert_called_once_with("user_profile.json", "w", encoding="utf-8")
-                profile = "".join(call.args[0] for call in files.return_value.write.call_args_list)
+                files.assert_called_once()
+                path, profile = files.call_args.args
+                self.assertEqual(path, Path("user_profile.json"))
                 self.assertEqual(json.loads(profile)["target_titles"], ["support engineer"])
                 self.assertIs(json.loads(profile)["gemini_opt_in"], True)
                 self.assertNotIn(pat, profile + text)

@@ -1,3 +1,11 @@
+CAREER_PRESET_LABELS = {
+    "auto_resume": "p_auto",
+    "support_sre": "p_sup",
+    "software_eng": "p_swe",
+    "cybersecurity": "p_sec",
+    "general_remote": "p_gen",
+}
+
 RESUME_OPTIMIZER_STRINGS = {
     "en-US": {
         "disabled": "Gemini is disabled. Opt in through the setup wizard before sending your profile to Google.",
@@ -202,10 +210,10 @@ STRINGS = {
         "h_gr": "Aceita .pdf, .md ou .txt com metricas recentes.",
         "s2": "2. Trilha de Carreira, Cargos, Regiao e Frequencia",
         "preset": "Trilha de carreira (preset de filtros)",
-        "p_auto": "Detectada Automaticamente do Curriculo (Recomendado)",
-        "p_sup": "Suporte Tecnico / SRE / Escalonamento",
+        "p_auto": "Detectada automaticamente pelo currículo (recomendado)",
+        "p_sup": "Suporte técnico / SRE / Escalonamento",
         "p_swe": "Engenharia de Software / DevOps",
-        "p_sec": "Ciberseguranca / Cloud Security / SecOps",
+        "p_sec": "Cibersegurança / Cloud Security / SecOps",
         "p_gen": "Geral Remoto Tech / Produto",
         "roles": "Cargos-alvo (separados por virgula)",
         "geo": "Regiao remota desejada",
@@ -274,10 +282,10 @@ STRINGS = {
         "gr": "Archivo de Logros / Growth (opcional)",
         "h_gr": "Acepta .pdf, .md o .txt con metricas recientes.",
         "s2": "2. Area Profesional, Puestos, Region y Frecuencia",
-        "preset": "Area profesional (preset de filtros)",
-        "p_auto": "Detectada Automaticamente del Curriculum (Recomendado)",
-        "p_sup": "Soporte Tecnico / SRE / Escalamiento",
-        "p_swe": "Ingenieria de Software / DevOps",
+        "preset": "Área profesional (perfil de filtros)",
+        "p_auto": "Detectada automáticamente a partir del currículum (recomendado)",
+        "p_sup": "Soporte técnico / SRE / Escalamiento",
+        "p_swe": "Ingeniería de software / DevOps",
         "p_sec": "Ciberseguridad / Cloud Security / SecOps",
         "p_gen": "General Remoto Tech / Producto",
         "roles": "Puestos objetivo (separados por coma)",
@@ -439,6 +447,52 @@ CHATOPS_STRINGS = {
 }
 
 for locale, translations in CHATOPS_STRINGS.items():
+    STRINGS[locale].update(translations)
+
+CHATOPS_UX_STRINGS = {
+    "en-US": {
+        "chat_help": "Command examples:\n{examples}\n\nTo review releases, start with /update, then send {confirm}.",
+        "chat_example_roles": "Cloud Security, SRE",
+        "chat_example_region": "Worldwide",
+        "chat_update_prompt": "Send {confirm} within 10 minutes for the official release review link.",
+        "chat_update_pending": "A request is already pending. Send {confirm} before the original 10 minutes expire.",
+        "chat_update_expired": "No active confirmation. Send /update to start again.",
+        "chat_update_usage": "/update or {confirm}",
+        "chat_settings_extra": "Language: {language} | Notifications: {channel} | Gemini: {ai}",
+        "chat_channel_email": "Email",
+        "chat_menu_settings": "Show current preferences without secrets",
+        "chat_menu_update": "Confirm to review official releases manually",
+        "cli_language_prompt": "Language / Idioma: [1] English | [2] Português | [3] Español: ",
+    },
+    "pt-BR": {
+        "chat_help": (
+            "Exemplos de comandos:\n{examples}\n\nPara revisar versões, envie /update e depois {confirm}."
+        ),
+        "chat_example_roles": "Segurança em Nuvem, SRE",
+        "chat_example_region": "América Latina",
+        "chat_update_prompt": "Envie {confirm} em até 10 minutos para receber o link das versões oficiais.",
+        "chat_update_pending": "Já há um pedido pendente. Envie {confirm} antes de terminar o prazo de 10 minutos.",
+        "chat_update_expired": "Não há confirmação ativa. Envie /update para começar de novo.",
+        "chat_update_usage": "/update ou {confirm}",
+        "chat_settings_extra": "Idioma: {language} | Notificações: {channel} | Gemini: {ai}",
+        "chat_channel_email": "E-mail",
+        "cli_language_prompt": "Language / Idioma: [1] English | [2] Português | [3] Español: ",
+    },
+    "es-MX": {
+        "chat_help": "Ejemplos de comandos:\n{examples}\n\nPara revisar versiones, envía /update y luego {confirm}.",
+        "chat_example_roles": "Seguridad en la Nube, SRE",
+        "chat_example_region": "Latinoamérica",
+        "chat_update_prompt": "Envía {confirm} en un plazo de 10 minutos para recibir el enlace oficial.",
+        "chat_update_pending": "Ya hay una solicitud pendiente. Envía {confirm} antes de que venza el plazo.",
+        "chat_update_expired": "No hay una confirmación activa. Envía /update para empezar de nuevo.",
+        "chat_update_usage": "/update o {confirm}",
+        "chat_settings_extra": "Idioma: {language} | Notificaciones: {channel} | Gemini: {ai}",
+        "chat_channel_email": "Correo electrónico",
+        "cli_language_prompt": "Language / Idioma: [1] English | [2] Português | [3] Español: ",
+    },
+}
+
+for locale, translations in CHATOPS_UX_STRINGS.items():
     STRINGS[locale].update(translations)
 
 

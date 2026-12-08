@@ -33,6 +33,7 @@ py-modules = [
     "telegram_commands",
     "web_setup",
     "weekly_audit",
+    "wizard_i18n",
 ]
 
 [tool.mypy]

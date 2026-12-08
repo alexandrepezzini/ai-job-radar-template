@@ -8,7 +8,9 @@ from pathlib import Path
 from email import policy
 from email.message import MIMEPart
 from email.parser import BytesParser
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from threading import Lock
+import logging
 from typing import cast
 from urllib.parse import parse_qs
 from i18n import STRINGS, WIZARD_SECURITY_STRINGS as SETUP_STRINGS
@@ -31,10 +33,11 @@ from core_setup import (
 )
 from setup_wizard import GEMINI_SETUP_STRINGS, test_telegram, test_email
 from resume_optimizer import (
-    GEMINI_DISABLED, GEMINI_OPT_IN_FIELD, extract_resume_section, generate_ats_resume_suggestion,
+    GEMINI_OPT_IN_FIELD, extract_resume_section, generate_ats_resume_suggestion,
     optimizer_strings, profile_has_gemini_consent, write_resume_text,
 )
 from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
+from wizard_i18n import HTML_LANG, LOCALE_OPTIONS, WIZARD_UI_STRINGS
 
 
 def _setup_strings(locale):
@@ -65,169 +68,286 @@ def _authorized(handler):
     return handler.headers.get_all("Sec-Fetch-Site", []) in ([], ["same-origin"], ["none"])
 
 
-class SetupServer(HTTPServer):
-    optimized_preview = ""
-
+class SetupServer(ThreadingHTTPServer):
     def __init__(self, server_address):
         self.setup_token = secrets.token_urlsafe(32)
+        self.optimized_preview = ""
+        self.preview_generation = 0
+        self.mutation_lock = Lock()
         super().__init__(server_address, SetupHandler)
 
+    def handle_error(self, request, client_address):
+        # socketserver's default traceback can include credentials or upload data.
+        logging.getLogger(__name__).warning("Setup connection failed")
 
-JS_BLOCK = """<script nonce="__NONCE__">
+
+JS_BLOCK = r"""<script nonce="__NONCE__">
 const SETUP_TOKEN=__SETUP_TOKEN__;
+let HAS_CV=__HAS_CV__;
+const HAS_PROF=__HAS_PROF__;
+const I18N=__I18N__;
+const SCHEDULE_LABELS=__SCHEDULE_LABELS__;
+const byId=id=>document.getElementById(id);
+const langSelect=byId('lang-sel');
+const form=byId('wiz-form');
+const statusBox=byId('live-msg');
+const errorBox=byId('error-msg');
+let CUR_STEP=1;
+let operation=null;
+let currentError=null;
+let currentStatus=null;
+const t=key=>I18N[langSelect.value][key];
+function format(key, values){
+  return t(key).replace(/\{(\w+)\}/g, (_, name)=>values[name]);
+}
 function setupPost(path,body){
-  return fetch(path,{method:'POST',headers:{'X-Setup-Token':SETUP_TOKEN},body,mode:'same-origin',redirect:'error'});
+  const options={method:'POST',headers:{'X-Setup-Token':SETUP_TOKEN},body,mode:'same-origin',redirect:'error'};
+  options.headers['Accept-Language']=langSelect.value;
+  options.headers.Accept='application/json';
+  return fetch(path,options);
+}
+async function responseData(res){
+  return (res.headers.get('Content-Type')||'').includes('application/json') ? await res.json() : {};
+}
+function clearError(){
+  const field=currentError?.field;
+  if(field){
+    const ids=(field.getAttribute('aria-describedby')||'').split(/\s+/).filter(id=>id&&id!==errorBox.id);
+    if(ids.length)field.setAttribute('aria-describedby',ids.join(' '));
+    else field.removeAttribute('aria-describedby');
+    field.removeAttribute('aria-invalid');
+  }
+  currentError=null;
+  errorBox.textContent='';
+}
+function renderError(){
+  if(!currentError)return;
+  const {key, args, text, field}=currentError;
+  const message=text||format(key,args);
+  errorBox.textContent=field ? format('label_error',{field:field.labels[0].textContent,error:message}) : message;
+}
+function announce(key, text=''){
+  clearError();
+  currentStatus=key ? {key,text} : null;
+  statusBox.textContent=currentStatus ? text||t(key) : '';
+}
+function showError(key, {text='', field=null, args={}}={}){
+  announce(null);
+  currentError={key,text,field,args};
+  if(field){
+    const step=Number(field.closest('fieldset').id.split('-')[1]);
+    if(step!==CUR_STEP)showStep(step,false);
+    const details=field.closest('details');
+    if(details)details.open=true;
+    const hints=field.getAttribute('aria-describedby');
+    field.setAttribute('aria-describedby',hints ? hints+' '+errorBox.id : errorBox.id);
+    field.setAttribute('aria-invalid','true');
+  }
+  renderError();
+  if(field)field.focus();
+}
+function validate(fields){
+  for(const field of fields){
+    if(!field.willValidate)continue;
+    const v=field.validity;
+    if(v.badInput||v.stepMismatch){showError('number_invalid',{field});return false;}
+    if(v.valueMissing||(field.required&&field.type==='text'&&!field.value.trim())){
+      showError(field.id==='cv_file'?'resume_required':'required',{field});return false;
+    }
+    if(v.typeMismatch){showError('email_invalid',{field});return false;}
+    if(v.rangeUnderflow){showError('number_min',{field,args:{min:field.min}});return false;}
+    if(v.rangeOverflow){showError('number_max',{field,args:{max:field.max}});return false;}
+    if(!v.valid){showError('field_invalid',{field});return false;}
+  }
+  return true;
+}
+function startOperation(button,label){
+  operation={button,label};
+  button.disabled=true;
+  button.setAttribute('aria-busy','true');
+  button.textContent=t(label);
+  announce(label);
+}
+function endOperation(){
+  const {button}=operation;
+  operation=null;
+  button.removeAttribute('aria-busy');
+  button.textContent=t(button.dataset.i18n);
+  button.disabled=false;
+}
+function uploadFiles(ids){
+  const fd=new FormData();
+  for(const id of ids){
+    const file=byId(id).files[0];
+    if(file)fd.append(id,file);
+  }
+  return fd;
 }
 async function runOptimizeOnly(){
-  const live=document.getElementById('live-msg');
-  const btn=document.getElementById('btn-opt-only');
-  const gk=document.getElementById('quick_gemini_key').value.trim();
-  if(!HAS_CV&&!document.getElementById('cv_file').files.length){live.style.color='#b91c1c';live.textContent='Please select your Resume PDF first.';return;}
-  const consent=document.getElementById('preview_gemini_opt_in');
-  if(!consent.checked){live.style.color='#b91c1c';live.textContent='Allow Gemini for this preview first.';consent.focus();return;}
-  if(!gk){live.style.color='#b91c1c';live.textContent='Please enter your Gemini API Key to generate the ATS resume draft.';document.getElementById('quick_gemini_key').focus();return;}
-  document.getElementById('opt-preview-text').value='';
-  document.getElementById('opt-preview-box').hidden=true;
-  const orig=btn.textContent;btn.disabled=true;btn.setAttribute('aria-busy','true');btn.textContent='Generating ATS Resume...';
-  live.style.color='#1b365d';live.textContent='Merging Resume + Growth with Gemini...';
+  if(operation)return;
+  const cv=byId('cv_file');
+  const consent=byId('preview_gemini_opt_in');
+  const key=byId('quick_gemini_key');
+  if(!HAS_CV&&!cv.files.length){showError('resume_required',{field:cv});return;}
+  if(!consent.checked){showError('allow_preview',{field:consent});return;}
+  if(!key.value.trim()){showError('key_required',{field:key});return;}
+  byId('opt-preview-text').value='';
+  byId('opt-preview-box').hidden=true;
+  startOperation(byId('btn-opt-only'),'generating');
   try{
-    const fd=new FormData();
-    if(document.getElementById('cv_file').files[0])fd.append('cv_file',document.getElementById('cv_file').files[0]);
-    if(document.getElementById('growth_file').files[0])fd.append('growth_file',document.getElementById('growth_file').files[0]);
-    fd.append('gemini_key',gk);
+    const fd=uploadFiles(['cv_file','growth_file']);
+    fd.append('gemini_key',key.value.trim());
     fd.append('gemini_opt_in','1');
     consent.checked=false;
     const res=await setupPost('/optimize-resume-only',fd);
-    const d=await res.json();
-    live.style.color=res.ok?'#15803d':'#b91c1c';
-    live.textContent=d.message||d.error||'Done.';
-    if(res.ok&&d.content){
-      document.getElementById('opt-preview-text').value=d.content;
-      document.getElementById('opt-preview-box').hidden=false;
+    const data=await responseData(res);
+    if(!res.ok){showError('request_failed',{text:data.error||data.message});return;}
+    if(typeof data.content==='string'&&data.content){
+      byId('opt-preview-text').value=data.content;
+      byId('btn-adopt').hidden=false;
+      byId('opt-preview-box').hidden=false;
     }
-  }catch(e){live.style.color='#b91c1c';live.textContent='Request failed.';}
-  finally{btn.disabled=false;btn.removeAttribute('aria-busy');btn.textContent=orig;}
+    announce('draft_ready',data.message);
+  }catch{showError('request_failed');}
+  finally{endOperation();}
 }
 async function adoptOptimizedResume(){
-  const live=document.getElementById('live-msg');
-  const btn=document.getElementById('btn-adopt');
-  btn.disabled=true;btn.textContent='Applying...';
+  if(operation)return;
+  startOperation(byId('btn-adopt'),'applying');
   try{
     const res=await setupPost('/apply-optimized-resume');
-    const d=await res.json();
-    live.style.color=res.ok?'#15803d':'#b91c1c';
-    live.textContent=d.message||d.error||'Updated!';
-    if(res.ok){
-      HAS_CV=true;
-      for(const id of ['cv_file','growth_file'])document.getElementById(id).value='';
-      document.getElementById('cv_file').required=false;
-      setLang(document.getElementById('lang-sel').value);
-    }
-  }catch(e){live.style.color='#b91c1c';live.textContent='Failed to apply.';}
-  finally{btn.disabled=false;btn.textContent='Use This Optimized Resume as My Active Profile';}
+    const data=await responseData(res);
+    if(!res.ok){showError('request_failed',{text:data.error||data.message});return;}
+    HAS_CV=true;
+    for(const id of ['cv_file','growth_file'])byId(id).value='';
+    byId('cv_file').required=false;
+    setLang(langSelect.value);
+    // The server consumes a preview after applying it; leave it available to copy only.
+    byId('btn-adopt').hidden=true;
+    byId('btn-copy').focus();
+    announce('applied',data.message);
+  }catch{showError('request_failed');}
+  finally{endOperation();}
 }
-
-let HAS_CV=__HAS_CV__;const HAS_PROF=__HAS_PROF__;const I18N=__I18N__;let CUR_STEP=1;
-const MAP=[['ui-title','title'],['ui-warn','warn'],['leg-1','s1'],['h-cv','h_cv'],['lbl-gr','gr'],['h-gr','h_gr'],['leg-2','s2'],['lbl-preset','preset'],['lbl-roles','roles'],['lbl-geo','geo'],['h-geo','h_geo'],['lbl-freq','freq'],['lbl-utc','utc'],['lbl-ws','win_s'],['lbl-we','win_e'],['h-win','h_win'],['leg-3','s3'],['lbl-chan','chan'],['lbl-gem','gem'],['h-gem','h_gem'],['lbl-run','run'],['btn-n2','next2'],['btn-n3','next3'],['btn-p1','prev'],['btn-p2','prev'],['btn-save','save'],['ui-help','help'],['ui-credits','credits']];
-function setLang(l){
-  const d=I18N[l]||I18N['en-US'];
-  MAP.forEach(([id,k])=>{const el=document.getElementById(id);if(el)el.textContent=d[k];});
-  document.getElementById('lbl-cv').textContent=HAS_CV?d.cv_opt:d.cv;
-  document.getElementById('lbl-pat').textContent=d.pat_label;
-  document.getElementById('h-pat').textContent=d.pat_hint;
-  document.getElementById('lbl-run').textContent=d.pat_run_web;
-  document.getElementById('lbl-gem-consent').textContent=d.gem_consent;
-  const po=document.getElementById('career_preset').options;[d.p_auto,d.p_sup,d.p_swe,d.p_sec,d.p_gen].forEach((t,i)=>po[i].text=t);
-  const co=document.getElementById('channel').options;[d.c_tg,d.c_em].forEach((t,i)=>co[i].text=t);
-  const offset=document.getElementById('utc_offset');
-  if(!HAS_PROF&&!offset.dataset.edited){offset.value=d.default_offset;}
-  updateScheduleLabels(l);
+function setLang(locale){
+  const d=I18N[locale];
+  document.documentElement.lang=d.html_lang;
+  document.title=d.document_title;
+  for(const el of document.querySelectorAll('[data-i18n]'))el.textContent=d[el.dataset.i18n];
+  for(const el of document.querySelectorAll('[data-placeholder]'))el.placeholder=d[el.dataset.placeholder];
+  for(const el of document.querySelectorAll('[data-aria-label]'))el.setAttribute('aria-label',d[el.dataset.ariaLabel]);
+  byId('lbl-cv').textContent=HAS_CV?d.cv_opt:d.cv;
+  byId('prior-resume').hidden=!HAS_CV;
+  const offset=byId('utc_offset');
+  if(!HAS_PROF&&!offset.dataset.edited)offset.value=d.default_offset;
+  toggleChannel();
+  updateScheduleLabels(locale);
   updateProg(CUR_STEP);
+  if(operation)operation.button.textContent=d[operation.label];
+  if(currentStatus)statusBox.textContent=currentStatus.text||d[currentStatus.key];
+  renderError();
 }
 function updateScheduleLabels(locale){
-  const offset=document.getElementById('utc_offset').value;
-  const labels=__SCHEDULE_LABELS__;
-  const byFreq=(labels[locale]||labels['en-US'])[offset];
-  for(const opt of document.getElementById('freq').options){opt.text=byFreq[opt.value];}
+  const byFreq=SCHEDULE_LABELS[locale][byId('utc_offset').value];
+  for(const opt of byId('freq').options)opt.textContent=byFreq[opt.value];
 }
 function updateProg(n){
-  const d=I18N[document.getElementById('lang-sel').value]||I18N['en-US'];
   const pct=n===1?33:(n===2?66:100);
-  document.getElementById('pfill').style.width=pct+'%';
-  document.getElementById('step-label').textContent=d.step_tpl.replace('{n}',n);
-  document.getElementById('pct-label').textContent=d.pct_tpl.replace('{p}',pct);
-  const pb=document.getElementById('pbar');pb.setAttribute('aria-valuenow',pct);pb.setAttribute('aria-valuetext',d.step_tpl.replace('{n}',n)+', '+d.pct_tpl.replace('{p}',pct));
+  byId('pfill').style.width=pct+'%';
+  byId('step-label').textContent=format('step_tpl',{n});
+  byId('pct-label').textContent=format('pct_tpl',{p:pct});
+  byId('pbar').setAttribute('aria-valuenow',pct);
+  byId('pbar').setAttribute('aria-valuetext',byId('step-label').textContent+', '+byId('pct-label').textContent);
+}
+function showStep(n,focusHeading=true){
+  CUR_STEP=n;
+  for(const i of [1,2,3])byId('step-'+i).hidden=i!==n;
+  updateProg(n);
+  if(focusHeading)byId('leg-'+n).focus();
 }
 async function goStep(n){
-  const live=document.getElementById('live-msg');live.textContent='';
-  if(n===2&&!HAS_CV&&!document.getElementById('cv_file').files.length){live.textContent='Please select your Resume PDF before continuing.';document.getElementById('cv_file').focus();return;}
-  if(n===2&&['cv_file','growth_file','connections_file'].some(id=>document.getElementById(id).files.length)){
-    const btn=document.getElementById('btn-n2');const origTxt=btn.textContent;
-    btn.disabled=true;btn.setAttribute('aria-busy','true');btn.textContent='Analyzing documents...';
-    live.style.color='#1b365d';live.textContent='Reading & sanitizing your Resume, Growth file, and LinkedIn connections...';
+  if(operation)return;
+  announce(null);
+  if(n>CUR_STEP&&!validate(byId('step-'+CUR_STEP).elements))return;
+  if(CUR_STEP===1&&n===2&&['cv_file','growth_file','connections_file'].some(id=>byId(id).files.length)){
+    startOperation(byId('btn-n2'),'analyzing');
     try{
-      const fd=new FormData();
-      if(document.getElementById('cv_file').files[0])fd.append('cv_file',document.getElementById('cv_file').files[0]);
-      if(document.getElementById('growth_file').files[0])fd.append('growth_file',document.getElementById('growth_file').files[0]);
-      if(document.getElementById('connections_file').files[0])fd.append('connections_file',document.getElementById('connections_file').files[0]);
-      const res=await setupPost('/preview-roles',fd);
-      const d=await res.json();
-      if(!res.ok){live.style.color='#b91c1c';live.textContent=d.error||'Upload validation failed.';return;}
-      const titles=document.getElementById('titles');
-      if(!titles.value.trim()&&d.roles&&d.roles.length)titles.value=d.roles.join(', ');
-      live.textContent=d.summary||'Documents processed and sanitized!';
-    }catch(e){live.style.color='#b91c1c';live.textContent='Warning: Could not auto-extract roles, please enter them below.';}
-    finally{btn.disabled=false;btn.removeAttribute('aria-busy');btn.textContent=origTxt;}
+      const res=await setupPost('/preview-roles',uploadFiles(['cv_file','growth_file','connections_file']));
+      const data=await responseData(res);
+      if(!res.ok){showError('upload_failed',{text:data.error});return;}
+      if(!byId('titles').value.trim()&&Array.isArray(data.roles))byId('titles').value=data.roles.join(', ');
+      announce('processed',data.summary);
+    }catch{showError('upload_failed');return;}
+    finally{endOperation();}
   }
-  CUR_STEP=n;[1,2,3].forEach(i=>document.getElementById('step-'+i).hidden=(i!==n));updateProg(n);document.getElementById('leg-'+n).focus();
+  showStep(n);
 }
 function toggleChannel(){
-  const em=document.getElementById('channel').value==='email';
-  document.getElementById('lbl-id').textContent=em?'Gmail Address':'Telegram Token (@BotFather)';
-  document.getElementById('lbl-sec').textContent=em?'Gmail App Password (16 chars)':'Telegram Chat ID (@userinfobot)';
-  document.getElementById('cred_id').type=em?'email':'password';document.getElementById('cred_secret').type=em?'password':'text';
+  const em=byId('channel').value==='email';
+  byId('lbl-id').textContent=t(em?'gmail_address':'telegram_token');
+  byId('lbl-sec').textContent=t(em?'gmail_password':'telegram_chat');
+  byId('cred_id').type=em?'email':'password';
+  byId('cred_secret').type=em?'password':'text';
+  byId('cred_id').autocomplete=em?'username':'current-password';
+  byId('cred_secret').autocomplete=em?'current-password':'off';
 }
 async function onSaveSubmit(event){
   event.preventDefault();
-  const b=document.getElementById('btn-save');
-  const live=document.getElementById('live-msg');
-  const d=I18N[document.getElementById('lang-sel').value]||I18N['en-US'];
-  if(b.disabled)return;
-  b.disabled=true;b.setAttribute('aria-busy','true');b.textContent=d.saving;
-  live.textContent=d.saving;
-  let saved=false;
+  if(operation)return;
+  if(CUR_STEP<3){await goStep(CUR_STEP+1);return;}
+  if(!validate(form.elements))return;
+  const button=byId('btn-save');
+  startOperation(button,'saving');
   try{
-    const formData=new FormData(event.currentTarget);
-    document.getElementById('github_pat').value='';
+    const formData=new FormData(form);
+    byId('github_pat').value='';
     const res=await setupPost('/',formData);
-    if(!res.ok){
-      const error=(res.headers.get('Content-Type')||'').includes('application/json') ? await res.json() : {};
-      live.style.color='#b91c1c';live.textContent=error.error||d.setup_save_failed;
-      return;
+    const data=await responseData(res);
+    if(!res.ok){showError('setup_save_failed',{text:data.error});return;}
+    if(!data.details&&(res.headers.get('Content-Type')||'').includes('text/html')){
+      // Legacy save replies are a well-formed fragment. Read only their text, never insert nodes.
+      const summary=new DOMParser().parseFromString(await res.text(),'application/xml');
+      data.details=Array.from(summary.querySelectorAll('div > p'),p=>p.textContent);
     }
-    const main=document.querySelector('main');
-    main.innerHTML=await res.text();
-    const heading=main.querySelector('h2');
-    heading.tabIndex=-1;heading.focus();saved=true;
-  }catch(e){live.style.color='#b91c1c';live.textContent=d.setup_save_failed;}
-  finally{if(!saved){b.disabled=false;b.removeAttribute('aria-busy');b.textContent=d.save;b.focus();}}
+    announce(null);
+    form.hidden=true;
+    langSelect.disabled=true;
+    byId('progress').hidden=true;
+    const heading=byId('save-heading');
+    heading.textContent=data.title||t('saved');
+    // The JSON summary is presentation text, not markup.
+    const details=Array.isArray(data.details) ? data.details : [data.message];
+    for(const line of details){
+      if(typeof line!=='string'||!line)continue;
+      const paragraph=document.createElement('p');
+      paragraph.textContent=line;
+      byId('save-result').append(paragraph);
+    }
+    byId('save-result').hidden=false;
+    heading.focus();
+  }catch{showError('setup_save_failed');}
+  finally{endOperation();}
 }
-const langSelect=document.getElementById('lang-sel');
 langSelect.addEventListener('change',()=>setLang(langSelect.value));
-document.getElementById('utc_offset').addEventListener('change',event=>{
+byId('utc_offset').addEventListener('change',event=>{
   event.currentTarget.dataset.edited='true';
   updateScheduleLabels(langSelect.value);
 });
-document.getElementById('channel').addEventListener('change',toggleChannel);
-document.getElementById('btn-opt-only').addEventListener('click',runOptimizeOnly);
-document.getElementById('btn-adopt').addEventListener('click',adoptOptimizedResume);
-document.getElementById('btn-copy').addEventListener('click',()=>{
-  navigator.clipboard.writeText(document.getElementById('opt-preview-text').value);
+byId('channel').addEventListener('change',()=>{clearError();toggleChannel();});
+for(const type of ['input','change'])form.addEventListener(type,event=>{
+  if(event.target===currentError?.field)clearError();
+});
+byId('btn-opt-only').addEventListener('click',runOptimizeOnly);
+byId('btn-adopt').addEventListener('click',adoptOptimizedResume);
+byId('btn-copy').addEventListener('click',async()=>{
+  if(operation)return;
+  try{await navigator.clipboard.writeText(byId('opt-preview-text').value);announce('copied');}
+  catch{showError('copy_failed');}
 });
 for(const [id,step] of [['btn-n2',2],['btn-p1',1],['btn-n3',3],['btn-p2',2]]){
-  document.getElementById(id).addEventListener('click',()=>goStep(step));
+  byId(id).addEventListener('click',()=>goStep(step));
 }
-document.getElementById('wiz-form').addEventListener('submit',onSaveSubmit);
+form.addEventListener('submit',onSaveSubmit);
 setLang(langSelect.value);
 </script>"""
 
@@ -260,20 +380,23 @@ def _read_profile_uploads(files: dict) -> str:
     return text
 
 
-def render_html(setup_token: str, nonce: str) -> str:
+def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") -> str:
     has_cv = os.path.exists("sanitized_resume.md")
-    has_prof = os.path.exists("user_profile.json")
     prof = _read_saved_profile()
-    titles_v = html.escape(", ".join(prof.get("target_titles", [])))
-    geo_v = html.escape(prof.get("target_region", "Worldwide"))
-    freq_v, preset_v, ch_v = (
-        prof.get("schedule") or prof.get("frequency", "1x"),
-        prof.get("career_preset", "auto_resume"),
-        prof.get("notification_channel", "telegram"),
-    )
+    titles = prof.get("target_titles")
+    titles_v = html.escape(", ".join(title for title in titles if isinstance(title, str))) if isinstance(titles, list) else ""
+    geo = prof.get("target_region")
+    geo_v = html.escape(geo if isinstance(geo, str) else "Worldwide")
+    freq_v = prof.get("schedule") or prof.get("frequency") or "1x"
+    preset_v = prof.get("career_preset", "auto_resume")
+    ch_v = prof.get("notification_channel", "telegram")
+    is_email = ch_v == "email"
     gem_active = profile_has_gemini_consent(prof)
     language = prof.get("language")
-    locale = language if isinstance(language, str) and language in SETUP_STRINGS else "en-US"
+    locale = language if isinstance(language, str) and language in WIZARD_UI_STRINGS else detected_locale
+    if locale not in WIZARD_UI_STRINGS:
+        locale = "en-US"
+    strings = WIZARD_UI_STRINGS[locale]
     default_offset = WIZARD_DEFAULT_OFFSETS[locale]
     try:
         utc_v = parse_utc_offset(prof.get("utc_offset", default_offset))
@@ -287,122 +410,155 @@ def render_html(setup_token: str, nonce: str) -> str:
     schedule_labels = {
         lang: {f"{offset:g}": {freq: schedule_label(freq, offset, lang) for freq in SCHEDULE_CRONS}
                for offset in offsets}
-        for lang in SETUP_STRINGS
+        for lang in WIZARD_UI_STRINGS
     }
     freq_options = "".join(
         f'<option value="{freq}" {"selected" if freq == freq_v else ""}>{html.escape(label)}</option>'
         for freq, label in schedule_labels[locale][f"{utc_v:g}"].items()
     )
-    gem_text = GEMINI_SETUP_STRINGS.get(locale, GEMINI_SETUP_STRINGS["en-US"])
-    cv_badge = (
-        '<div class="ok-box">Previous profile found (<code>sanitized_resume.md</code>). Upload a new PDF only to replace it.</div>'
-        if has_cv
-        else ""
-    )
-    localized = {lang: {**_setup_strings(lang), "default_offset": WIZARD_DEFAULT_OFFSETS[lang]} for lang in SETUP_STRINGS}
+    localized = {
+        lang: {**copy, "html_lang": HTML_LANG[lang], "default_offset": WIZARD_DEFAULT_OFFSETS[lang]}
+        for lang, copy in WIZARD_UI_STRINGS.items()
+    }
+
+    def script_json(data: object) -> str:
+        return json.dumps(data).replace("<", "\\u003c")
+
+    nonce_attr = html.escape(nonce)
     js_ready = (
-        JS_BLOCK.replace("__HAS_CV__", str(has_cv).lower())
-        .replace("__HAS_PROF__", str(has_prof).lower())
-        .replace("__NONCE__", html.escape(nonce))
-        .replace("__SETUP_TOKEN__", json.dumps(setup_token).replace("<", "\\u003c"))
-        .replace("__I18N__", json.dumps(localized).replace("<", "\\u003c"))
-        .replace("__SCHEDULE_LABELS__", json.dumps(schedule_labels).replace("<", "\\u003c"))
+        JS_BLOCK.replace("__HAS_CV__", script_json(has_cv))
+        .replace("__HAS_PROF__", script_json("utc_offset" in prof))
+        .replace("__I18N__", script_json(localized))
+        .replace("__SCHEDULE_LABELS__", script_json(schedule_labels))
+        .replace("__NONCE__", nonce_attr)
+        .replace("__SETUP_TOKEN__", script_json(setup_token))
     )
-    ai_url = ".".join(["aistudio", "google", "com"]) + "/api-keys"
-    cc_url = "https://" + ".".join(["creativecommons", "org"]) + "/licenses/by/4.0/"
-    hrs_s = "".join(
-        f'<option value="{h}" {"selected" if int(prof.get("start_hour", 6)) == h else ""}>{h:02d}:00</option>'
-        for h in range(24)
+
+    def text(key: str) -> str:
+        return html.escape(strings[key])
+
+    def copy_attrs(key: str) -> str:
+        return f'data-i18n="{key}">{text(key)}'
+
+    def selected(value: object, current: object) -> str:
+        return " selected" if value == current else ""
+
+    def integer(key: str, default: int) -> int:
+        try:
+            return int(prof.get(key, default))
+        except (ValueError, TypeError, OverflowError):
+            return default
+
+    lang_options = "".join(
+        f'<option value="{lang}" lang="{HTML_LANG[lang]}"{selected(lang, locale)}>{html.escape(label)}</option>'
+        for lang, label in LOCALE_OPTIONS.items()
     )
-    hrs_e = "".join(
-        f'<option value="{h}" {"selected" if int(prof.get("end_hour", 22)) == h else ""}>{h:02d}:00</option>'
-        for h in range(24)
+    preset_options = "".join(
+        f'<option value="{value}"{selected(value, preset_v)} {copy_attrs(key)}</option>'
+        for value, key in (("auto_resume", "p_auto"), ("support_sre", "p_sup"), ("software_eng", "p_swe"),
+                           ("cybersecurity", "p_sec"), ("general_remote", "p_gen"))
     )
-    lang_v = locale
-    gh_text = PROVISIONING_STRINGS.get(lang_v, PROVISIONING_STRINGS["en-US"])
+    chan_options = "".join(
+        f'<option value="{value}"{selected(value, ch_v)} {copy_attrs(key)}</option>'
+        for value, key in (("telegram", "c_tg"), ("email", "c_em"))
+    )
+
+    def hours(current: int) -> str:
+        return "".join(f'<option value="{h}"{selected(h, current)}>{h:02d}:00</option>' for h in range(24))
+
+    ai_url = "https://aistudio.google.com/api-keys"
+    cc_url = "https://creativecommons.org/licenses/by/4.0/"
+    step_text = html.escape(strings["step_tpl"].format(n=1))
+    pct_text = html.escape(strings["pct_tpl"].format(p=33))
 
     # This renders HTML form controls and CSS, not SQL.
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Job Radar</title><style nonce="{html.escape(nonce)}">
-:root{{--navy:#1b365d;--bg:#f8fafc;--text:#0f172a;--muted:#475569;--border:#94a3b8}}body{{font-family:system-ui,sans-serif;max-width:660px;margin:24px auto;padding:16px;background:var(--bg);color:var(--text);line-height:1.5}}
+    return f"""<!doctype html><html lang="{HTML_LANG[locale]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{text('document_title')}</title><style nonce="{nonce_attr}">
+:root{{--navy:#1b365d;--bg:#f8fafc;--text:#0f172a;--muted:#475569;--border:#64748b}}body{{font-family:system-ui,sans-serif;max-width:660px;margin:24px auto;padding:16px;background:var(--bg);color:var(--text);line-height:1.5}}
 .card{{background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.08)}}.prog-wrap{{background:#e2e8f0;height:10px;border-radius:999px;overflow:hidden;margin:8px 0 4px}}
-.prog-bar{{background:var(--navy);height:100%;width:33%;transition:width .25s}}.prog-meta{{display:flex;justify-content:space-between;font-size:.88rem;color:var(--muted);font-weight:600;margin-bottom:16px}}
-fieldset{{border:0;padding:0;margin:0}}fieldset[hidden]{{display:none}}legend{{font-size:1.15rem;font-weight:700;color:var(--navy);margin-bottom:8px}}
+.prog-bar{{background:var(--navy);height:100%;width:33%}}.prog-meta{{display:flex;justify-content:space-between;font-size:.88rem;color:var(--muted);font-weight:600;margin-bottom:16px}}
+fieldset{{min-width:0;border:0;padding:0;margin:0}}[hidden]{{display:none!important}}legend{{font-size:1.15rem;font-weight:700;color:var(--navy);margin-bottom:8px}}
 label{{display:block;font-weight:600;margin-top:14px}}.hint{{display:block;font-size:.85rem;color:var(--muted);margin-top:2px}}
-input,select{{width:100%;padding:10px;margin-top:6px;border:2px solid var(--border);border-radius:6px;font-size:1rem;box-sizing:border-box;background:#fff}}
-input:focus-visible,select:focus-visible,button:focus-visible{{outline:3px solid #2563eb;outline-offset:2px}}.nav{{display:flex;justify-content:space-between;gap:12px;margin-top:22px}}
-button{{padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font-size:1rem;font-weight:600;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec{{background:#e2e8f0;color:var(--text)}}
+input,select,textarea{{width:100%;min-height:24px;padding:10px;margin-top:6px;border:2px solid var(--border);border-radius:6px;font-size:1rem;box-sizing:border-box;background:#fff}}
+:focus-visible{{outline:3px solid #2563eb;outline-offset:2px}}[aria-invalid=true]{{border-color:#b91c1c}}
+.nav{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:22px}}
+button{{min-height:24px;min-width:24px;padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font-size:1rem;font-weight:600;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec{{background:#e2e8f0;color:var(--text)}}
+.check{{display:flex;gap:8px;align-items:flex-start;min-height:24px;cursor:pointer}}.check input{{width:24px;height:24px;margin:0;flex:none}}
 .warn{{background:#fef3c7;border-left:4px solid #b45309;padding:10px 12px;border-radius:6px;font-size:.9rem;margin-bottom:14px}}.ok-box{{background:#dcfce7;border-left:4px solid #15803d;padding:10px 12px;border-radius:6px;font-size:.88rem;margin-bottom:10px}}
-.status{{margin-top:12px;font-weight:600;color:#b91c1c}}details{{margin-top:14px;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#f1f5f9}}summary{{font-weight:700;color:var(--navy);cursor:pointer}}
-.grid2{{display:grid;grid-template-columns:1fr 1fr;gap:10px}}footer{{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:.82rem;color:var(--muted);text-align:center}}</style></head>
-<body><main class="card"><div style="display:flex;justify-content:flex-end;margin-bottom:8px"><select id="lang-sel" name="lang" form="wiz-form" aria-label="Language" style="width:auto;padding:4px 8px;font-size:.85rem"><option value="en-US" {"selected" if lang_v == "en-US" else ""}>English (US)</option><option value="pt-BR" {"selected" if lang_v == "pt-BR" else ""}>Portugues (BR)</option><option value="es-MX" {"selected" if lang_v == "es-MX" else ""}>Espanol (MX)</option></select>
-</div>
-<h1 id="ui-title">AI Job Radar — Guided Setup</h1><div class="warn" role="note"><span id="ui-warn">Privacy by Design: Use a PRIVATE repository. Emails, phones, IDs, addresses, and personal links are automatically stripped.</span></div>
-<div class="prog-meta"><span id="step-label">Step 1 of 3</span><span id="pct-label">33% completed</span></div>
-<div class="prog-wrap" role="progressbar" id="pbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33" aria-valuetext="Step 1 of 3, 33 percent completed"><div class="prog-bar" id="pfill"></div></div>
-<div id="live-msg" class="status" role="alert" aria-live="polite"></div>
-<form method="POST" action="/" enctype="multipart/form-data" id="wiz-form">
-<fieldset id="step-1"><legend id="leg-1" tabindex="-1">1. Professional Profile</legend>{cv_badge}
-<label for="cv_file" id="lbl-cv">{"Resume PDF (optional — already loaded)" if has_cv else "Resume PDF (required)"}</label><span class="hint" id="h-cv">e.g., PDF exported from LinkedIn.</span>
-<input type="file" id="cv_file" name="cv_file" accept=".pdf" aria-describedby="h-cv" {"" if has_cv else "required"}>
-<label for="growth_file" id="lbl-gr">Growth / Achievements file (optional)</label><span class="hint" id="h-gr">Accepts .pdf, .md, or .txt with recent metrics.</span>
+.status{{font-weight:600;color:var(--navy)}}.error{{font-weight:600;color:#b91c1c}}.status:not(:empty),.error:not(:empty){{margin-bottom:12px}}
+details{{margin-top:14px;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#f1f5f9}}summary{{min-height:24px;font-weight:700;color:var(--navy);cursor:pointer}}
+.grid2{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:10px}}footer{{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:.82rem;color:var(--muted);text-align:center}}
+footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}}</style></head>
+<body><main class="card"><div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+<select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language" style="width:auto;padding:4px 8px;font-size:.85rem">{lang_options}</select></div>
+<h1 id="ui-title" {copy_attrs('title')}</h1><div class="warn" role="note" id="ui-warn" {copy_attrs('warn')}</div>
+<div id="progress"><div class="prog-meta"><span id="step-label">{step_text}</span><span id="pct-label">{pct_text}</span></div>
+<div class="prog-wrap" role="progressbar" id="pbar" aria-label="{text('progress')}" data-aria-label="progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33" aria-valuetext="{step_text}, {pct_text}"><div class="prog-bar" id="pfill"></div></div></div>
+<div id="live-msg" class="status" role="status"></div><div id="error-msg" class="error" role="alert"></div>
+<form method="POST" action="/" enctype="multipart/form-data" id="wiz-form" novalidate>
+<fieldset id="step-1"><legend id="leg-1" tabindex="-1" {copy_attrs('s1')}</legend>
+<div id="prior-resume" class="ok-box" {'' if has_cv else 'hidden'} {copy_attrs('prior_resume')}</div>
+<label for="cv_file" id="lbl-cv">{text('cv_opt' if has_cv else 'cv')}</label><span class="hint" id="h-cv" {copy_attrs('h_cv')}</span>
+<input type="file" id="cv_file" name="cv_file" accept=".pdf" aria-describedby="h-cv" {'' if has_cv else 'required'}>
+<label for="growth_file" id="lbl-gr" {copy_attrs('gr')}</label><span class="hint" id="h-gr" {copy_attrs('h_gr')}</span>
 <input type="file" id="growth_file" name="growth_file" accept=".pdf,.md,.txt" aria-describedby="h-gr">
-<details style="margin-top:14px"><summary>Optional Boost: Export LinkedIn Connections (Connections.csv)</summary>
-<p style="font-size:.88rem;margin:8px 0">Uploading your LinkedIn <code>Connections.csv</code> enables <b>Referral Alerts</b> and adds those companies to the search engine. <i>Privacy: names and emails are discarded locally; only company counts are kept.</i></p>
-<ol style="font-size:.88rem;padding-left:20px;margin:4px 0"><li>Go to LinkedIn &rarr; <b>Me</b> &rarr; <b>Settings &amp; Privacy</b> &rarr; <b>Data privacy</b> &rarr; <b>Get a copy of your data</b>.</li><li>Select <b>Connections</b> and click <b>Request archive</b> (~10 min).</li><li>Upload <code>Connections.csv</code> below.</li></ol></details>
-<label for="connections_file">LinkedIn Connections CSV (optional)</label><input type="file" id="connections_file" name="connections_file" accept=".csv">
-<details style="margin-top:14px"><summary>Instant Tool: Generate ATS-Optimized Resume Draft Only (No Job Search/Audit)</summary>
-<p style="font-size:.88rem;margin:8px 0">Preview a draft without saving it or running a workflow. Only applying the draft replaces your active profile.</p>
-<label><input type="checkbox" id="preview_gemini_opt_in" style="width:auto;margin-right:8px">Send sanitized résumé and Growth text to Google Gemini for this preview only</label>
-<label for="quick_gemini_key">Gemini API Key</label>
-<span class="hint">Get a free key at <a href="https://{ai_url}" target="_blank" rel="noopener">{ai_url}</a> &rarr; click <b>Create API key</b>.</span>
-<input id="quick_gemini_key" type="password" placeholder="Paste AIza...">
-<div style="margin-top:10px"><button type="button" class="sec" id="btn-opt-only">Generate ATS Resume Now</button></div>
+<details><summary {copy_attrs('connections_heading')}</summary>
+<p id="connections-hint" class="hint" {copy_attrs('connections_intro')}</p>
+<ol class="hint"><li {copy_attrs('connections_step1')}</li><li {copy_attrs('connections_step2')}</li><li {copy_attrs('connections_step3')}</li></ol></details>
+<label for="connections_file" {copy_attrs('connections_label')}</label><input type="file" id="connections_file" name="connections_file" accept=".csv">
+<details><summary {copy_attrs('opt_heading')}</summary>
+<p class="hint" {copy_attrs('opt_intro')}</p>
+<label class="check" for="preview_gemini_opt_in"><input type="checkbox" id="preview_gemini_opt_in"><span {copy_attrs('preview_consent')}</span></label>
+<label for="quick_gemini_key" {copy_attrs('quick_key')}</label>
+<span class="hint" id="quick-key-hint"><a href="{ai_url}" target="_blank" rel="noopener" {copy_attrs('quick_key_hint')}</a></span>
+<input id="quick_gemini_key" type="password" data-placeholder="key_placeholder" placeholder="{text('key_placeholder')}" spellcheck="false" aria-describedby="quick-key-hint">
+<div style="margin-top:10px"><button type="button" class="sec" id="btn-opt-only" {copy_attrs('generate')}</button></div>
 <div id="opt-preview-box" hidden style="margin-top:12px">
-  <label for="opt-preview-text">Generated ATS-Optimized Resume Preview</label>
-  <textarea id="opt-preview-text" rows="12" readonly style="width:100%;padding:10px;margin-top:6px;border:1px solid #94a3b8;border-radius:6px;font-family:ui-monospace,monospace;font-size:.85rem;background:#fff"></textarea>
+  <label for="opt-preview-text" {copy_attrs('preview_label')}</label>
+  <textarea id="opt-preview-text" rows="12" readonly style="font-family:ui-monospace,monospace;font-size:.85rem"></textarea>
   <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap">
-    <button type="button" id="btn-adopt">Use This Optimized Resume as My Active Profile</button>
-    <button type="button" class="sec" id="btn-copy">Copy Markdown</button>
+    <button type="button" id="btn-adopt" {copy_attrs('apply')}</button>
+    <button type="button" class="sec" id="btn-copy" {copy_attrs('copy')}</button>
   </div>
 </div>
 </details>
-<div class="nav"><span></span><button type="button" id="btn-n2">Next: Target & Schedule &rarr;</button></div></fieldset>
-<fieldset id="step-2" hidden><legend id="leg-2" tabindex="-1">2. Career Track, Roles, Region & Schedule</legend>
-<label for="career_preset" id="lbl-preset">Career track preset</label>
-<select id="career_preset" name="career_preset"><option value="auto_resume" {"selected" if preset_v == "auto_resume" else ""}>Auto-Detected from Resume (Recommended)</option><option value="support_sre" {"selected" if preset_v == "support_sre" else ""}>Tech Support / SRE / Escalation</option><option value="software_eng" {"selected" if preset_v == "software_eng" else ""}>Software Engineering / DevOps</option><option value="cybersecurity" {"selected" if preset_v == "cybersecurity" else ""}>Cybersecurity / Cloud Security / SecOps</option><option value="general_remote" {"selected" if preset_v == "general_remote" else ""}>General Remote Tech / Product</option></select>
-<label for="titles" id="lbl-roles">Target roles (comma-separated)</label><input id="titles" name="titles" value="{titles_v}" placeholder="e.g., Senior Support Engineer, Software Engineer">
-<label for="geo" id="lbl-geo">Preferred remote region</label><span class="hint" id="h-geo">e.g., Worldwide, Global, Americas, US, Europe.</span><input id="geo" name="geo" value="{geo_v}" aria-describedby="h-geo" required>
-<label for="freq" id="lbl-freq">Search schedule</label>
+<div class="nav"><span></span><button type="button" id="btn-n2" {copy_attrs('next2')}</button></div></fieldset>
+<fieldset id="step-2" hidden><legend id="leg-2" tabindex="-1" {copy_attrs('s2')}</legend>
+<label for="career_preset" id="lbl-preset" {copy_attrs('preset')}</label>
+<select id="career_preset" name="career_preset">{preset_options}</select>
+<label for="titles" id="lbl-roles" {copy_attrs('roles')}</label><input id="titles" name="titles" value="{titles_v}" data-placeholder="roles_placeholder" placeholder="{text('roles_placeholder')}">
+<label for="geo" id="lbl-geo" {copy_attrs('geo')}</label><span class="hint" id="h-geo" {copy_attrs('h_geo')}</span><input id="geo" name="geo" value="{geo_v}" aria-describedby="h-geo" required>
+<label for="freq" id="lbl-freq" {copy_attrs('freq')}</label>
 <select id="freq" name="freq">{freq_options}</select>
 <div class="grid2">
-<div><label for="min_usd">Min Salary USD/mo (0 = any)</label><input id="min_usd" name="min_usd" type="number" min="0" value="{int(prof.get("min_salary_usd", 0))}"></div>
-<div><label for="min_brl">Min Salary BRL/mo (0 = any)</label><input id="min_brl" name="min_brl" type="number" min="0" value="{int(prof.get("min_salary_brl", 0))}"></div>
-<div><label for="min_fit">Min ATS Fit % (default 40)</label><input id="min_fit" name="min_fit" type="number" min="10" max="95" value="{int(prof.get("min_fit_percent", 40))}"></div>
-<div><label for="max_age">Max Job Age (days)</label><input id="max_age" name="max_age" type="number" min="1" max="90" value="{int(prof.get("max_job_age_days", 30))}"></div>
+<div><label for="min_usd" {copy_attrs('salary_usd')}</label><input id="min_usd" name="min_usd" type="number" min="0" value="{integer('min_salary_usd', 0)}"></div>
+<div><label for="min_brl" {copy_attrs('salary_brl')}</label><input id="min_brl" name="min_brl" type="number" min="0" value="{integer('min_salary_brl', 0)}"></div>
+<div><label for="min_fit" {copy_attrs('min_fit')}</label><input id="min_fit" name="min_fit" type="number" min="10" max="95" value="{integer('min_fit_percent', 40)}"></div>
+<div><label for="max_age" {copy_attrs('max_age')}</label><input id="max_age" name="max_age" type="number" min="1" max="90" value="{integer('max_job_age_days', 30)}"></div>
 </div>
-<label for="utc_offset" id="lbl-utc">{html.escape(STRINGS[locale]['utc'])}</label>
+<label for="utc_offset" id="lbl-utc" {copy_attrs('utc')}</label>
 <select id="utc_offset" name="utc_offset">{utc_options}</select>
-<div class="grid2"><div><label for="start_hour" id="lbl-ws">Earliest Shift Start</label><select id="start_hour" name="start_hour">{hrs_s}</select></div><div><label for="end_hour" id="lbl-we">Latest Shift End</label><select id="end_hour" name="end_hour">{hrs_e}</select></div></div>
-<span class="hint" id="h-win">Availability boundaries (not shift length): e.g., willing to start from 06:00 and wrap up by 22:00.</span>
-<label><input type="checkbox" name="senior_only" value="1" {"checked" if prof.get("senior_only", True) else ""} style="width:auto;margin-right:8px">Exclude Junior / Intern / Entry-Level roles</label>
-<div class="nav"><button type="button" class="sec" id="btn-p1">&larr; Back</button><button type="button" id="btn-n3">Next: Notifications &rarr;</button></div></fieldset>
-<fieldset id="step-3" hidden><legend id="leg-3" tabindex="-1">3. Notification Channel & AI Audit</legend>
-<label for="channel" id="lbl-chan">Notification channel</label>
-<select id="channel" name="channel"><option value="telegram" {"selected" if ch_v == "telegram" else ""}>Telegram (Recommended — @BotFather + @userinfobot)</option><option value="email" {"selected" if ch_v == "email" else ""}>Email (Gmail via App Password)</option></select>
-<details><summary id="ui-help">Help: How to get Telegram Token, Chat ID, Gmail App Password, or Gemini Key</summary><ol style="margin:8px 0 0;padding-left:20px;font-size:.9rem"><li><b>Telegram Token:</b> Search <code>@BotFather</code> on Telegram, send <code>/newbot</code>, and copy the token.</li><li><b>Telegram Chat ID:</b> Search <code>@userinfobot</code>, send <code>/start</code>, and copy your numeric <code>Id</code> (click <b>Start</b> on your new bot).</li><li><b>Gmail:</b> Google Account &rarr; <b>Security</b> &rarr; enable <b>2-Step Verification</b> &rarr; search <b>App passwords</b> and generate a 16-char code.</li><li><b>Gemini API (optional):</b> Visit <a href="https://{ai_url}" target="_blank" rel="noopener">{ai_url}</a> to enable Weekly AI Role Discovery &amp; Audit.</li></ol></details>
-<label for="cred_id" id="lbl-id">{"Gmail Address" if ch_v == "email" else "Telegram Token (@BotFather)"}</label><input id="cred_id" name="cred_id" type="{"email" if ch_v == "email" else "password"}" required>
-<label for="cred_secret" id="lbl-sec">{"Gmail App Password (16 chars)" if ch_v == "email" else "Telegram Chat ID (@userinfobot)"}</label><input id="cred_secret" name="cred_secret" type="{"password" if ch_v == "email" else "text"}" required>
-<label><input type="checkbox" name="{GEMINI_OPT_IN_FIELD}" value="1" {"checked" if gem_active else ""} style="width:auto;margin-right:8px"><span id="lbl-gem-consent">{html.escape(gem_text['gem_consent'])}</span></label>
-<label for="gemini_key" id="lbl-gem">{html.escape(gem_text['gem'])}</label>
-<span class="hint" id="h-gem">{html.escape(gem_text['h_gem'])}</span>
-<input id="gemini_key" name="gemini_key" type="password" placeholder="Paste AIza...">
-<label for="github_pat" id="lbl-pat">{html.escape(gh_text['pat_label'])}</label>
-<span class="hint" id="h-pat">{html.escape(gh_text['pat_hint'])}</span>
+<div class="grid2"><div><label for="start_hour" id="lbl-ws" {copy_attrs('win_s')}</label><select id="start_hour" name="start_hour" aria-describedby="h-win">{hours(integer('start_hour', 6))}</select></div><div><label for="end_hour" id="lbl-we" {copy_attrs('win_e')}</label><select id="end_hour" name="end_hour" aria-describedby="h-win">{hours(integer('end_hour', 22))}</select></div></div>
+<span class="hint" id="h-win" {copy_attrs('h_win')}</span>
+<label class="check" for="senior_only"><input id="senior_only" type="checkbox" name="senior_only" value="1" {'checked' if prof.get('senior_only', True) else ''}><span {copy_attrs('senior_only')}</span></label>
+<div class="nav"><button type="button" class="sec" id="btn-p1" {copy_attrs('prev')}</button><button type="button" id="btn-n3" {copy_attrs('next3')}</button></div></fieldset>
+<fieldset id="step-3" hidden><legend id="leg-3" tabindex="-1" {copy_attrs('s3')}</legend>
+<label for="channel" id="lbl-chan" {copy_attrs('chan')}</label>
+<select id="channel" name="channel">{chan_options}</select>
+<details><summary id="ui-help" {copy_attrs('help')}</summary><ol class="hint"><li {copy_attrs('telegram_help')}</li><li {copy_attrs('chat_help')}</li><li {copy_attrs('gmail_help')}</li><li><a href="{ai_url}" target="_blank" rel="noopener" {copy_attrs('gemini_help')}</a></li></ol></details>
+<label for="cred_id" id="lbl-id">{text('gmail_address' if is_email else 'telegram_token')}</label><input id="cred_id" name="cred_id" type="{'email' if is_email else 'password'}" autocomplete="{'username' if is_email else 'current-password'}" required>
+<label for="cred_secret" id="lbl-sec">{text('gmail_password' if is_email else 'telegram_chat')}</label><input id="cred_secret" name="cred_secret" type="{'password' if is_email else 'text'}" autocomplete="{'current-password' if is_email else 'off'}" required>
+<label class="check" for="gemini_opt_in"><input type="checkbox" id="gemini_opt_in" name="{GEMINI_OPT_IN_FIELD}" value="1" {'checked' if gem_active else ''} aria-describedby="h-gem"><span id="lbl-gem-consent" {copy_attrs('gem_consent')}</span></label>
+<label for="gemini_key" id="lbl-gem" {copy_attrs('gem')}</label>
+<span class="hint" id="h-gem" {copy_attrs('h_gem')}</span>
+<input id="gemini_key" name="gemini_key" type="password" data-placeholder="key_placeholder" placeholder="{text('key_placeholder')}" spellcheck="false" aria-describedby="h-gem">
+<label for="github_pat" id="lbl-pat" {copy_attrs('pat_label')}</label>
+<span class="hint" id="h-pat" {copy_attrs('pat_hint')}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">
-<label><input type="checkbox" name="run_now" value="1" style="width:auto;margin-right:8px"><span id="lbl-run">{html.escape(gh_text['pat_run_web'])}</span></label>
-<label><input type="checkbox" name="optimize_resume" value="1" style="width:auto;margin-right:8px">Generate ATS-Optimized Resume Draft (merges Resume + Growth via Gemini into <code>optimized_resume_suggestion.md</code>)</label>
-<div class="nav"><button type="button" class="sec" id="btn-p2">&larr; Back</button><button type="submit" id="btn-save">Save & Test</button></div></fieldset>
-</form><footer><span id="ui-credits">Built by Alexandre Pezzini &bull; Free to share and adapt with attribution</span> (<a href="{cc_url}" target="_blank" rel="noopener">CC BY 4.0</a>)</footer></main>{js_ready}</body></html>"""  # noqa: S608  # nosec B608
+<label class="check" for="run_now"><input id="run_now" type="checkbox" name="run_now" value="1"><span id="lbl-run" {copy_attrs('pat_run_web')}</span></label>
+<label class="check" for="optimize_resume"><input id="optimize_resume" type="checkbox" name="optimize_resume" value="1"><span {copy_attrs('optimize_on_save')}</span></label>
+<div class="nav"><button type="button" class="sec" id="btn-p2" {copy_attrs('prev')}</button><button type="submit" id="btn-save" {copy_attrs('save')}</button></div></fieldset>
+</form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2></section>
+<footer><span id="ui-credits" {copy_attrs('credits')}</span> (<a href="{cc_url}" target="_blank" rel="noopener" {copy_attrs('license')}</a>)</footer></main>{js_ready}</body></html>"""  # noqa: S608  # nosec B608
 
 
 def _upload_payload(part: MIMEPart) -> bytes:
@@ -411,6 +567,57 @@ def _upload_payload(part: MIMEPart) -> bytes:
 
 
 class SetupHandler(BaseHTTPRequestHandler):
+    request_locale = "en-US"
+    _response_started = False
+
+    @staticmethod
+    def _supported_locale(value):
+        return value if isinstance(value, str) and value in SETUP_STRINGS else None
+
+    def _browser_locale(self):
+        languages = {locale.split("-")[0]: locale for locale in SETUP_STRINGS}
+        return next(
+            (languages[tag] for tag in (
+                entry.partition(";")[0].strip().lower().partition("-")[0]
+                for entry in self.headers.get("Accept-Language", "").split(",")
+            ) if tag in languages),
+            "en-US",
+        )
+
+    def _run_request(self, action, *, as_json):
+        self.request_locale = "en-US"
+        self.page_nonce = None
+        self._response_started = False
+        self.close_connection = True
+        try:
+            self.request_locale = self._browser_locale()
+            action()
+        except (BrokenPipeError, ConnectionResetError):
+            # A disconnected browser cannot receive an error response.
+            return
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Setup request failed (%s)", type(exc).__name__)
+            if not self._response_started:
+                self._error_response(500, _setup_strings(self.request_locale)["setup_save_failed"], as_json=as_json)
+
+    def _error_response(self, status, message, *, as_json=True):
+        if as_json:
+            self._json_error(status, message)
+        else:
+            text = html.escape(message)
+            self._respond(status, "text/html; charset=utf-8", (
+                f'<!doctype html><html lang="{self.request_locale}"><meta charset="utf-8">'
+                f"<title>{text}</title><main><h1>{text}</h1></main></html>"
+            ).encode())
+
+    def _respond(self, status, content_type, body):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Language", self.request_locale)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, format, *args):
         # The default request and parsing-error logs can include the bootstrap URL.
         pass
@@ -429,167 +636,173 @@ class SetupHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._response_started = True
         super().end_headers()
 
     def _json_response(self, status: int, data: dict) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(json.dumps(data).encode())
+        self._respond(status, "application/json", json.dumps(data).encode())
 
     def _json_error(self, status: int, message: str) -> None:
         self._json_response(status, {"error": message})
 
     def _deny(self, *, as_json=False):
-        # Choose public UI copy without reading the saved profile.
-        languages = {locale.split("-")[0]: locale for locale in SETUP_STRINGS}
-        locale = next(
-            (
-                languages[tag]
-                for tag in (
-                    entry.partition(";")[0].strip().lower().partition("-")[0]
-                    for entry in self.headers.get("Accept-Language", "").split(",")
-                )
-                if tag in languages
-            ),
-            "en-US",
-        )
-        message = _setup_strings(locale)["setup_open_terminal_link"]
-        self.send_response(403)
-        self.send_header("Content-Language", locale)
-        if as_json:
-            self.send_header("Content-Type", "application/json")
-            body = json.dumps({"error": message})
-        else:
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            text = html.escape(message)
-            body = (
-                f'<!doctype html><html lang="{locale}"><meta charset="utf-8">'
-                f"<title>{text}</title><main><h1>{text}</h1></main></html>"
-            )
-        self.end_headers()
-        self.wfile.write(body.encode())
+        self._error_response(403, _setup_strings(self.request_locale)["setup_open_terminal_link"], as_json=as_json)
 
     def do_GET(self):
+        self._run_request(self._get, as_json=False)
+
+    def _get(self):
         if not _host_ok(self):
             self._deny()
             return
         path, _, query = self.path.partition("?")
         if path != "/":
-            self.send_error(404)
+            self._error_response(404, WIZARD_UI_STRINGS[self.request_locale]["missing_page"], as_json=False)
             return
         tokens = parse_qs(query, keep_blank_values=True).get("token", [])
         setup_token = cast(SetupServer, self.server).setup_token
         if len(tokens) != 1 or not _token_matches(tokens[0], setup_token):
             self._deny()
             return
+        self.request_locale = self._supported_locale(_read_saved_profile().get("language")) or self.request_locale
         self.page_nonce = secrets.token_urlsafe(24)
-        body = render_html(setup_token, self.page_nonce).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(body)
+        body = render_html(setup_token, self.page_nonce, self.request_locale).encode()
+        self._respond(200, "text/html; charset=utf-8", body)
 
     def do_OPTIONS(self):
-        self.send_error(405)
+        self._run_request(
+            lambda: self._error_response(
+                405, WIZARD_UI_STRINGS[self.request_locale]["method_not_allowed"], as_json=False,
+            ),
+            as_json=False,
+        )
 
     def do_POST(self):
+        self._run_request(self._post, as_json=True)
+
+    def _post(self):
         if not _authorized(self):
             self._deny(as_json=True)
             return
+        ui = WIZARD_UI_STRINGS[self.request_locale]
         if self.path not in ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-resume"):
-            self.send_error(404)
+            self._json_error(404, ui["missing_page"])
             return
-        try:
-            content_len = int(self.headers.get("Content-Length", 0))
-        except ValueError:
-            content_len = -1
-        if content_len < 0:
-            self.send_error(400)
+        lengths = self.headers.get_all("Content-Length", [])
+        header = lengths[0] if len(lengths) == 1 else "0"
+        if (len(lengths) > 1 or self.headers.get("Transfer-Encoding") is not None
+                or not header.isascii() or not header.isdecimal()):
+            self._json_error(400, ui["request_failed"])
             return
-        if content_len > 16 * 1024 * 1024:
-            self.send_response(413)
-            self.end_headers()
-            self.wfile.write(b"Payload Too Large (max 16MB).")
+        digits = header.lstrip("0") or "0"
+        if len(digits) > 8 or int(digits) > 16 * 1024 * 1024:
+            self._json_error(413, f'{ui["upload_failed"]} (16 MB)')
             return
+        content_len = int(digits)
         raw_b = self.rfile.read(content_len)
         content_type = self.headers.get("Content-Type", "application/octet-stream")
-        msg = BytesParser(policy=policy.default).parsebytes(
-            b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + raw_b
+        if len(raw_b) != content_len:
+            self._json_error(400, ui["request_failed"])
+            return
+        fields, files = {}, {}
+        if raw_b:
+            msg = BytesParser(policy=policy.default).parsebytes(
+                b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + raw_b
+            )
+            for part in msg.iter_parts():
+                name, fname = part.get_param("name", header="content-disposition"), part.get_filename()
+                if not isinstance(name, str) or not name:
+                    continue
+                if fname:
+                    files[name] = (_upload_payload(part), fname)
+                elif name in (GEMINI_OPT_IN_FIELD, "lang") and name in fields:
+                    fields[name] = ""  # Ambiguous consent/locale is ignored.
+                else:
+                    content = part.get_content()
+                    if isinstance(content, str):
+                        fields[name] = content.strip()
+        self.request_locale = (
+            self._supported_locale(fields.get("lang"))
+            or self._supported_locale(_read_saved_profile().get("language"))
+            or self.request_locale
         )
-
         server = cast(SetupServer, self.server)
         if self.path == "/apply-optimized-resume":
-            strings = optimizer_strings(_read_saved_profile().get("language"))
-            if not server.optimized_preview:
-                self._json_error(400, strings["no_preview"])
-                return
-            resume = extract_resume_section(server.optimized_preview)
-            if not resume:
-                self._json_error(400, strings["invalid_preview"])
-                return
-            try:
-                safe_opt = validate_and_extract_upload(resume.encode("utf-8"), "resume.md", max_chars=RESUME_MAX_CHARS)
-            except ValueError:
-                self._json_error(400, strings["invalid_preview"])
-                return
-            if not safe_opt:
-                self._json_error(400, strings["invalid_preview"])
-                return
-            try:
-                write_resume_text(Path("sanitized_resume.md"), safe_opt + "\n")
-            except OSError:
-                self._json_error(500, strings["adoption_failed"])
-                return
-            server.optimized_preview = ""
-            self._json_response(200, {"message": strings["adopted"]})
-            return
+            with server.mutation_lock:
+                self._apply_preview(server)
+        elif self.path == "/preview-roles":
+            self._preview_roles(files)
+        elif self.path == "/optimize-resume-only":
+            self._optimize_preview(server, fields, files)
+        else:
+            with server.mutation_lock:
+                self._save(server, fields, files)
 
-        fields, files = {}, {}
-        for part in msg.iter_parts():
-            name, fname = part.get_param("name", header="content-disposition"), part.get_filename()
-            if not isinstance(name, str) or not name:
-                continue
-            if fname:
-                files[name] = (_upload_payload(part), fname)
-            elif name == GEMINI_OPT_IN_FIELD and name in fields:
-                fields[name] = ""  # Ambiguous consent is not consent.
-            else:
-                fields[name] = part.get_content().strip()
+    def _apply_preview(self, server):
+        strings = optimizer_strings(self.request_locale)
+        if not server.optimized_preview:
+            self._json_error(400, strings["no_preview"])
+            return
+        resume = extract_resume_section(server.optimized_preview)
+        if not resume:
+            self._json_error(400, strings["invalid_preview"])
+            return
+        try:
+            safe_opt = validate_and_extract_upload(resume.encode("utf-8"), "resume.md", max_chars=RESUME_MAX_CHARS)
+        except ValueError:
+            safe_opt = ""
+        if not safe_opt:
+            self._json_error(400, strings["invalid_preview"])
+            return
+        try:
+            write_resume_text(Path("sanitized_resume.md"), safe_opt + "\n")
+        except OSError:
+            self._json_error(500, strings["adoption_failed"])
+            return
+        server.optimized_preview = ""
+        self._json_response(200, {"message": strings["adopted"]})
+
+    def _preview_roles(self, files):
+        try:
+            roles = extract_recent_roles(_read_profile_uploads(files))
+            conns = parse_linkedin_connections_csv(*files["connections_file"]) if "connections_file" in files else {}
+        except ValueError:
+            self._json_error(400, WIZARD_UI_STRINGS[self.request_locale]["upload_failed"])
+            return
+        summary = WIZARD_UI_STRINGS[self.request_locale]["processed"]
+        self._json_response(200, {"roles": roles, "summary": summary, "company_count": len(conns)})
+
+    def _optimize_preview(self, server, fields, files):
+        strings = optimizer_strings(self.request_locale)
+        with server.mutation_lock:
+            server.preview_generation += 1
+            generation = server.preview_generation
+            server.optimized_preview = ""
+        if fields.get(GEMINI_OPT_IN_FIELD) != "1":
+            self._json_error(400, strings["disabled"])
+            return
+        try:
+            full_txt = _read_profile_uploads(files)
+        except ValueError:
+            self._json_error(400, WIZARD_UI_STRINGS[self.request_locale]["upload_failed"])
+            return
+        ok_opt, detail_opt, content_opt = generate_ats_resume_suggestion(
+            fields.get("gemini_key", ""), profile_text=full_txt, gemini_opt_in=True, save_draft=False,
+            locale=self.request_locale,
+        )
+        if ok_opt:
+            with server.mutation_lock:
+                superseded = server.preview_generation != generation
+                if not superseded:
+                    server.optimized_preview = content_opt
+            if superseded:
+                self._json_error(409, strings["no_preview"])
+                return
+        self._json_response(200 if ok_opt else 400, {"message": detail_opt, "content": content_opt})
+
+    def _save(self, server, fields, files):
         gemini_opt_in = fields.get(GEMINI_OPT_IN_FIELD) == "1"
-
-        if self.path == "/preview-roles":
-            try:
-                roles = extract_recent_roles(_read_profile_uploads(files))
-                conns = parse_linkedin_connections_csv(*files["connections_file"]) if "connections_file" in files else {}
-            except ValueError as err:
-                self._json_error(400, str(err))
-                return
-            summary = f"Loaded {len(roles)} suggested roles & {len(conns)} LinkedIn companies (PII stripped)."
-            self._json_response(200, {"roles": roles, "summary": summary})
-            return
-
-        if self.path == "/optimize-resume-only":
-            server.optimized_preview = ""
-            if not gemini_opt_in:
-                self._json_error(400, GEMINI_DISABLED)
-                return
-            try:
-                full_txt = _read_profile_uploads(files)
-            except ValueError as err:
-                self._json_error(400, str(err))
-                return
-            ok_opt, detail_opt, content_opt = generate_ats_resume_suggestion(
-                fields.get("gemini_key", ""), profile_text=full_txt, gemini_opt_in=gemini_opt_in, save_draft=False,
-            )
-            if ok_opt:
-                server.optimized_preview = content_opt
-            self._json_response(200 if ok_opt else 400, {"message": detail_opt, "content": content_opt})
-            return
-
-        locale = fields.get("lang", "en-US")
-        if locale not in PROVISIONING_STRINGS:
-            locale = "en-US"
+        locale = self.request_locale
         gh_text = PROVISIONING_STRINGS[locale]
         token = fields.pop("github_pat", "")
         if token and not verify_private_repo_guard(token):
@@ -609,13 +822,9 @@ class SetupHandler(BaseHTTPRequestHandler):
                 if "connections_file" in files else dict(prev.get("network_connections") or {})
             )
             full = _read_profile_uploads(files)
-        except ValueError as err:
-            self._json_error(400, str(err))
+        except ValueError:
+            self._json_error(400, WIZARD_UI_STRINGS[locale]["upload_failed"])
             return
-        if "cv_file" in files or "growth_file" in files:
-            with open("sanitized_resume.md", "w", encoding="utf-8") as f:
-                f.write(full + "\n")
-
         requested_titles = fields.get("titles", ",".join(prev.get("target_titles", [])))
         titles = [x.strip().lower() for x in requested_titles.split(",") if x.strip()]
         geo, freq = fields.get("geo", "Worldwide"), fields.get("freq", "1x")
@@ -630,11 +839,17 @@ class SetupHandler(BaseHTTPRequestHandler):
             else prev["experience_years"]
         )
         cid, csec, gkey = fields.get("cred_id", ""), fields.get("cred_secret", ""), fields.get("gemini_key", "")
-        start_h, end_h = int(fields.get("start_hour") or 6), int(fields.get("end_hour") or 22)
-
-        update_schedule_cron(freq)
-        toggle_audit_schedule(gemini_opt_in)
-        ok_msg = test_email(cid, csec.replace(" ", "")) if ch == "email" else test_telegram(cid, csec)
+        try:
+            start_h, end_h = int(fields.get("start_hour") or 6), int(fields.get("end_hour") or 22)
+            min_usd, min_brl = int(fields.get("min_usd") or 0), int(fields.get("min_brl") or 0)
+            min_fit, max_age = int(fields.get("min_fit") or 40), int(fields.get("max_age") or 30)
+        except ValueError:
+            self._json_error(400, WIZARD_UI_STRINGS[locale]["number_invalid"])
+            return
+        if not (0 <= start_h <= 23 and 0 <= end_h <= 23 and min_usd >= 0 and min_brl >= 0
+                and 10 <= min_fit <= 95 and 1 <= max_age <= 90):
+            self._json_error(400, WIZARD_UI_STRINGS[locale]["field_invalid"])
+            return
         sec = (
             {"GMAIL_USER": cid, "GMAIL_APP_PASSWORD": csec.replace(" ", "")}
             if ch == "email"
@@ -650,10 +865,10 @@ class SetupHandler(BaseHTTPRequestHandler):
             "target_region": geo,
             "frequency": freq,
             "schedule": freq,
-            "min_salary_usd": int(fields.get("min_usd") or 0),
-            "min_salary_brl": int(fields.get("min_brl") or 0),
-            "min_fit_percent": int(fields.get("min_fit") or 40),
-            "max_job_age_days": int(fields.get("max_age") or 30),
+            "min_salary_usd": min_usd,
+            "min_salary_brl": min_brl,
+            "min_fit_percent": min_fit,
+            "max_job_age_days": max_age,
             "utc_offset": utc_offset,
             "start_hour": start_h,
             "end_hour": end_h,
@@ -663,34 +878,48 @@ class SetupHandler(BaseHTTPRequestHandler):
             "network_connections": net_conns,
             "language": locale,
         }
-        with open("user_profile.json", "w", encoding="utf-8") as f:
-            json.dump(profile_payload, f, indent=2)
+        if "cv_file" in files or "growth_file" in files:
+            write_resume_text(Path("sanitized_resume.md"), full + "\n")
+        write_resume_text(Path("user_profile.json"), json.dumps(profile_payload, indent=2))
+        server.preview_generation += 1
+        server.optimized_preview = ""
+        update_schedule_cron(freq)
+        toggle_audit_schedule(gemini_opt_in)
+        ok_msg = test_email(cid, csec.replace(" ", "")) if ch == "email" else test_telegram(cid, csec)
 
         wfs = []
         if fields.get("run_now") == "1":
             wfs = ["job_monitor.yml", "weekly_audit.yml"] if gemini_opt_in else ["job_monitor.yml"]
         opt_msg = ""
         if fields.get("optimize_resume") == "1":
-            opt_msg = GEMINI_DISABLED
+            opt_msg = optimizer_strings(locale)["disabled"]
             if gemini_opt_in:
-                _, opt_msg, _ = generate_ats_resume_suggestion(gkey, profile_text=full, gemini_opt_in=gemini_opt_in)
+                _, opt_msg, _ = generate_ats_resume_suggestion(
+                    gkey, profile_text=full, gemini_opt_in=gemini_opt_in, locale=locale,
+                )
 
         msg_sec = gh_text["pat_manual"]
         if token:
             result = push_secrets_and_trigger(sec, wfs, token=token)
             msg_sec = " ".join(provisioning_messages(locale, result))
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
-        opt_html = f"<p><b>ATS Resume Draft:</b> {html.escape(opt_msg)}</p>" if opt_msg else ""
-        self.wfile.write(
-            f"<div style='font-family:system-ui;max-width:600px;margin:40px auto;padding:24px;border-radius:12px;border:2px solid #1b365d;background:#f8fafc'><h2>Local Configuration Saved</h2><p><b>Notification test:</b> {'Success' if ok_msg else 'Failed'}</p>{opt_html}<p><b>GitHub Status:</b> {html.escape(msg_sec)}</p></div>".encode()
-        )
+        ui = WIZARD_UI_STRINGS[locale]
+        details = [ui["notification_result"].format(result=ui["notification_success" if ok_msg else "notification_failure"])]
+        if opt_msg:
+            details.append(ui["draft_result"].format(result=opt_msg))
+        details.append(ui["github_result"].format(result=msg_sec))
+        self._json_response(200, {"title": ui["saved"], "details": details})
 
 
-if __name__ == "__main__":
+def main():
     with SetupServer(("127.0.0.1", 8765)) as server:
         url = f"http://127.0.0.1:{server.server_port}/?token={server.setup_token}"
         print(f"Web setup server running at {url} (Press Ctrl+C to stop)", flush=True)
         webbrowser.open(url)
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            return
+
+
+if __name__ == "__main__":
+    main()

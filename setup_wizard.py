@@ -3,6 +3,7 @@ import json
 import getpass
 import warnings
 import smtplib
+import sys
 import requests
 from email.message import EmailMessage
 from core_setup import (
@@ -22,7 +23,7 @@ from core_setup import (
     toggle_audit_schedule,
     push_secrets_and_trigger,
 )
-from i18n import STRINGS
+from i18n import CAREER_PRESET_LABELS, STRINGS
 from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
 from resume_optimizer import GEMINI_OPT_IN_FIELD
 
@@ -61,10 +62,11 @@ def read_and_sanitize_doc(file_path: str) -> str:
 
 BOT_COMMANDS = [
     {"command": "status", "description": "Show current roles, schedule, and filters"},
+    {"command": "settings", "description": STRINGS["en-US"]["chat_menu_settings"]},
     {"command": "search", "description": "Trigger immediate job search in the cloud"},
     {"command": "audit", "description": "Run weekly AI funnel audit & role discovery"},
     {"command": "optimize_resume", "description": "Generate ATS-optimized resume from Growth"},
-    {"command": "update", "description": "Sync latest engine updates from official template"},
+    {"command": "update", "description": STRINGS["en-US"]["chat_menu_update"]},
     {
         "command": "preset",
         "description": "Set career track (auto_resume, support_sre, software_eng, cybersecurity, general_remote)",
@@ -130,12 +132,19 @@ def _read_secret(prompt: str) -> str:
             raise SystemExit("A terminal with hidden input is required for secrets.") from None
 
 
+def _heading(text: str) -> str:
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return text
+    return f"\x1b[1;36m{text}\x1b[0m"
+
+
 def run_wizard() -> None:
     lang = {"1": "en-US", "2": "pt-BR", "3": "es-MX"}.get(
-        input("Language / Idioma: [1] English | [2] Portugues | [3] Espanol: ").strip(), "en-US"
+        input(STRINGS["en-US"]["cli_language_prompt"]).strip(), "en-US"
     )
     t = STRINGS[lang]
-    print(f"\n=== {t['title']} ===\n{t['warn']}\n")
+    title = _heading(f"=== {t['title']} ===")
+    print(f"\n{title}\n{t['warn']}\n")
     gh_text = PROVISIONING_STRINGS[lang]
     print(gh_text["pat_hint"])
     token = _read_secret(f"{gh_text['pat_label']}: ")
@@ -151,12 +160,11 @@ def run_wizard() -> None:
         full += "\n\n## Growth & Achievements\n" + gr
     with open("sanitized_resume.md", "w", encoding="utf-8") as f:
         f.write("# Sanitized Professional Profile\n\n" + full + "\n")
-    presets = ("auto_resume", "support_sre", "software_eng", "cybersecurity", "general_remote")
-    labels = ("p_auto", "p_sup", "p_swe", "p_sec", "p_gen")
-    choices = " | ".join(f"[{i}] {t[key]}" for i, key in enumerate(labels, 1))
+    preset_options = {str(i): preset for i, preset in enumerate(CAREER_PRESET_LABELS, 1)}
+    choices = " | ".join(f"[{i}] {t[CAREER_PRESET_LABELS[preset]]}" for i, preset in preset_options.items())
     choice = input(f"3. {t['preset']} {choices}: ").strip()
-    preset = {str(i): key for i, key in enumerate(presets, 1)}.get(choice, "auto_resume")
-    sug = extract_recent_roles(full)
+    preset = preset_options.get(choice, "auto_resume")
+    sug = extract_recent_roles(full) if preset == "auto_resume" else []
     raw_t = input(f"4. {t['roles']} [{', '.join(sug)}]: ").strip()
     titles = [x.strip().lower() for x in (raw_t or ",".join(sug)).split(",") if x.strip()]
     geo = input(f"5. {t['geo']}: ").strip() or "Worldwide"

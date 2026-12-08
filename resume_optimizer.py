@@ -5,6 +5,7 @@ import re
 from html import unescape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import monotonic
 from typing import Any
 
 import requests
@@ -23,23 +24,35 @@ _NUMBER = re.compile(r"\d+(?:[.,]\d+)?%?")
 _SECTIONS = ("resume", "keywords", "tips")
 _SECTION_HEADING = re.compile(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+[123][.)][ \t]+.*$")
 _MAX_MODEL_TEXT = 2 * RESUME_MAX_CHARS
+_GEMINI_BUDGET = 90.0
 
 
-def resolve_gemini_models(api_key: str, host: str) -> list[str]:
+def _remaining(deadline: float, per_request_limit: float) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise requests.Timeout()
+    return min(remaining, per_request_limit)
+
+
+def resolve_gemini_models(api_key: str, host: str, *, deadline: float | None = None) -> list[str]:
     """Return only advertised stable models, in configured then alphabetical order."""
     if host != GEMINI_HOST:
         return []
+    if deadline is None:
+        deadline = monotonic() + _GEMINI_BUDGET
     found: set[str] = set()
     params: dict[str, str] = {}
     try:
         for _ in range(5):
-            response = requests.get(
+            # _remaining returns a positive bounded timeout or raises before the request.
+            response = requests.get(  # nosec B113
                 f"https://{GEMINI_HOST}/v1beta/models", headers={"x-goog-api-key": api_key},
-                allow_redirects=False, timeout=15, params=params or None,
+                allow_redirects=False, timeout=_remaining(deadline, 15), params=params or None,
             )
             if response.status_code != 200:
                 return []
             payload = response.json()
+            _remaining(deadline, 15)
             if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
                 return []
             for item in payload["models"]:
@@ -158,10 +171,10 @@ def write_resume_text(path: Path, text: str) -> None:
 
 def generate_ats_resume_suggestion(
     api_key: str = "", *, profile_text: str | None = None, gemini_opt_in: bool = False,
-    save_draft: bool = True,
+    save_draft: bool = True, locale: str | None = None,
 ) -> tuple[bool, str, str]:
     enforce_private_actions_guard()
-    strings = optimizer_strings(_saved_profile().get("language"))
+    strings = optimizer_strings(_saved_profile().get("language") if locale is None else locale)
     # Only interactive callers providing in-memory profile text can use one-time consent.
     if not (saved_gemini_consent() if profile_text is None else gemini_opt_in is True):
         return False, strings["disabled"], ""
@@ -177,7 +190,8 @@ def generate_ats_resume_suggestion(
     safe_profile = sanitize_untrusted_text(profile_text, max_chars=RESUME_MAX_CHARS)
     if not safe_profile:
         return False, strings["empty_resume"], ""
-    models = resolve_gemini_models(key, GEMINI_HOST)
+    deadline = monotonic() + _GEMINI_BUDGET
+    models = resolve_gemini_models(key, GEMINI_HOST, deadline=deadline)
     if not models:
         return False, strings["listing_failed"], ""
     model = models[0]
@@ -205,10 +219,13 @@ def generate_ats_resume_suggestion(
         },
     }
     try:
-        response = requests.post(
+        # _remaining returns a positive bounded timeout or raises before the request.
+        response = requests.post(  # nosec B113
             f"https://{GEMINI_HOST}/v1beta/models/{model}:generateContent",
-            headers={"x-goog-api-key": key}, json=payload, allow_redirects=False, timeout=60,
+            headers={"x-goog-api-key": key}, json=payload, allow_redirects=False,
+            timeout=_remaining(deadline, 60),
         )
+        _remaining(deadline, 60)
     except requests.RequestException as exc:
         logger.warning("Gemini résumé request failed (%s)", type(exc).__name__)
         return False, strings["request_failed"], ""

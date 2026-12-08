@@ -3,7 +3,7 @@ import io
 import subprocess
 import unittest
 from contextlib import ExitStack
-from unittest.mock import Mock, mock_open, patch
+from unittest.mock import Mock, patch
 
 import requests
 
@@ -190,7 +190,7 @@ class WizardDefenseTests(unittest.TestCase):
             with self.subTest(token_supplied=bool(token)), ExitStack() as stack:
                 handler = self.post(github_pat=token, run_now="1", lang="en-US")
                 stack.enter_context(patch.object(web_setup.os.path, "exists", return_value=False))
-                files = stack.enter_context(patch.object(web_setup, "open", mock_open(), create=True))
+                files = stack.enter_context(patch.object(web_setup, "write_resume_text"))
                 verify = stack.enter_context(patch.object(web_setup, "verify_private_repo_guard", return_value=True))
                 for name in ("update_schedule_cron", "toggle_audit_schedule", "test_telegram"):
                     stack.enter_context(patch.object(web_setup, name))
@@ -210,13 +210,13 @@ class WizardDefenseTests(unittest.TestCase):
                 else:
                     verify.assert_not_called()
                     push.assert_not_called()
-                    self.assertIn("Local setup saved", text)
+                    self.assertIn(web_setup.WIZARD_UI_STRINGS["en-US"]["saved"], text)
 
     def test_web_unverified_token_skips_writes_and_provisioning(self):
         handler = self.post(github_pat=PAT)
         with (
             patch.object(web_setup, "verify_private_repo_guard", return_value=False),
-            patch.object(web_setup, "open", mock_open(), create=True) as files,
+            patch.object(web_setup, "write_resume_text") as files,
             patch.object(web_setup, "push_secrets_and_trigger") as push,
         ):
             handler.do_POST()

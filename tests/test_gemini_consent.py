@@ -205,7 +205,7 @@ class GeminiConsentTests(unittest.TestCase):
         self.assertEqual(read_response(handler)[0], 200)
         self.assertIs(json.loads(PROFILE.read_text(encoding="utf-8"))["gemini_opt_in"], True)
         gen.assert_called_once_with("mock-key", profile_text=RESUME.read_text(encoding="utf-8").rstrip("\n"),
-                                    gemini_opt_in=True)
+                                    gemini_opt_in=True, locale="en-US")
         schedule.assert_called_once_with(True)
 
     def test_cli_writes_consent_from_answer_even_without_a_key(self):
