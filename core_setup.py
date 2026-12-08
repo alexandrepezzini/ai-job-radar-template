@@ -211,7 +211,8 @@ def sanitize_untrusted_text(text: str, max_chars: int = 8000) -> str:
 
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-PDF_MAX_PAGES = 15
+RESUME_PDF_MAX_PAGES = 15
+GROWTH_PDF_MAX_PAGES = 40
 PDF_MAX_TEXT_BYTES = 512 * 1024
 PDF_TIMEOUT_SECONDS = 10
 
@@ -260,11 +261,11 @@ sys.stdout.buffer.write(output)
 """
 
 
-def _extract_pdf(raw_bytes: bytes) -> str:
+def _extract_pdf(raw_bytes: bytes, *, max_pages: int) -> str:
     try:
         result = subprocess.run(  # noqa: S603  # nosec B603
             [sys.executable, "-I", "-B", "-c", _PDF_WORKER, str(MAX_UPLOAD_BYTES),
-             str(PDF_MAX_PAGES), str(PDF_MAX_TEXT_BYTES)],
+             str(max_pages), str(PDF_MAX_TEXT_BYTES)],
             input=raw_bytes,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -277,7 +278,7 @@ def _extract_pdf(raw_bytes: bytes) -> str:
     except OSError:
         raise ValueError("Could not start PDF processing.") from None
     if result.returncode == 2:
-        raise ValueError(f"PDF exceeds {PDF_MAX_PAGES}-page limit.")
+        raise ValueError(f"PDF exceeds {max_pages}-page limit.")
     if result.returncode == 3 or len(result.stdout) > PDF_MAX_TEXT_BYTES:
         raise ValueError("PDF exceeds the extraction size limit.")
     if result.returncode != 0:
@@ -288,14 +289,17 @@ def _extract_pdf(raw_bytes: bytes) -> str:
 RESUME_MAX_CHARS = 60_000
 
 
-def validate_and_extract_upload(raw_bytes: bytes, filename: str, *, max_chars: int = 8000) -> str:
+def validate_and_extract_upload(
+    raw_bytes: bytes, filename: str, *, max_chars: int = 8000, growth: bool = False,
+) -> str:
     if len(raw_bytes) > MAX_UPLOAD_BYTES:
         raise ValueError("File exceeds 5 MiB security limit.")
     safe_name = os.path.basename(filename or "").lower()
     if safe_name.endswith(".pdf"):
         if not raw_bytes.startswith(b"%PDF-"):
             raise ValueError("Invalid PDF magic bytes.")
-        raw = _extract_pdf(raw_bytes)
+        max_pages = GROWTH_PDF_MAX_PAGES if growth else RESUME_PDF_MAX_PAGES
+        raw = _extract_pdf(raw_bytes, max_pages=max_pages)
     elif safe_name.endswith((".md", ".txt")):
         raw = raw_bytes.decode("utf-8", errors="ignore")
     else:

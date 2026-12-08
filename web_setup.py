@@ -375,7 +375,7 @@ def _read_profile_uploads(files: dict) -> str:
     else:
         text = ""
     if "growth_file" in files:
-        growth = validate_and_extract_upload(*files["growth_file"], max_chars=RESUME_MAX_CHARS)
+        growth = validate_and_extract_upload(*files["growth_file"], max_chars=RESUME_MAX_CHARS, growth=True)
         text += "\n\n## Growth\n" + growth
     return text
 

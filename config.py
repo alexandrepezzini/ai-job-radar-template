@@ -1,5 +1,6 @@
 import re
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from ats_registry import load_registry, valid_slug
@@ -161,7 +162,6 @@ SKILL_WEIGHTS = {
     "support": 0.6,
     "troubleshooting": 1.0,
     "rca": 1.0,
-    "root cause": 1.0,
     "escalation": 0.9,
     "jira": 0.8,
     "atlassian": 0.8,
@@ -195,17 +195,42 @@ SKILL_WEIGHTS = {
     "ci/cd": 0.8,
 }
 
+# Equivalent names/spellings only, not tools, providers, specializations, or related work.
 SKILL_SYNONYMS = {
-    "kubernetes": ["k8s", "eks", "aks", "gke", "container orchestration"],
-    "observability": ["splunk", "datadog", "grafana", "prometheus", "new relic", "telemetry"],
-    "ci/cd": ["github actions", "gitlab ci", "jenkins", "circleci", "continuous integration"],
-    "rest api": ["restful", "apis", "graphql", "webhooks", "json"],
-    "rca": ["root cause analysis", "post-mortem", "postmortem", "incident investigation"],
-    "cloud": ["aws", "azure", "gcp", "google cloud", "cloud infrastructure"],
-    "security": ["cybersecurity", "infosec", "cloud security", "secops", "appsec"],
+    "kubernetes": ["k8s"],
+    "aws": ["amazon web services"],
+    "rest api": ["rest apis", "restful api", "restful apis", "restful"],
+    "api": ["apis", "application programming interface", "application programming interfaces"],
+    "webhook": ["webhooks"],
+    "rca": ["root cause analysis", "root cause"],
+    "security": ["cybersecurity", "cyber security"],
+    "node": ["node.js", "nodejs"],
+    "react": ["react.js", "reactjs"],
 }
 
+# Kept for consumers of the config; the scorer already counts each required skill once.
 COMMON_TECH_REQUIREMENTS = list(SKILL_WEIGHTS.keys())
+
+
+def _skill_key(skill: str) -> str:
+    return " ".join(skill.casefold().split())
+
+
+def skill_alias_index() -> dict[str, str]:
+    return {_skill_key(alias): _skill_key(skill) for skill, aliases in SKILL_SYNONYMS.items() for alias in aliases}
+
+
+def canonical_skill(skill: str, aliases: Mapping[str, str]) -> str:
+    key = _skill_key(skill)
+    return aliases.get(key, key)
+
+
+def canonical_experience(experience: Mapping[str, int], aliases: Mapping[str, str]) -> dict[str, int]:
+    merged: dict[str, int] = {}
+    for skill, years in experience.items():
+        key = canonical_skill(skill, aliases)
+        merged[key] = max(merged.get(key, years), years)
+    return merged
 
 ALLOWED_REMOTE_LOCATIONS = [
     "brazil",
@@ -474,7 +499,9 @@ def load_runtime_profile(profile_path: str = "user_profile.json") -> dict:
     ) = limits
     ATS_BOARDS, NETWORK_CONNECTIONS = boards, connections
     ACTIVE_PRESET, EXCLUDE_TITLE_KEYWORDS, TECH_ANCHORS = preset_key, excluded, list(preset["tech_anchors"])
-    TITLE_KEYWORDS, USER_EXPERIENCE_YEARS, RESUME_PROFILE_TEXT = titles, dict(experience), resume
+    TITLE_KEYWORDS, USER_EXPERIENCE_YEARS, RESUME_PROFILE_TEXT = (
+        titles, canonical_experience(experience, skill_alias_index()), resume,
+    )
     ALLOWED_REMOTE_LOCATIONS = list(dict.fromkeys([*locations, *_DEFAULT_REMOTE_LOCATIONS]))
     LINKEDIN_BOOLEAN_QUERIES = [" OR ".join(f'"{t.title()}"' for t in titles[:4])] if titles else []
     GUPY_SHORT_QUERIES = list(dict.fromkeys(w for t in titles for w in re.findall(r"[a-zA-Z]{4,}", t)))[:6]

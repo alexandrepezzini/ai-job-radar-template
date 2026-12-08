@@ -118,7 +118,7 @@ def extract_jsonld_jobs(company: str, url: str) -> list[dict[str, Any]]:
                 "title": title,
                 "location": loc_str or "Career Page",
                 "url": job_url if isinstance(job_url, str) and job_url else url,
-                "description": mv.clean_html(description),
+                "description": mv.clean_description(description),
                 "discovery_links": hrefs,
                 "published_dt": None,
             })
@@ -486,7 +486,7 @@ def run_weekly_audit() -> None:
         if not ok:
             reasons[info if info.startswith("Blocked:") else info.partition(":")[0]] += 1
             if any(k in title.lower() for k in cfg.TITLE_KEYWORDS):
-                overlap = mv.compute_lexical_overlap(resume_text, f"{title}\n{description}")
+                overlap = mv.compute_lexical_overlap(resume_text, mv.lexical_posting_text(title, description))
                 if overlap >= 0.22:
                     filter_misses.append(NearMiss(company, title, location, info, url, overlap * 100))
             continue
