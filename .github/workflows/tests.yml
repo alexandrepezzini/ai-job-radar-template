@@ -52,15 +52,6 @@ jobs:
       - run: python -m pip install --require-hashes -r requirements.lock
       - run: python -m pip install playwright==1.58.0
       - run: python -m playwright install --with-deps chromium
-      - name: Fetch and verify pinned axe-core fixture
-        shell: bash
-        run: |
-          archive="$RUNNER_TEMP/axe-core-4.11.1.tgz"
-          curl --fail --silent --show-error --max-time 60 \
-            'https://registry.npmjs.org/axe-core/-/axe-core-4.11.1.tgz' --output "$archive"
-          python -c 'import base64, hashlib, pathlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); expected = "BASOg+YwO2C+346x3LZOeoovTIoTrRqEsqMa6fmfAV0P+U9mFr9NsyOEpiYvFjbc64NMrSswhV50WdXzdb/Z5A=="; sys.exit(base64.b64encode(hashlib.sha512(data).digest()).decode() != expected)' "$archive"
-          mkdir -p tests/vendor
-          tar -xOzf "$archive" package/axe.min.js > tests/vendor/axe-4.11.1.min.js
       - name: Check wizard accessibility
         env:
           RUN_A11Y: '1'

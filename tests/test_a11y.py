@@ -19,7 +19,8 @@ class WizardAccessibilityTests(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         self.assertTrue(AXE_PATH.is_file(), f"Missing verified axe-core asset: {AXE_PATH}")
-        self.assertGreater(len(AXE_PATH.read_bytes()), 100_000, "Expected the complete axe-core bundle")
+        axe_digest = hashlib.sha256(AXE_PATH.read_bytes()).hexdigest()
+        self.assertEqual(axe_digest, "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")
         locales = {"en-US": "en", "pt-BR": "pt-BR", "es-MX": "es-MX"}
         with (
             SetupServer(("127.0.0.1", 0)) as server,
@@ -41,7 +42,7 @@ class WizardAccessibilityTests(unittest.TestCase):
                         json={"roles": [], "summary": ""},
                     ))
                     # Supply the local axe bundle as a same-origin fixture for the wizard's strict CSP.
-                    axe_url = f"{origin}/test-axe-{hashlib.sha256(AXE_PATH.read_bytes()).hexdigest()}.js"
+                    axe_url = f"{origin}/test-axe-{axe_digest}.js"
                     page.route(axe_url, lambda route: route.fulfill(
                         path=str(AXE_PATH), content_type="application/javascript",
                     ))
@@ -65,7 +66,7 @@ class WizardAccessibilityTests(unittest.TestCase):
                         self.assertEqual(page.locator("html").get_attribute("lang"), lang)
                         for step in (1, 2, 3):
                             with self.subTest(locale=locale, step=step):
-                                self.assertTrue(page.locator(f"#step-{step}").is_visible())
+                                page.locator(f"#step-{step}").wait_for(state="visible", timeout=5000)
                                 violations = page.evaluate("""async () => (await axe.run({runOnly: {
                                     type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
                                 }})).violations.filter(v => ['serious', 'critical'].includes(v.impact))
