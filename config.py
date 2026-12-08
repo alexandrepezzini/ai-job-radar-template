@@ -274,7 +274,7 @@ VISA_BLOCK_PATTERNS = [
     r"security clearance required",
 ]
 
-EMPRESAS_GREENHOUSE = [
+GREENHOUSE_COMPANIES = [
     "nubank",
     "quintoandar",
     "loft",
@@ -346,9 +346,9 @@ EMPRESAS_GREENHOUSE = [
     "customerio",
 ]
 
-EMPRESAS_LEVER = ["netflix", "deel", "pipefy", "ifood", "neon", "tempest", "biocatch", "weloglobal"]
-EMPRESAS_ASHBY = ["sardine", "wiz", "glean", "deel", "linear", "supabase"]
-EMPRESAS_SMARTRECRUITERS = ["wise", "accenture", "gft"]
+LEVER_COMPANIES = ["netflix", "deel", "pipefy", "ifood", "neon", "tempest", "biocatch", "weloglobal"]
+ASHBY_COMPANIES = ["sardine", "wiz", "glean", "deel", "linear", "supabase"]
+SMARTRECRUITERS_COMPANIES = ["wise", "accenture", "gft"]
 
 WORKDAY_ENDPOINTS = [
     {
@@ -415,9 +415,9 @@ def _merged(base: list[str], extra: list[str]) -> list[str]:
 
 def _effective_ats_boards(registry: dict[str, list[str]], network_slugs: list[str]) -> dict[str, list[str]]:
     return {
-        "greenhouse": _merged(EMPRESAS_GREENHOUSE, registry.get("greenhouse", []) + network_slugs),
-        "lever": _merged(EMPRESAS_LEVER, registry.get("lever", [])),
-        "ashby": _merged(EMPRESAS_ASHBY, registry.get("ashby", [])),
+        "greenhouse": _merged(GREENHOUSE_COMPANIES, registry.get("greenhouse", []) + network_slugs),
+        "lever": _merged(LEVER_COMPANIES, registry.get("lever", [])),
+        "ashby": _merged(ASHBY_COMPANIES, registry.get("ashby", [])),
     }
 
 

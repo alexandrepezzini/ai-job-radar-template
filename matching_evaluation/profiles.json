@@ -1,0 +1,17 @@
+{
+  "support_sre": {
+    "resume_text": "Senior Technical Support Engineer. Troubleshoots Linux services and REST APIs, investigates SQL incidents, analyzes logs in Splunk and supports AWS workloads. Familiarity with Kubernetes. Prefers customer-facing incident response.",
+    "experience": {"linux": 6, "sql": 5, "rest api": 4, "splunk": 3, "aws": 2, "kubernetes": 0},
+    "referrals": {}
+  },
+  "backend": {
+    "resume_text": "Backend Engineer. Builds Python services backed by PostgreSQL, packages workloads with Docker and maintains CI/CD pipelines. Prefers backend product engineering over operations support.",
+    "experience": {"python": 3, "postgresql": 3, "docker": 2, "ci/cd": 2},
+    "referrals": {}
+  },
+  "cloud_security": {
+    "resume_text": "Cloud Security Engineer. Secures AWS environments with IAM, triages incidents using a SIEM, and manages Terraform configuration. Prefers cloud security and identity work.",
+    "experience": {"aws": 4, "iam": 4, "siem": 3, "terraform": 2},
+    "referrals": {}
+  }
+}

@@ -1136,7 +1136,7 @@ def iter_source_tasks(prof):
         for search_text in workday_terms:
             yield "Workday", fetch_workday, (endpoint, search_text)
     for label, fetch, inputs in (
-        ("SmartRecruiters", fetch_smartrecruiters, cfg.EMPRESAS_SMARTRECRUITERS),
+        ("SmartRecruiters", fetch_smartrecruiters, cfg.SMARTRECRUITERS_COMPANIES),
         ("Gupy", fetch_gupy, cfg.GUPY_SHORT_QUERIES),
     ):
         for value in inputs:
