@@ -1,5 +1,7 @@
+import io
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import avaliar
 
@@ -42,6 +44,15 @@ class ScoringTests(unittest.TestCase):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_csv_rejects_missing_or_extra_fields(self):
+        for row in ("one", "one,two,three"):
+            with (
+                self.subTest(row=row),
+                patch.object(Path, "open", return_value=io.StringIO(f"a,b\n{row}\n")),
+                self.assertRaisesRegex(ValueError, "CSV malformado"),
+            ):
+                avaliar.rows(Path("unused.csv"), "a b")
+
     def test_empty_alert_rate_and_no_relevance_are_undefined(self):
         result = avaliar.metrics([("test", 10, 0)], threshold=40, baseline_volume=1)
         self.assertIsNone(result["ndcg10"])

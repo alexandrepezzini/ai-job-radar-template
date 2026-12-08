@@ -29,7 +29,7 @@ MONITOR = set("""
 """.split())
 
 
-def definitions(repo, file, names):
+def definitions(repo: Path, file: str, names: set[str]) -> dict[str, ast.FunctionDef | ast.Assign]:
     # Fixed command, argv only; the checkout path is a single argument.
     source = subprocess.check_output(  # noqa: S603
         ["git", "--no-replace-objects", "-C", str(repo), "cat-file", "blob", f"{COMMIT}:{file}"],  # noqa: S607
@@ -78,15 +78,22 @@ def load_engine(repo):
     return cfg, scopes, scopes["compute_lexical_overlap"], variant["compute_lexical_overlap"]
 
 
-def rows(path, fields):
+def rows(path: Path, fields: str) -> list[dict[str, str]]:
+    header = fields.split()
+    data: list[dict[str, str]] = []
     with path.open(encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if reader.fieldnames != fields.split():
+        reader = csv.reader(handle)
+        if next(reader, None) != header:
             raise ValueError(f"Cabeçalho incorreto em {path}; esperado: {fields}")
-        data = list(reader)
-    if not data or any(None in row or None in row.values() for row in data):
+        for line in reader:
+            if not line:
+                continue
+            if len(line) != len(header):
+                raise ValueError(f"CSV malformado: {path}:{reader.line_num}")
+            data.append(dict(zip(header, (value.strip() for value in line), strict=True)))
+    if not data:
         raise ValueError(f"CSV vazio ou malformado: {path}")
-    return [{key: value.strip() for key, value in row.items()} for row in data]
+    return data
 
 
 def normalize(text):
@@ -159,8 +166,9 @@ def metrics(ranking, threshold, baseline_volume):
     )
 
 
-def mean(values):
-    return sum(values) / len(values) if values and all(value is not None for value in values) else None
+def mean(values: list[float | None]) -> float | None:
+    numeric = [value for value in values if value is not None]
+    return sum(numeric) / len(numeric) if numeric and len(numeric) == len(values) else None
 
 
 def evaluate(repo, profiles, jobs, labels, split):
