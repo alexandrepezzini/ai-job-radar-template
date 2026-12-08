@@ -1,43 +1,64 @@
-# AI Job Radar — Open Template (Privacy by Design)
+# AI Job Radar
 
-[![CI Security, SAST & Unit Tests](https://github.com/alexandrepezzini/ai-job-radar-template/actions/workflows/tests.yml/badge.svg)](https://github.com)
-[![License: CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg)](https://creativecommons.org)
+[![CI Security, SAST & Unit Tests](https://github.com/alexandrepezzini/ai-job-radar-template/actions/workflows/tests.yml/badge.svg)](https://github.com/alexandrepezzini/ai-job-radar-template/actions/workflows/tests.yml)
+[![License: CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg)](https://creativecommons.org/licenses/by/4.0/)
 
-Serverless remote job discovery, ATS semantic matching (BM25-style overlap with bigrams), and career upskilling radar built with Python and GitHub Actions.
+Find remote job opportunities, compare them with your profile, and receive alerts by Telegram or Gmail. Python runs the monitor and weekly audit on GitHub Actions. Setup is available in English, Brazilian Portuguese, and Mexican Spanish.
 
-## Architecture & Privacy Flow
+## Prerequisites and setup
 
-```mermaid
-flowchart LR
-    U[User Resume PDF] -->|Local Upload| W[Accessible Web Wizard WCAG 2.2 AA]
-    W -->|PII Strip + Magic Bytes| S[sanitized_resume.md & user_profile.json]
-    W -->|PyNaCl SealedBox| GH[(GitHub Private Repo & Secrets)]
-    GH -->|Scheduled Cron / ChatOps| M[job_monitor.py + SSRF Guard]
-    M -->|BM25 + Career Presets| N[Telegram / Gmail SMTP Digest]
-    GH -->|Optional Gemini Key| A[weekly_audit.py + XML Sandboxing]
-```
+You need Python 3.12 or later, Git, a GitHub account, and a **private** repository created with **Use this template**. Keep the template itself free of personal data. Runtime workflows fail closed if GitHub cannot confirm your copy is private.
 
-## Quick Start (5 Minutes)
-1. Click **Use this template** → **Create a new repository** and select **Private** (enforced by our Fail-Closed Privacy Guard).
-2. With Python 3.12 or later, clone your repository locally and launch the **Accessible Web Setup Wizard (`en-US` / `pt-BR` / `es-MX`)**:
+1. Clone your private copy, then create and activate a virtual environment:
    ```bash
-   pip install -r requirements.txt && python web_setup.py
+   python3.12 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install --require-hashes -r requirements.lock
+   python web_setup.py
    ```
-   *(Prefer the command line? Run `python setup_wizard.py` instead.)*
-3. Upload your resume PDF (up to 15 pages and 5 MiB) and optional Growth/Achievements file, choose your career track, pick **Telegram** or **Gmail SMTP**, and click **Save & Test**.
-4. Review the generated `sanitized_resume.md`, `user_profile.json`, and any workflow schedule changes. The wizard never commits or pushes them. Confirm your GitHub destination is private before publishing them yourself. Only opt in to an immediate workflow run if the profile is already published on your private repository's `main` branch; otherwise run the workflow manually after publishing.
+   On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. For terminal setup, use `python setup_wizard.py` instead of `python web_setup.py`.
+2. Open the private setup URL printed in your terminal. Upload a résumé PDF (up to 5 MiB and 15 pages) and, optionally, a Growth or achievements document. Choose your role, region, work hours, and notification channel, then select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
+3. Review `sanitized_resume.md`, `user_profile.json`, and any workflow schedule changes. The wizard never commits or pushes them. Confirm your GitHub destination is private before publishing them yourself. Wait until the profile is on your private copy's default branch before dispatching a workflow.
+4. Close the local wizard when finished. Do not share the setup URL or its token.
+
+### Notification and AI credentials
+
+- **Telegram:** Use the official [@BotFather](https://t.me/BotFather) and `/newbot` to create a bot. Open a private chat with your bot and send a message. Retrieve the private chat's numeric `message.chat.id` via the [official Telegram Bot API `getUpdates` method](https://core.telegram.org/bots/api#getupdates), or check the setup prompts. Never paste the bot token into a third-party ID tool or share the request URL. Set `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.
+- **Gmail:** Enable Google 2-Step Verification and create a dedicated [App Password](https://support.google.com/accounts/answer/185833) if your account permits it. Set `GMAIL_USER` to your Gmail address and `GMAIL_APP_PASSWORD` to the app password, not your account password.
+- **Gemini (optional):** Get an API key from [Google AI Studio](https://aistudio.google.com/apikey), set `GEMINI_API_KEY`, and explicitly opt in during setup. An API key or older profile setting alone does not count as consent. The web preview asks separately for one-time consent.
 
 ### Optional GitHub secret provisioning
 
-In GitHub, go to **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Use a short expiry, select only your private copy of this repository, and grant repository permissions **Secrets: Read and write**, **Actions: Read and write**, and **Metadata: Read**.
+Under **Settings > Developer settings > Personal access tokens > Fine-grained tokens**, create a token with a short expiry. Select only your private copy and grant repository permissions **Secrets: Read and write**, **Actions: Read and write**, and **Metadata: Read**. Enter the token at the wizard's hidden prompt. It is not saved or taken from your keychain. If any secret write fails, no workflow is dispatched. Successful writes are not rolled back; check the results before retrying. Revoke the token when finished.
 
-Enter the token at the CLI's hidden prompt or in the web wizard's optional password field. The wizard does not save it or reuse credentials from your keychain. If any secret write fails, the wizard names the failed secrets and does not dispatch workflows. Successful writes are not rolled back; check the reported results before retrying. Revoke the token when you no longer need it.
+To provision manually, leave the token blank and add the credentials under **Settings > Secrets and variables > Actions** in your private repository. Never commit credentials.
 
-Leave the token blank for local setup only. To enable GitHub Actions in that case, add repository secrets under **Settings → Secrets and variables → Actions**: `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` for Telegram, or `GMAIL_USER` and `GMAIL_APP_PASSWORD` for email, plus `GEMINI_API_KEY` if using Gemini. Never put these values in a file you intend to publish.
+## Schedule and GitHub Actions minutes
 
-### Résumé privacy and Gemini consent
+The default schedule runs the monitor daily, the audit weekly, and Telegram polling hourly. On a private GitHub Free repository, the included allowance is normally **2,000 Actions minutes per month**, shared at the account level. A billable job is rounded up to a whole minute. In a 30-day month, the default schedules represent about **754 to 755 one-minute jobs** (720 polling, 30 monitor, and 4 to 5 audit), before any longer runs, CI, or manual dispatches. Check your [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) for current allowances and actual usage.
 
-- Keep raw résumé, Growth, and LinkedIn Connections exports in the ignored `uploads/` directory, especially plain-text and Markdown files. The wizard keeps raw Connections CSV bytes in memory and stores only company counts for referral alerts.
-- Previewing roles in the web wizard does not write `sanitized_resume.md`. Review sanitized text before publishing it to a private repository or enabling Gemini. Automatic redaction is heuristic and can miss identifying details.
-- Gemini is off by default. To enable it, opt in through setup and provide a key. An API key or an older profile setting does not count as consent. Saved consent enables sending sanitized profile text to Gemini for the audit and optimizer; the web preview asks separately for one-time consent.
-- The generated `optimized_resume_suggestion.md` is ignored by Git. Seen-job history expires after 90 days; a job still advertised after that window can appear again. This retention applies to current state, not Git history.
+`/schedule` prints the cron line to apply manually; it does not edit workflow YAML. `/settings` shows non-secret preferences, and `/help` shows commands and examples. The weekly audit proposes roles; approve selected suggestions with `/accept_roles 1` (or `/accept_roles 1 3`), or discard the batch with `/reject_roles`. Referral counts only break ties; they don't increase the fit score.
+
+## Where your data goes
+
+| Destination | Data and considerations |
+| --- | --- |
+| Local machine | The wizard processes uploads locally, except for requests you explicitly opt into. It stores a profile and sanitized résumé; direct identifiers are removed where detected, but the result is still personal data. Connections CSV uploads are processed in memory; only company counts are saved. The generated `optimized_resume_suggestion.md` is ignored. |
+| GitHub | If you publish them, the private repository and Git history store your profile, sanitized résumé, and runtime state. Repository secrets are separate from Git. Private Actions run summaries may contain job digests. Current seen-job state expires after 90 days; previous revisions can remain in Git history. |
+| Google Gemini | Only when enabled: sanitized profile and relevant job text may be sent for auditing or résumé suggestions. Review [Google's current API terms](https://ai.google.dev/gemini-api/terms), including treatment of data on the unpaid tier. For sensitive résumés, leave Gemini off or use the paid tier after reviewing its terms. |
+| Telegram | When enabled, job alerts, command messages, and audit summaries use ordinary Telegram cloud chats, which are not end-to-end encrypted. |
+| Gmail | When enabled, job digests pass through Gmail's SMTP service and remain subject to your email account's settings and retention. |
+
+The existing automated LinkedIn job source is unofficial and can miss listings or stop working when LinkedIn changes or restricts it. Review LinkedIn's [terms](https://www.linkedin.com/legal/user-agreement) before use. This fetcher is separate from the optional Connections CSV import.
+
+## Updating
+
+Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. Review the [changelog](CHANGELOG.md), update your private copy manually, and copy workflow files and matching scripts together. Preserve any customized cron values and run tests before enabling the updated workflows.
+
+## Uninstall and delete data
+
+Disable workflows, delete the private repository if it is no longer needed, and remove local clones, raw uploads, and generated files you no longer want. Revoke the fine-grained GitHub token; remove Actions secrets, delete or revoke the Telegram bot via BotFather, revoke the Gmail App Password and create a replacement only if needed, and revoke any Gemini key no longer in use. Delete chat messages and emails separately if appropriate.
+
+Deleting `sanitized_resume.md` from the latest commit does not erase prior versions. If keeping the repository, follow GitHub's [guide to removing sensitive data with git-filter-repo](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository). History rewriting does not erase copies held in other clones, forks, or backups. Rotate exposed credentials first.
+
+See [SECURITY.md](SECURITY.md) for private vulnerability reporting and [CHANGELOG.md](CHANGELOG.md) for migration notes.
