@@ -1,0 +1,19 @@
+profile_id,job_id,eligible,relevance,reason
+suporte_sre,D01,1,2,Atuação central em suporte e stack alinhada
+suporte_sre,D02,1,0,Stack e tipo de atuação desalinhados
+suporte_sre,D03,1,0,Lacuna de IAM e SIEM
+suporte_sre,D04,1,1,Papel alinhado mas detalhes técnicos escassos
+suporte_sre,D05,1,0,Atuação de desenvolvimento e stack desalinhadas
+suporte_sre,D06,1,0,Experiência insuficiente em AWS e falta de IAM
+backend,D01,1,0,Atuação de suporte fora do foco
+backend,D02,1,2,Stack e desenvolvimento alinhados
+backend,D03,1,0,Atuação de segurança e stack desalinhadas
+backend,D04,1,0,Atuação de suporte fora do foco
+backend,D05,1,2,Stack central e tipo de vaga alinhados
+backend,D06,1,0,Experiência em nuvem e IAM ausente
+cloud_security,D01,1,0,Atuação fora do foco em segurança
+cloud_security,D02,1,0,Perfil não atende ao núcleo backend
+cloud_security,D03,1,2,Escopo e stack centrais alinhados
+cloud_security,D04,1,0,Atuação de suporte fora do foco
+cloud_security,D05,1,0,Atuação de desenvolvimento fora do foco
+cloud_security,D06,1,1,Stack alinhada mas abaixo do mínimo em AWS

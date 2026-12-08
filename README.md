@@ -61,4 +61,8 @@ Disable workflows, delete the private repository if it is no longer needed, and 
 
 Deleting `sanitized_resume.md` from the latest commit does not erase prior versions. If keeping the repository, follow GitHub's [guide to removing sensitive data with git-filter-repo](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository). History rewriting does not erase copies held in other clones, forks, or backups. Rotate exposed credentials first.
 
+## Offline matching evaluation
+
+The [evaluation kit](avaliacao-job-radar/README.md) compares the pinned production baseline with one lexical scoring variant. It uses fictional profiles and local data, sends no alerts, and does not change the production formula. The protocol is documented in Brazilian Portuguese.
+
 See [SECURITY.md](SECURITY.md) for private vulnerability reporting and [CHANGELOG.md](CHANGELOG.md) for migration notes.

@@ -1,0 +1,22 @@
+job_id,split,company_group,company,source,language,title,description
+D01,ajuste,example-a,Example A,synthetic,en,Senior Technical Support Engineer,"Requirements:
+Linux, SQL and REST APIs.
+Preferred: Splunk."
+D02,ajuste,example-b,Example B,synthetic,pt,Engenharia Backend,"1. Requisitos
+Python e PostgreSQL.
+✨ Diferenciais
+Docker."
+D03,ajuste,example-c,Example C,synthetic,es,Seguridad de Nube,"Requisitos
+AWS, IAM y SIEM.
+Beneficios
+Horario flexible."
+D04,cego,example-d,Example D,synthetic,en,Senior Support Engineer,"Requirements: Strong customer empathy and workflow documentation."
+D05,cego,example-e,Example E,synthetic,es,Ingeniería Backend,"Sobre el puesto
+Mantenimiento de servicios.
+Requisitos: Python y PostgreSQL.
+Sobre la empresa
+Usamos GCP y Java en otro equipo."
+D06,cego,example-f,Example F,synthetic,pt,Segurança Cloud,"Requisitos
+5 anos de AWS e experiência com IAM.
+Diferenciais
+Terraform."
