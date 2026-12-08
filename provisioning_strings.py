@@ -13,8 +13,12 @@ PROVISIONING_STRINGS = {
         "pat_manual": (
             "Local setup saved. Verify your repository is private before publishing; configure secrets manually."
         ),
-        "pat_run": "Run workflows now (only if the profile is already published on private main)? [y/N]: ",
-        "pat_run_web": "Run workflows now (only if the profile is already published on private main)",
+        "pat_run": "Run workflows now? [y/N]: ",
+        "pat_run_web": "Run workflows now",
+        "pat_run_warning": (
+            "The workflows use user_profile.json already published on the private repository's default branch, "
+            "not the file saved locally by this wizard. Run only if that branch has the profile you want to use."
+        ),
         "pat_saved": "All requested GitHub secrets saved.",
         "pat_failed": "GitHub secrets not fully saved. No workflows dispatched. Failed secrets: {names}.",
         "pat_triggered": "Workflows dispatched: {names}.",
@@ -29,8 +33,13 @@ PROVISIONING_STRINGS = {
         ),
         "pat_denied": "Não foi possível confirmar uma origem privada no GitHub com esse token. Nada foi alterado.",
         "pat_manual": "Configuração salva localmente. Confirme que o repositório é privado antes de publicar e configure os segredos manualmente.",  # noqa: E501
-        "pat_run": "Executar agora (somente se o perfil já estiver no branch main privado)? [s/N]: ",
-        "pat_run_web": "Executar agora (somente se o perfil já estiver no branch main privado)",
+        "pat_run": "Executar os fluxos de trabalho agora? [s/N]: ",
+        "pat_run_web": "Executar os fluxos de trabalho agora",
+        "pat_run_warning": (
+            "Os fluxos de trabalho usam o user_profile.json já publicado na branch padrão do repositório privado, "
+            "não o arquivo salvo localmente por este assistente. "
+            "Execute apenas se essa branch tiver o perfil desejado."
+        ),
         "pat_saved": "Todos os segredos solicitados foram salvos no GitHub.",
         "pat_failed": "Nem todos os segredos foram salvos. Nenhum fluxo foi disparado. Segredos com falha: {names}.",
         "pat_triggered": "Fluxos de trabalho disparados: {names}.",
@@ -45,8 +54,13 @@ PROVISIONING_STRINGS = {
         ),
         "pat_denied": "No se pudo confirmar un origen privado en GitHub con este token. No se hicieron cambios.",
         "pat_manual": "Configuración guardada localmente. Verifica que el repositorio sea privado antes de publicar y configura los secretos manualmente.",  # noqa: E501
-        "pat_run": "¿Ejecutar ahora (solo si el perfil ya se publicó en la rama main privada)? [s/N]: ",
-        "pat_run_web": "Ejecutar ahora (solo si el perfil ya se publicó en la rama main privada)",
+        "pat_run": "¿Ejecutar los flujos de trabajo ahora? [s/N]: ",
+        "pat_run_web": "Ejecutar los flujos de trabajo ahora",
+        "pat_run_warning": (
+            "Los flujos de trabajo usan el user_profile.json ya publicado en la rama predeterminada del repositorio "
+            "privado, no el archivo guardado localmente por este asistente. Ejecútalos solo si esa rama tiene "
+            "el perfil que quieres usar."
+        ),
         "pat_saved": "Se guardaron todos los secretos solicitados en GitHub.",
         "pat_failed": "No se guardaron todos los secretos. No se ejecutó ningún flujo. Secretos con errores: {names}.",
         "pat_triggered": "Flujos de trabajo iniciados: {names}.",

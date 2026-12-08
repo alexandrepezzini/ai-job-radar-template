@@ -18,15 +18,15 @@ RESUME_OPTIMIZER_STRINGS = {
         "invalid_response": "Gemini did not return a valid three-section draft.",
         "write_failed": "Could not save your résumé draft.",
         "generated": "Résumé draft generated with {model}. Review it before adopting it.",
-        "title": "ATS-Optimized Résumé and Career Strategy Draft",
+        "title": "Résumé and Career Strategy Draft",
         "model": "Gemini model: `{model}`",
         "numbers": "⚠ Numbers to verify: {numbers}",
-        "section_resume": "ATS-Optimized Résumé Draft",
-        "section_keywords": "ATS Keyword and Skill Matrix",
+        "section_resume": "Résumé Draft",
+        "section_keywords": "Keyword and Skill Matrix",
         "section_tips": "Search and Positioning Recommendations",
-        "no_preview": "No optimized résumé preview to apply.",
+        "no_preview": "No résumé draft preview to apply.",
         "invalid_preview": "The preview does not contain a valid résumé section. Generate a new draft.",
-        "adoption_failed": "Could not save the optimized résumé as your active profile.",
+        "adoption_failed": "Could not save the résumé draft as your active profile.",
         "adopted": "Only the résumé section was saved as your active profile.",
     },
     "pt-BR": {
@@ -40,15 +40,15 @@ RESUME_OPTIMIZER_STRINGS = {
         "invalid_response": "O Gemini não retornou um rascunho válido com três seções.",
         "write_failed": "Não foi possível salvar o rascunho do currículo.",
         "generated": "Rascunho de currículo gerado com {model}. Revise-o antes de adotá-lo.",
-        "title": "Rascunho de currículo otimizado para ATS e estratégia de carreira",
+        "title": "Rascunho de currículo e estratégia de carreira",
         "model": "Modelo do Gemini: `{model}`",
         "numbers": "⚠ Números a verificar: {numbers}",
-        "section_resume": "Rascunho de currículo otimizado para ATS",
-        "section_keywords": "Matriz de palavras-chave e competências para ATS",
+        "section_resume": "Rascunho de currículo",
+        "section_keywords": "Matriz de palavras-chave e competências",
         "section_tips": "Recomendações de busca e posicionamento",
-        "no_preview": "Não há uma prévia de currículo otimizado para aplicar.",
+        "no_preview": "Não há uma prévia do rascunho de currículo para aplicar.",
         "invalid_preview": "A prévia não contém uma seção de currículo válida. Gere um novo rascunho.",
-        "adoption_failed": "Não foi possível salvar o currículo otimizado como seu perfil ativo.",
+        "adoption_failed": "Não foi possível salvar o rascunho de currículo como seu perfil ativo.",
         "adopted": "Apenas a seção do currículo foi salva como seu perfil ativo.",
     },
     "es-MX": {
@@ -62,15 +62,15 @@ RESUME_OPTIMIZER_STRINGS = {
         "invalid_response": "Gemini no devolvió un borrador válido con tres secciones.",
         "write_failed": "No se pudo guardar el borrador del currículum.",
         "generated": "Borrador de currículum generado con {model}. Revísalo antes de adoptarlo.",
-        "title": "Borrador de currículum optimizado para ATS y estrategia profesional",
+        "title": "Borrador de currículum y estrategia profesional",
         "model": "Modelo de Gemini: `{model}`",
         "numbers": "⚠ Números por verificar: {numbers}",
-        "section_resume": "Borrador de currículum optimizado para ATS",
-        "section_keywords": "Matriz de palabras clave y habilidades para ATS",
+        "section_resume": "Borrador de currículum",
+        "section_keywords": "Matriz de palabras clave y habilidades",
         "section_tips": "Recomendaciones de búsqueda y posicionamiento",
-        "no_preview": "No hay una vista previa de currículum optimizado para aplicar.",
+        "no_preview": "No hay una vista previa del borrador de currículum para aplicar.",
         "invalid_preview": "La vista previa no contiene una sección de currículum válida. Genera un nuevo borrador.",
-        "adoption_failed": "No se pudo guardar el currículum optimizado como tu perfil activo.",
+        "adoption_failed": "No se pudo guardar el borrador de currículum como tu perfil activo.",
         "adopted": "Solo se guardó la sección del currículum como tu perfil activo.",
     },
 }
@@ -139,9 +139,9 @@ STRINGS = {
         "s1": "1. Professional Profile",
         "cv": "Resume PDF (required)",
         "cv_opt": "Resume PDF (optional — already loaded)",
-        "h_cv": "e.g., PDF exported from your LinkedIn profile.",
+        "h_cv": "Up to 5 MiB and 15 pages. For example, a PDF exported from your LinkedIn profile.",
         "gr": "Growth / Achievements file (optional)",
-        "h_gr": "Accepts .pdf, .md, or .txt with recent metrics.",
+        "h_gr": "Accepts .pdf, .md, or .txt up to 5 MiB. Growth PDFs can have up to 40 pages.",
         "s2": "2. Career Track, Roles, Region & Schedule",
         "preset": "Career track preset",
         "p_auto": "Auto-Detected from Resume (Recommended)",
@@ -184,11 +184,11 @@ STRINGS = {
         "chat_tuesday": "Tuesday at {times}",
         "chat_command_failed": "The command could not be completed. Check the workflow run for details.",
         "chat_resume_generated": (
-            "ATS resume draft generated as optimized_resume_suggestion.md in the workflow run. The draft is not "
+            "Résumé draft generated as optimized_resume_suggestion.md in the workflow run. The draft is not "
             "sent to Telegram."
         ),
         "chat_resume_failed": (
-            "Could not generate the ATS resume draft. Check that the Gemini key and sanitized resume are configured."
+            "Could not generate the résumé draft. Check that the Gemini key and sanitized résumé are configured."
         ),
         "chat_update_manual": (
             "Automatic code updates are disabled. Review the official releases and apply any updates manually: {url}"
@@ -205,9 +205,9 @@ STRINGS = {
         "s1": "1. Perfil Profissional",
         "cv": "Curriculo em PDF (obrigatorio)",
         "cv_opt": "Curriculo em PDF (opcional — ja carregado)",
-        "h_cv": "Ex: PDF exportado do seu perfil no LinkedIn.",
+        "h_cv": "Até 5 MiB e 15 páginas. Ex.: PDF exportado do seu perfil no LinkedIn.",
         "gr": "Documento de Growth / Realizacoes (opcional)",
-        "h_gr": "Aceita .pdf, .md ou .txt com metricas recentes.",
+        "h_gr": "Aceita .pdf, .md ou .txt de até 5 MiB. PDFs de Growth podem ter até 40 páginas.",
         "s2": "2. Trilha de Carreira, Cargos, Regiao e Frequencia",
         "preset": "Trilha de carreira (preset de filtros)",
         "p_auto": "Detectada automaticamente pelo currículo (recomendado)",
@@ -255,12 +255,12 @@ STRINGS = {
             "Não foi possível concluir o comando. Consulte a execução do fluxo de trabalho para mais detalhes."
         ),
         "chat_resume_generated": (
-            "Rascunho de currículo ATS gerado como optimized_resume_suggestion.md na execução do fluxo de "
+            "Rascunho de currículo gerado como optimized_resume_suggestion.md na execução do fluxo de "
             "trabalho. O rascunho não é enviado ao Telegram."
         ),
         "chat_resume_failed": (
-            "Não foi possível gerar o rascunho de currículo ATS. Verifique a configuração da chave do Gemini e "
-            "do currículo anonimizado."
+            "Não foi possível gerar o rascunho de currículo. Verifique a configuração da chave do Gemini e "
+            "do currículo sanitizado."
         ),
         "chat_update_manual": (
             "As atualizações automáticas de código estão desativadas. Revise as versões oficiais e aplique as "
@@ -278,9 +278,9 @@ STRINGS = {
         "s1": "1. Perfil Profesional",
         "cv": "Curriculum en PDF (obligatorio)",
         "cv_opt": "Curriculum en PDF (opcional — ya cargado)",
-        "h_cv": "Ej: PDF exportado desde tu perfil de LinkedIn.",
+        "h_cv": "Hasta 5 MiB y 15 páginas. P. ej., un PDF exportado desde tu perfil de LinkedIn.",
         "gr": "Archivo de Logros / Growth (opcional)",
-        "h_gr": "Acepta .pdf, .md o .txt con metricas recientes.",
+        "h_gr": "Acepta .pdf, .md o .txt de hasta 5 MiB. Los PDF de Growth pueden tener hasta 40 páginas.",
         "s2": "2. Area Profesional, Puestos, Region y Frecuencia",
         "preset": "Área profesional (perfil de filtros)",
         "p_auto": "Detectada automáticamente a partir del currículum (recomendado)",
@@ -328,12 +328,12 @@ STRINGS = {
             "No se pudo completar el comando. Consulta la ejecución del flujo de trabajo para más detalles."
         ),
         "chat_resume_generated": (
-            "Se generó el borrador de currículum ATS como optimized_resume_suggestion.md en la ejecución del "
+            "Se generó el borrador de currículum como optimized_resume_suggestion.md en la ejecución del "
             "flujo de trabajo. El borrador no se envía por Telegram."
         ),
         "chat_resume_failed": (
-            "No se pudo generar el borrador de currículum ATS. Revisa la configuración de la clave de Gemini y "
-            "del currículum anonimizado."
+            "No se pudo generar el borrador de currículum. Revisa la configuración de la clave de Gemini y "
+            "del currículum saneado."
         ),
         "chat_update_manual": (
             "Las actualizaciones automáticas de código están desactivadas. Revisa las versiones oficiales y "

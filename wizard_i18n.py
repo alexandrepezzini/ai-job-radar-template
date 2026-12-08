@@ -36,12 +36,12 @@ _COPY = {
         "Opcional: exporta tus contactos de LinkedIn (Connections.csv)",
     ),
     "connections_intro": (
-        "Upload Connections.csv for referral alerts and company search. Names and email addresses are discarded "
-        "locally; only company counts are kept.",
-        "Envie Connections.csv para receber alertas de indicação e buscar empresas. Nomes e e-mails são "
-        "descartados localmente; só é guardada a contagem por empresa.",
-        "Sube Connections.csv para recibir alertas de referidos y buscar empresas. Los nombres y correos se "
-        "descartan localmente; solo se guarda el total por empresa.",
+        "Upload Connections.csv for referral alerts and company search. The entire web request, including all "
+        "files, must fit within 16 MiB. Names and emails are discarded locally; only company counts are kept.",
+        "Envie Connections.csv para alertas de indicação e busca de empresas. A solicitação web inteira, "
+        "incluindo todos os arquivos, tem limite de 16 MiB. Só a contagem por empresa é mantida.",
+        "Sube Connections.csv para alertas de referidos y búsqueda de empresas. La solicitud web completa, "
+        "con todos los archivos, tiene un límite de 16 MiB. Solo se conserva el total por empresa.",
     ),
     "connections_step1": (
         "In LinkedIn, open Me → Settings & Privacy → Data privacy → Get a copy of your data.",
@@ -59,14 +59,14 @@ _COPY = {
         "Sube Connections.csv aquí.",
     ),
     "connections_label": (
-        "LinkedIn Connections CSV (optional)",
-        "CSV de conexões do LinkedIn (opcional)",
-        "CSV de contactos de LinkedIn (opcional)",
+        "LinkedIn Connections CSV (optional, up to 10 MiB)",
+        "CSV de conexões do LinkedIn (opcional, até 10 MiB)",
+        "CSV de contactos de LinkedIn (opcional, hasta 10 MiB)",
     ),
     "opt_heading": (
-        "Generate an ATS résumé draft without running a job search or audit",
-        "Gere um rascunho de currículo para ATS sem executar busca ou auditoria",
-        "Genera un borrador de currículum para ATS sin ejecutar una búsqueda ni una auditoría",
+        "Generate a résumé draft without running a job search or audit",
+        "Gere um rascunho de currículo sem executar uma busca ou auditoria",
+        "Genera un borrador de currículum sin ejecutar una búsqueda ni una auditoría",
     ),
     "opt_intro": (
         "Preview a draft without saving it or running a workflow. Only applying it replaces your active profile.",
@@ -85,11 +85,11 @@ _COPY = {
         "Crea una clave gratuita de la API de Gemini en Google AI Studio.",
     ),
     "key_placeholder": ("Paste your API key", "Cole sua chave da API", "Pega tu clave de la API"),
-    "generate": ("Generate ATS résumé draft", "Gerar rascunho de currículo para ATS", "Generar borrador para ATS"),
+    "generate": ("Generate résumé draft", "Gerar rascunho de currículo", "Generar borrador de currículum"),
     "preview_label": (
-        "ATS résumé draft preview",
-        "Prévia do currículo para ATS",
-        "Vista previa del currículum para ATS",
+        "Résumé draft preview",
+        "Prévia do rascunho de currículo",
+        "Vista previa del borrador de currículum",
     ),
     "apply": (
         "Use this draft as my active profile",
@@ -113,9 +113,9 @@ _COPY = {
         "Sueldo mensual mínimo (BRL, 0 = sin mínimo)",
     ),
     "min_fit": (
-        "Min. ATS match % (default 40)",
-        "Compatibilidade ATS mínima (%, padrão 40)",
-        "Compatibilidad mínima para ATS (%, valor predeterminado 40)",
+        "Minimum radar match score (%, default 40)",
+        "Pontuação mínima de compatibilidade do radar (%, padrão 40)",
+        "Puntuación mínima de compatibilidad del radar (%, valor predeterminado 40)",
     ),
     "max_age": ("Max. job age (days)", "Idade máxima das vagas (dias)", "Antigüedad máxima de las vacantes (días)"),
     "senior_only": (
@@ -160,9 +160,9 @@ _COPY = {
         "ID de chat de Telegram (@userinfobot)",
     ),
     "optimize_on_save": (
-        "Generate an ATS résumé draft with Gemini (optimized_resume_suggestion.md)",
-        "Gerar um rascunho de currículo para ATS com o Gemini (optimized_resume_suggestion.md)",
-        "Generar un borrador de currículum para ATS con Gemini (optimized_resume_suggestion.md)",
+        "Generate a résumé draft with Gemini (optimized_resume_suggestion.md)",
+        "Gerar um rascunho de currículo com o Gemini (optimized_resume_suggestion.md)",
+        "Generar un borrador de currículum con Gemini (optimized_resume_suggestion.md)",
     ),
     "license": ("CC BY 4.0", "CC BY 4.0", "CC BY 4.0"),
     "required": ("Complete this field.", "Preencha este campo.", "Completa este campo."),
@@ -192,9 +192,9 @@ _COPY = {
         "Ingresa tu clave de Gemini.",
     ),
     "generating": (
-        "Generating ATS résumé draft…",
-        "Gerando rascunho de currículo para ATS…",
-        "Generando borrador de currículum para ATS…",
+        "Generating résumé draft…",
+        "Gerando rascunho de currículo…",
+        "Generando borrador de currículum…",
     ),
     "applying": ("Applying the draft…", "Aplicando o rascunho…", "Aplicando el borrador…"),
     "analyzing": (
@@ -241,7 +241,6 @@ _OVERRIDES = {
         "cv": "Currículo em PDF (obrigatório)",
         "cv_opt": "Currículo em PDF (opcional, já carregado)",
         "gr": "Documento de Growth ou realizações (opcional)",
-        "h_gr": "Aceita .pdf, .md ou .txt com métricas recentes.",
         "s2": "2. Trilha de carreira, cargos, região e frequência",
         "p_auto": "Detectada pelo currículo (recomendado)",
         "p_sup": "Suporte técnico / SRE / Escalonamento",
@@ -269,7 +268,6 @@ _OVERRIDES = {
         "cv": "Currículum en PDF (obligatorio)",
         "cv_opt": "Currículum en PDF (opcional, ya cargado)",
         "gr": "Archivo de Growth o logros (opcional)",
-        "h_gr": "Acepta .pdf, .md o .txt con métricas recientes.",
         "s2": "2. Área profesional, puestos, región y frecuencia",
         "preset": "Área profesional (filtros predefinidos)",
         "p_auto": "Detectada a partir del currículum (recomendado)",
