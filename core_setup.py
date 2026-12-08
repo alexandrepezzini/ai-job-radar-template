@@ -332,28 +332,58 @@ def get_github_repo() -> str:
         return ""
 
 
-def _github_repo_is_private(repo: str, token: str, session: requests.Session | None = None) -> bool:
+def _github_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+
+
+def _private_github_repository(repo: str, token: str, session: requests.Session | None = None) -> dict | None:
     if (
         not re.fullmatch(_REPO_NAME, repo)
         or repo.rsplit("/", 1)[-1] in (".", "..")
         or repo.lower() == TEMPLATE_REPO
         or not token.strip()
     ):
-        return False
+        return None
     try:
         get = session.get if session is not None else requests.get
         response = get(
             f"{GITHUB_API}/repos/{repo}",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            headers=_github_headers(token),
             timeout=10,
             allow_redirects=False,
         )
         if response is None or response.status_code != 200:
-            return False
+            return None
         data = response.json()
-        return isinstance(data, dict) and data.get("private") is True and data.get("visibility", "private") == "private"
+        if (
+            isinstance(data, dict)
+            and data.get("private") is True
+            and data.get("visibility", "private") == "private"
+            and isinstance(data.get("full_name"), str)
+            and data["full_name"].lower() == repo.lower()
+        ):
+            return data
     except (requests.RequestException, ValueError):
-        return False
+        pass
+    return None
+
+
+def _github_repo_is_private(repo: str, token: str, session: requests.Session | None = None) -> bool:
+    return _private_github_repository(repo, token, session) is not None
+
+
+def _default_branch(metadata: dict) -> str | None:
+    """Accept only an unambiguous short Git branch name, never a fallback ref."""
+    branch = metadata.get("default_branch")
+    if not isinstance(branch, str) or not branch or branch == "HEAD" or branch.startswith(("-", "refs/")):
+        return None
+    if branch.endswith(".") or ".." in branch or "@{" in branch:
+        return None
+    if any(not char.isprintable() or char.isspace() or char in "~^:?*[\\" for char in branch):
+        return None
+    if any(not part or part.startswith(".") or part.endswith(".lock") for part in branch.split("/")):
+        return None
+    return branch if branch != "@" else None
 
 
 def _privacy_message(key: str) -> None:
@@ -485,6 +515,33 @@ _PROVISIONABLE_SECRETS = frozenset({
 _DISPATCHABLE_WORKFLOWS = frozenset({"job_monitor.yml", "weekly_audit.yml"})
 
 
+def _dispatch_github_workflow(
+    session: requests.Session, repo: str, token: str, workflow: str, branch: str,
+) -> bool:
+    if workflow not in _DISPATCHABLE_WORKFLOWS:
+        return False
+    try:
+        return session.post(
+            f"{GITHUB_API}/repos/{repo}/actions/workflows/{workflow}/dispatches",
+            json={"ref": branch},
+            headers=_github_headers(token),
+            timeout=10,
+            allow_redirects=False,
+        ).status_code in (200, 204)
+    except requests.RequestException:
+        return False
+
+
+def dispatch_private_github_workflow(repo: str, token: str, workflow: str) -> bool:
+    """Dispatch an existing workflow only to a freshly verified default branch."""
+    if workflow not in _DISPATCHABLE_WORKFLOWS:
+        return False
+    with _provisioning_session() as session:
+        metadata = _private_github_repository(repo, token, session)
+        branch = _default_branch(metadata) if metadata is not None else None
+        return branch is not None and _dispatch_github_workflow(session, repo, token, workflow, branch)
+
+
 def push_secrets_and_trigger(
     secrets_dict: dict[str, str], trigger_wfs: list[str] | None = None, *, token: str = ""
 ) -> SecretsResult:
@@ -507,11 +564,12 @@ def _provision(
     res: SecretsResult,
 ) -> SecretsResult:
     failures = res["failed_secrets"]
-    if not _github_repo_is_private(repo, token, session):
+    metadata = _private_github_repository(repo, token, session)
+    if metadata is None:
         failures.update(dict.fromkeys(secrets_dict, "repository_not_verified"))
         return res
     base = f"{GITHUB_API}/repos/{repo}/actions"
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    headers = _github_headers(token)
     try:
         response = session.get(f"{base}/secrets/public-key", headers=headers, timeout=10, allow_redirects=False)
         if response.status_code != 200:
@@ -545,22 +603,12 @@ def _provision(
     if failures:
         return res
     res["secrets_saved"] = True
+    branch = _default_branch(metadata)
     for workflow in trigger_wfs:
-        if workflow in _DISPATCHABLE_WORKFLOWS:
-            try:
-                response = session.post(
-                    f"{base}/workflows/{workflow}/dispatches",
-                    json={"ref": "main"},
-                    headers=headers,
-                    timeout=10,
-                    allow_redirects=False,
-                )
-                if response.status_code in (200, 204):
-                    res["triggered"].append(workflow)
-                    continue
-            except requests.RequestException:
-                pass
-        res["failed_workflows"].append(workflow)
+        if branch is not None and _dispatch_github_workflow(session, repo, token, workflow, branch):
+            res["triggered"].append(workflow)
+        else:
+            res["failed_workflows"].append(workflow)
     return res
 
 
@@ -617,7 +665,7 @@ def parse_linkedin_connections_csv(raw_bytes: bytes, filename: str) -> dict[str,
     import csv
 
     if len(raw_bytes) > 10 * 1024 * 1024:
-        raise ValueError("Connections file exceeds 10MB limit.")
+        raise ValueError("Connections file exceeds 10 MiB limit.")
     if not (filename or "").lower().endswith(".csv"):
         raise ValueError("LinkedIn Connections file must be a .csv file.")
     text = raw_bytes.decode("utf-8", errors="ignore")

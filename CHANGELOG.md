@@ -17,6 +17,8 @@
 - Localized setup and ChatOps, `/settings` without secrets, focus-aware validation, and an isolated Chromium and axe-core accessibility check.
 - Private-repository checks, per-run local setup tokens, strict private-chat authorization, and safer HTTPS requests and uploads.
 - Single-writer state paths except the role queue, which is shared by serialized workflows. Hash-locked runtime dependencies and pinned CI actions.
-- Résumé drafts stay local, and the optimizer flags numbers not found in the source.
+- Résumé drafts are not sent in Telegram messages. Drafts flag numbers not found in the source for review.
+- Setup and Telegram dispatch target the private repository's configured default branch rather than assuming `main`. Workflows use the profile already on that branch, not files just saved by the wizard.
+- The radar's match score measures fit between a profile and a job posting. It is not a score from an employer's applicant tracking system.
 
 The main project license remains CC BY 4.0. The optional axe-core test fixture has separate upstream license notices.

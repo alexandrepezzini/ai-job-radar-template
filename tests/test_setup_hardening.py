@@ -31,7 +31,9 @@ class ProvisioningTests(unittest.TestCase):
         self.git = stack.enter_context(
             patch.object(core_setup.subprocess, "check_output", return_value=f"git@github.com:{REPO}.git\n".encode())
         )
-        self.private = response(200, {"private": True, "visibility": "private"})
+        self.metadata = {"full_name": REPO.upper(), "private": True, "visibility": "private",
+                         "default_branch": "release/radar"}
+        self.private = response(200, self.metadata)
         self.public_key = response(200, {"key_id": "fixture", "key": base64.b64encode(bytes(32)).decode()})
         self.get = stack.enter_context(
             patch.object(requests.Session, "get", side_effect=[self.private, self.public_key])
@@ -69,6 +71,36 @@ class ProvisioningTests(unittest.TestCase):
         self.put.assert_not_called()
         self.post.assert_not_called()
 
+    def test_invalid_branch_reports_failed_dispatch_but_preserves_secret_result(self):
+        for branch in (None, 42, "", " main", "main\n", "bad..branch", "bad//branch", "refs/heads/main", "HEAD"):
+            with self.subTest(branch=branch):
+                self.get.side_effect = [response(200, {**self.metadata, "default_branch": branch}), self.public_key]
+                self.put.return_value = response(201)
+                result = self.provision()
+                self.assertTrue(result["secrets_saved"])
+                self.assertEqual(result["triggered"], [])
+                self.assertEqual(result["failed_workflows"], [WORKFLOW])
+        self.post.assert_not_called()
+
+    def test_secrets_only_does_not_require_a_default_branch(self):
+        metadata = {"full_name": REPO, "private": True}
+        self.get.side_effect = [response(200, metadata), self.public_key]
+        self.put.return_value = response(201)
+        result = core_setup.push_secrets_and_trigger(SECRETS, token=PAT)
+        self.assertTrue(result["secrets_saved"])
+        self.assertEqual(result["failed_workflows"], [])
+        self.post.assert_not_called()
+
+    def test_failed_dispatch_is_not_retried_or_reported_as_a_secret_failure(self):
+        self.put.return_value = response(204)
+        self.post.side_effect = requests.Timeout(PAT)
+        result = self.provision()
+        self.assertTrue(result["secrets_saved"])
+        self.assertEqual(result["triggered"], [])
+        self.assertEqual(result["failed_workflows"], [WORKFLOW])
+        self.assertNotIn(PAT, str(result))
+        self.post.assert_called_once()
+
     def test_public_key_failure_never_writes_or_dispatches(self):
         for key in (response(403), response(200, {"key_id": "", "key": "bad"}), requests.Timeout()):
             with self.subTest(key=key):
@@ -102,7 +134,9 @@ class ProvisioningTests(unittest.TestCase):
         self.assertEqual(result["failed_secrets"], {})
         self.assertEqual([c.args[0] for c in self.get.call_args_list], [API, f"{API}/actions/secrets/public-key"])
         self.assertEqual([c.args[0] for c in self.put.call_args_list], [f"{API}/actions/secrets/{k}" for k in SECRETS])
+        self.post.assert_called_once()
         self.assertEqual(self.post.call_args.args, (f"{API}/actions/workflows/{WORKFLOW}/dispatches",))
+        self.assertEqual(self.post.call_args.kwargs["json"], {"ref": "release/radar"})
         for request in [*self.get.call_args_list, *self.put.call_args_list, *self.post.call_args_list]:
             self.assertFalse(request.kwargs["allow_redirects"])
             self.assertEqual(request.kwargs["headers"]["Authorization"], f"Bearer {PAT}")
@@ -260,6 +294,34 @@ class WizardDefenseTests(unittest.TestCase):
         self.assertEqual(read_response(handler)[0], 403)
         files.assert_not_called()
         push.assert_not_called()
+
+    def test_cli_warns_before_prompt_and_empty_answer_does_not_dispatch(self):
+        for selection, locale in (("1", "en-US"), ("2", "pt-BR"), ("3", "es-MX")):
+            with self.subTest(locale=locale), ExitStack() as stack:
+                copy = setup_wizard.PROVISIONING_STRINGS[locale]
+                prints = stack.enter_context(patch("builtins.print"))
+                answers = iter([selection, "", "", "", "", "", "", "", "1", "123", "", ""])
+
+                def answer(prompt, *, copy=copy, prints=prints, answers=answers):
+                    if prompt == copy["pat_run"]:
+                        prints.assert_any_call(copy["pat_run_warning"])
+                    return next(answers)
+
+                user_input = stack.enter_context(patch("builtins.input", side_effect=answer))
+                stack.enter_context(patch("builtins.open", mock_open()))
+                stack.enter_context(patch.object(setup_wizard, "read_and_sanitize_doc", return_value=""))
+                stack.enter_context(patch.object(setup_wizard, "_read_secret", side_effect=[PAT, "mock-telegram"]))
+                stack.enter_context(patch.object(setup_wizard, "verify_private_repo_guard", return_value=True))
+                stack.enter_context(patch.object(setup_wizard, "test_telegram", return_value=True))
+                stack.enter_context(patch.object(setup_wizard, "update_schedule_cron"))
+                stack.enter_context(patch.object(setup_wizard, "toggle_audit_schedule"))
+                stack.enter_context(patch.object(setup_wizard, "provisioning_messages", return_value=[]))
+                push = stack.enter_context(patch.object(setup_wizard, "push_secrets_and_trigger"))
+                setup_wizard.run_wizard()
+                user_input.assert_called_with(copy["pat_run"])
+                push.assert_called_once_with(
+                    {"TELEGRAM_TOKEN": "mock-telegram", "TELEGRAM_CHAT_ID": "123"}, [], token=PAT,
+                )
 
     def test_cli_secret_prompt_does_not_fall_back_to_echo(self):
         with (

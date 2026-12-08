@@ -10,7 +10,14 @@ from typing import Any
 
 import requests
 
-from core_setup import SCHEDULE_CRONS, enforce_private_actions_guard, parse_utc_offset, schedule_times, utc_offset_label
+from core_setup import (
+    SCHEDULE_CRONS,
+    dispatch_private_github_workflow,
+    enforce_private_actions_guard,
+    parse_utc_offset,
+    schedule_times,
+    utc_offset_label,
+)
 from i18n import CAREER_PRESET_LABELS, STRINGS
 from role_proposals import MAX_PENDING_ROLES, PENDING_ROLES_PATH as PENDING_ROLES_PATH, validate_role_suggestions
 
@@ -120,17 +127,7 @@ def get_bot_username(tok: str) -> str | None:
 
 def trigger_gh_wf(wf: str) -> bool:
     repo, tok = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")
-    if not tok or not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", repo):
-        return False
-    if repo.endswith(("/.", "/..")) or wf not in DISPATCH.values():
-        return False
-    return requests.post(
-        f"https://api.github.com/repos/{repo}/actions/workflows/{wf}/dispatches",
-        headers={"Authorization": f"token {tok}", "Accept": "application/vnd.github.v3+json"},
-        json={"ref": "main"},
-        timeout=10,
-        allow_redirects=False,
-    ).status_code in (200, 204)
+    return dispatch_private_github_workflow(repo, tok, wf)
 
 
 def write_json(path: Path, data: dict) -> None:

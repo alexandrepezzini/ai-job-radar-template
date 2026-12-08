@@ -76,7 +76,7 @@ BOT_COMMANDS = [
     {"command": "schedule", "description": "Set search frequency (1x, 2x, weekly)"},
     {"command": "salary_usd", "description": "Set min monthly USD salary (0 = any)"},
     {"command": "salary_brl", "description": "Set min monthly BRL salary (0 = any)"},
-    {"command": "fit", "description": "Set min ATS fit percentage (10-95)"},
+    {"command": "fit", "description": "Set minimum radar match for alerts (10-95%)"},
     {"command": "age", "description": "Set max job age in days (1-90)"},
     {"command": "timezone", "description": "Set local UTC offset (e.g. -3, -5, -6)"},
     {"command": "hours", "description": "Set availability window (e.g. 6-22)"},
@@ -222,6 +222,7 @@ def run_wizard() -> None:
         print(gh_text["pat_manual"])
         return
     workflows = []
+    print(gh_text["pat_run_warning"])
     if input(gh_text["pat_run"]).strip().lower() in ("y", "s"):
         workflows = ["job_monitor.yml", "weekly_audit.yml"] if gemini_opt_in else ["job_monitor.yml"]
     gh = push_secrets_and_trigger(sec, workflows, token=token)

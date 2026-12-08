@@ -53,7 +53,9 @@ class PrivacyGuardTests(unittest.TestCase):
                     self.assertIn(PRIVACY_STRINGS["en-US"]["privacy_guard_abort"], err.getvalue())
                     self.assertNotIn(TOKEN, err.getvalue())
 
-            with patch.object(core_setup.requests, "get", return_value=response(200, {"private": True})) as get:
+            with patch.object(core_setup.requests, "get", return_value=response(200, {
+                "private": True, "full_name": REPO,
+            })) as get:
                 core_setup.enforce_private_actions_guard()
             get.assert_called_once_with(
                 f"https://api.github.com/repos/{REPO}",
@@ -104,7 +106,9 @@ class PrivacyGuardTests(unittest.TestCase):
             with (
                 self.subTest(origin=origin),
                 patch.object(core_setup.subprocess, "check_output", return_value=origin.encode()) as git,
-                patch.object(requests.Session, "get", return_value=response(200, {"private": True})) as get,
+                patch.object(requests.Session, "get", return_value=response(200, {
+                    "private": True, "full_name": REPO,
+                })) as get,
             ):
                 self.assertTrue(core_setup.verify_private_repo_guard(PAT))
                 git.assert_called_once_with(

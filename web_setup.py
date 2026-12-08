@@ -417,7 +417,12 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
         for freq, label in schedule_labels[locale][f"{utc_v:g}"].items()
     )
     localized = {
-        lang: {**copy, "html_lang": HTML_LANG[lang], "default_offset": WIZARD_DEFAULT_OFFSETS[lang]}
+        lang: {
+            **copy,
+            "html_lang": HTML_LANG[lang],
+            "default_offset": WIZARD_DEFAULT_OFFSETS[lang],
+            "pat_run_warning": PROVISIONING_STRINGS[lang]["pat_run_warning"],
+        }
         for lang, copy in WIZARD_UI_STRINGS.items()
     }
 
@@ -554,7 +559,8 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <label for="github_pat" id="lbl-pat" {copy_attrs('pat_label')}</label>
 <span class="hint" id="h-pat" {copy_attrs('pat_hint')}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">
-<label class="check" for="run_now"><input id="run_now" type="checkbox" name="run_now" value="1"><span id="lbl-run" {copy_attrs('pat_run_web')}</span></label>
+<label class="check" for="run_now"><input id="run_now" type="checkbox" name="run_now" value="1" aria-describedby="h-run"><span id="lbl-run" {copy_attrs('pat_run_web')}</span></label>
+<span class="hint" id="h-run" data-i18n="pat_run_warning">{html.escape(PROVISIONING_STRINGS[locale]['pat_run_warning'])}</span>
 <label class="check" for="optimize_resume"><input id="optimize_resume" type="checkbox" name="optimize_resume" value="1"><span {copy_attrs('optimize_on_save')}</span></label>
 <div class="nav"><button type="button" class="sec" id="btn-p2" {copy_attrs('prev')}</button><button type="submit" id="btn-save" {copy_attrs('save')}</button></div></fieldset>
 </form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2></section>

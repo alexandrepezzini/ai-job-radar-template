@@ -28,6 +28,54 @@ def command(update_id, text, *, chat_id=123, sender_id=123, chat_type="private",
     return {"update_id": update_id, "message": message}
 
 
+class ChatOpsDispatchTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = "fixture-org/private-radar"
+        self.api = f"https://api.github.com/repos/{self.repo}"
+        self.headers = {"Authorization": "Bearer mock-runtime-token", "Accept": "application/vnd.github+json"}
+        self.metadata = {"private": True, "full_name": self.repo, "default_branch": "release/radar"}
+        self.enterContext(patch.dict(os.environ, {
+            "GITHUB_REPOSITORY": self.repo, "GITHUB_TOKEN": "mock-runtime-token", "GITHUB_REF_NAME": "main",
+        }, clear=True))
+        self.get = self.enterContext(patch.object(requests.Session, "get", return_value=response(self.metadata)))
+        self.post = self.enterContext(patch.object(requests.Session, "post", return_value=response(status=204)))
+
+    def test_dispatch_uses_verified_remote_branch(self):
+        self.assertTrue(chatops.trigger_gh_wf("weekly_audit.yml"))
+        self.get.assert_called_once_with(self.api, headers=self.headers, timeout=10, allow_redirects=False)
+        self.post.assert_called_once_with(
+            f"{self.api}/actions/workflows/weekly_audit.yml/dispatches",
+            headers=self.headers, json={"ref": "release/radar"}, timeout=10, allow_redirects=False,
+        )
+
+    def test_dispatch_skips_unverified_metadata(self):
+        cases = (
+            response(status=302), response(status=403), response(json_error=ValueError()), response([]),
+            response({**self.metadata, "private": False}), response({**self.metadata, "full_name": "other/repo"}),
+            response({**self.metadata, "default_branch": None}),
+            response({**self.metadata, "default_branch": "refs/tags/release"}), requests.Timeout(),
+        )
+        for result in cases:
+            with self.subTest(result=result):
+                self.get.side_effect = [result]
+                self.assertFalse(chatops.trigger_gh_wf("job_monitor.yml"))
+        self.post.assert_not_called()
+
+    def test_dispatch_prechecks_and_failed_post_are_not_retried(self):
+        self.assertFalse(chatops.trigger_gh_wf("unapproved.yml"))
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "fixture-org/.."}):
+            self.assertFalse(chatops.trigger_gh_wf("job_monitor.yml"))
+        self.get.assert_not_called()
+        self.post.assert_not_called()
+
+        for result in (response(status=302), response(status=404), requests.Timeout()):
+            with self.subTest(result=result):
+                self.post.reset_mock()
+                self.post.side_effect = [result]
+                self.assertFalse(chatops.trigger_gh_wf("job_monitor.yml"))
+                self.post.assert_called_once()
+
+
 class TestChatOpsStage1(unittest.TestCase):
     def setUp(self):
         repo_root = Path(__file__).resolve().parents[1]

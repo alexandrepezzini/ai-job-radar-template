@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-job-radar-template"
-version = "2.0.0"
-description = "Serverless remote job discovery, BM25-style ATS matching with bigrams, and a privacy-by-design career radar."
+version = "3.0.0"
+description = "Remote job discovery with BM25-style profile-to-job matching and privacy-focused setup."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "CC-BY-4.0" }

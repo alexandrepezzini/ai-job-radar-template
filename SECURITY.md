@@ -4,12 +4,13 @@
 
 | Version | Security maintenance |
 | --- | --- |
-| 3.0.x | Supported after the release is published. |
-| 2.x and earlier | Unsupported. Upgrade to the latest supported release. |
+| Upstream default branch | Currently maintained. |
+| 3.0.x | Support begins when `v3.0.0` is published. `v3.0.0` is unreleased. |
+| 2.x and earlier | Unsupported. |
 
 ## Report a vulnerability privately
 
-Use [GitHub private vulnerability reporting](https://github.com/alexandrepezzini/ai-job-radar-template/security/advisories/new). The repository owner must enable **Private vulnerability reporting** in the upstream repository's security settings before release. If the private form is unavailable, contact the maintainer privately to request a secure reporting channel. Do not file a public issue or post secrets, real résumés, customer data, or sensitive logs. Provide the affected version, impact, and enough context to investigate safely using redacted or synthetic data.
+[GitHub private vulnerability reporting](https://github.com/alexandrepezzini/ai-job-radar-template/security/advisories/new) is enabled on the upstream template repository. If the private form is unavailable, contact the maintainer privately to request a secure reporting channel. Do not file a public issue or post secrets, real résumés, customer data, or sensitive logs. Provide the affected version or commit, impact, and enough context to investigate safely using redacted or synthetic data.
 
 The maintainer aims to acknowledge reports within **7 days** and complete initial triage within **14 days**. Please coordinate disclosure with the maintainer while a fix is being prepared.
 
@@ -21,7 +22,8 @@ In scope: security defects in the local setup wizards, GitHub Actions workflows 
 
 - **Private repository verification:** The Actions guard fails closed if GitHub does not confirm the repository is private. Without a verified fine-grained token, the wizard does not write GitHub secrets or dispatch workflows. The wizard never saves the token; all requested secret writes must succeed before it dispatches a workflow.
 - **Local wizard:** The server binds to loopback, validates the Host and request origin, and requires a per-run token for access. Keep the setup URL private and shut down the server after setup.
-- **Uploads:** Supported document types are PDF, Markdown, and plain text, with a 5 MiB limit per document. PDFs require the correct file signature and are limited to 15 pages for résumés or 40 pages for Growth documents. A subprocess enforces a 10-second parsing limit and a 512 KiB extracted text limit. Linux also applies an address-space cap.
+- **Document uploads:** The limit is 5 MiB per résumé or Growth document. PDF résumés are limited to 15 pages; Growth PDFs are limited to 40 pages, and Growth also accepts Markdown and plain text. PDFs require the correct file signature. A subprocess enforces a 10-second parsing limit and a 512 KiB cap on extracted UTF-8 bytes per PDF before sanitization. Linux also applies an address-space cap. Each newly uploaded résumé or Growth document is capped at 60,000 sanitized characters.
+- **Web requests and Connections CSV:** The web wizard caps the entire request body at 16 MiB, including multipart overhead. The optional LinkedIn `Connections.csv` has a separate 10 MiB file limit and counts toward the 16 MiB web request limit.
 - **Data handling:** Redaction removes common direct identifiers. The result is still personal data, and automatic redaction can miss details. Keep raw uploads and the generated draft out of Git. Git retains prior versions even after the current file changes.
 - **Gemini:** Off by default. Sanitizing external text and validating structured role proposals reduces prompt-injection risk; it does not eliminate it. The audit cannot directly rewrite role preferences. Only an authorized Telegram command can approve queued roles.
 - **Outbound ATS traffic:** The guarded HTTPS client checks DNS results before connecting, preserves TLS hostname verification, and revalidates permitted redirects without forwarding sensitive credentials across origins.

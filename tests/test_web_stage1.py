@@ -107,6 +107,19 @@ class WebStage1Tests(unittest.TestCase):
         for path in POST_PATHS:
             self.assertIn(f"setupPost('{path}'", body)
 
+    def test_run_now_explains_remote_profile_in_each_locale(self):
+        for locale, copy in web_setup.PROVISIONING_STRINGS.items():
+            with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):
+                body = web_setup.render_html(TOKEN, "test-nonce", locale)
+                checkbox = re.search(r'<input id="run_now"[^>]+>', body)
+                if checkbox is None:
+                    self.fail("Expected the run-now checkbox")
+                self.assertIn('aria-describedby="h-run"', checkbox[0])
+                self.assertNotIn("checked", checkbox[0])
+                warning = web_setup.html.escape(copy["pat_run_warning"])
+                self.assertIn(f'data-i18n="pat_run_warning">{warning}</span>', body)
+                self.assertIn(f'"pat_run_warning": {json.dumps(copy["pat_run_warning"])}', body)
+
     def test_all_posts_require_token_before_reading_body(self):
         with (
             patch.object(web_setup, "BytesParser") as parser,

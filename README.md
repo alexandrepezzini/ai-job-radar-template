@@ -17,9 +17,20 @@ You need Python 3.12 or later, Git, a GitHub account, and a **private** reposito
    python web_setup.py
    ```
    On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. For terminal setup, use `python setup_wizard.py` instead of `python web_setup.py`.
-2. Open the private setup URL printed in your terminal. Upload a résumé PDF (up to 5 MiB and 15 pages) and, optionally, a Growth or achievements document (up to 5 MiB and, for PDFs, 40 pages). Choose your role, region, work hours, and notification channel, then select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
-3. Review `sanitized_resume.md`, `user_profile.json`, and any workflow schedule changes. The wizard never commits or pushes them. Confirm your GitHub destination is private before publishing them yourself. Wait until the profile is on your private copy's default branch before dispatching a workflow.
+2. Open the private setup URL printed in your terminal. Upload a résumé PDF and, optionally, a Growth or achievements document. Choose your role, region, work hours, and notification channel, then select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
+3. Review `sanitized_resume.md`, `user_profile.json`, and any workflow schedule changes. The wizard never commits or pushes them. Verify that your GitHub destination is private before publishing them yourself. If the saved profile is only local, GitHub Actions cannot see it. If an older profile is already on GitHub, a run may use that version instead.
 4. Close the local wizard when finished. Do not share the setup URL or its token.
+
+### Upload limits
+
+- Résumé PDF: up to 5 MiB and 15 pages.
+- Optional Growth or achievements document: up to 5 MiB, with a 40-page limit for PDF. Markdown (`.md`) and plain text (`.txt`) are also accepted for Growth.
+- PDF extraction is capped at 512 KiB of UTF-8 text per PDF before sanitization. Each new résumé or Growth document contributes up to 60,000 characters of sanitized text.
+- The full web request is limited to 16 MiB, including all files, fields, and multipart overhead. The optional LinkedIn `Connections.csv` has its own 10 MiB file limit, but still counts toward that web request limit.
+
+### Run a workflow manually
+
+In your private copy, open **Actions**, select a workflow, and choose **Run workflow**. Select the repository's actual default branch, as shown on GitHub. It may be named `main` or something else. The runtime jobs skip non-default refs and check out the default branch. Before dispatching, verify that `user_profile.json`, `sanitized_resume.md`, and any workflow changes you want to use are on that branch, not just in your local checkout or a feature branch.
 
 ### Notification and AI credentials
 
@@ -31,13 +42,15 @@ You need Python 3.12 or later, Git, a GitHub account, and a **private** reposito
 
 Under **Settings > Developer settings > Personal access tokens > Fine-grained tokens**, create a token with a short expiry. Select only your private copy and grant repository permissions **Secrets: Read and write**, **Actions: Read and write**, and **Metadata: Read**. Enter the token at the wizard's hidden prompt. It is not saved or taken from your keychain. If any secret write fails, no workflow is dispatched. Successful writes are not rolled back; check the results before retrying. Revoke the token when finished.
 
+If you request an immediate run during setup, it uses the remote default branch's profile, not the files just saved locally. Leave immediate dispatch off until the intended profile is on that branch.
+
 To provision manually, leave the token blank and add the credentials under **Settings > Secrets and variables > Actions** in your private repository. Never commit credentials.
 
 ## Schedule and GitHub Actions minutes
 
 The default schedule runs the monitor daily, the audit weekly, and Telegram polling hourly. On a private GitHub Free repository, the included allowance is normally **2,000 Actions minutes per month**, shared at the account level. A billable job is rounded up to a whole minute. In a 30-day month, the default schedules represent about **754 to 755 one-minute jobs** (720 polling, 30 monitor, and 4 to 5 audit), before any longer runs, CI, or manual dispatches. Check your [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) for current allowances and actual usage.
 
-`/schedule` prints the cron line to apply manually; it does not edit workflow YAML. `/settings` shows non-secret preferences, and `/help` shows commands and examples. The weekly audit proposes roles; approve selected suggestions with `/accept_roles 1` (or `/accept_roles 1 3`), or discard the batch with `/reject_roles`. Referral counts only break ties; they don't increase the fit score.
+`/schedule` prints the cron line to apply manually; it does not edit workflow YAML. `/settings` shows non-secret preferences, and `/help` shows commands and examples. The weekly audit proposes roles; approve selected suggestions with `/accept_roles 1` (or `/accept_roles 1 3`), or discard the batch with `/reject_roles`. The radar match score estimates how closely a job posting matches your profile. It is not a score from an employer's applicant tracking system (ATS). Referral counts only break ties; they don't increase the radar score.
 
 ## Where your data goes
 
