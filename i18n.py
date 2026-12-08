@@ -506,13 +506,17 @@ JOB_ALERT_LABELS = {
     "pt-BR": {
         "heading": "Nova vaga compatível ({score}% de aderência)",
         "company": "Empresa", "role": "Cargo", "location": "Localização", "salary": "Salário",
-        "skills": "Principais competências compatíveis", "gaps": "Competências a revisar", "none": "Nenhuma identificada",
+        "skills": "Principais competências compatíveis",
+        "gaps": "Competências a revisar",
+        "none": "Nenhuma identificada",
         "referrals": "Conexões no LinkedIn nesta empresa: {count}", "apply": "Candidate-se",
     },
     "es-MX": {
         "heading": "Nueva vacante compatible ({score}% de afinidad)",
         "company": "Empresa", "role": "Puesto", "location": "Ubicación", "salary": "Salario",
-        "skills": "Principales habilidades compatibles", "gaps": "Habilidades por revisar", "none": "Ninguna identificada",
+        "skills": "Principales habilidades compatibles",
+        "gaps": "Habilidades por revisar",
+        "none": "Ninguna identificada",
         "referrals": "Conexiones en LinkedIn en esta empresa: {count}", "apply": "Postúlate",
     },
 }
