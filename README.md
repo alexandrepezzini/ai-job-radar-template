@@ -32,6 +32,8 @@ You need Python 3.12 or later, Git, a GitHub account, and a **private** reposito
 
 In your private copy, open **Actions**, select a workflow, and choose **Run workflow**. Select the repository's actual default branch, as shown on GitHub. It may be named `main` or something else. The runtime jobs skip non-default refs and check out the default branch. Before dispatching, verify that `user_profile.json`, `sanitized_resume.md`, and any workflow changes you want to use are on that branch, not just in your local checkout or a feature branch.
 
+The monitor also runs on pushes that change one of its configured source, configuration, or workflow paths, but only when the default branch is named `main`. For a private copy with a different default branch name, use the schedule or **Run workflow**. Publishing only `user_profile.json` or `sanitized_resume.md` does not start a push-triggered scan.
+
 ### Notification and AI credentials
 
 - **Telegram:** Use the official [@BotFather](https://t.me/BotFather) and `/newbot` to create a bot. Open a private chat with your bot and send a message. Retrieve the private chat's numeric `message.chat.id` via the [official Telegram Bot API `getUpdates` method](https://core.telegram.org/bots/api#getupdates), or check the setup prompts. Never paste the bot token into a third-party ID tool or share the request URL. Set `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.

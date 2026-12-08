@@ -18,6 +18,30 @@ def posting(n):
             "location": "Remote", "url": f"https://example.test/{n}"}
 
 
+class TelegramAlertLabelsTests(unittest.TestCase):
+    def test_alert_labels_are_localized_without_exposing_markup(self):
+        job = {**posting(1), "company": "Example <Company>"}
+        fit = {"fit_percent": 72.5, "top_ats": ["Python"], "missing": []}
+        for locale, skills_label in (
+            ("en-US", "Top matching skills"),
+            ("pt-BR", "Principais competências compatíveis"),
+            ("es-MX", "Principales habilidades compatibles"),
+            ("unknown", "Top matching skills"),
+        ):
+            with (
+                self.subTest(locale=locale),
+                patch.object(jm, "referral_count", return_value=2),
+                patch.object(jm, "_telegram_post", return_value=True) as deliver,
+            ):
+                self.assertTrue(jm.send_telegram(FAKE_CREDENTIAL, "123", job, fit, "USD", None, locale=locale))
+                message = deliver.call_args.args[2]
+                self.assertIn(f"<b>{skills_label}:</b> Python", message)
+                self.assertIn("72.5%", message)
+                self.assertIn("Example &lt;Company&gt;", message)
+                self.assertNotIn("ATS", message)
+                self.assertEqual(deliver.call_args.kwargs["parse_mode"], "HTML")
+
+
 class MonitorReliabilityTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(TemporaryDirectory(prefix="tmp_rovodev_", dir=Path.cwd())))

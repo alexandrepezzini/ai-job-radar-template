@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as cfg
 from core_setup import enforce_private_actions_guard
 from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
-from i18n import MONITOR_STRINGS
+from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS
 from seen_jobs_state import SOURCE_HEALTH, retain_seen_jobs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -1080,25 +1080,22 @@ def job_rank_key(fit_percent: float, company: str) -> tuple[float, int]:
     return fit_percent, referral_count(company)
 
 
-def send_telegram(token, chat_id, job, fit, sal, tz):
+def send_telegram(token, chat_id, job, fit, sal, tz, *, locale: str = "en-US"):
     c, t, u = job["company"], job["title"], (job.get("url") or "").strip()
     if not u.startswith(PROTO):
         return False
-    ats = ", ".join(fit["top_ats"]) or "Technical Skills"
-    mis = ", ".join(fit["missing"]) or "None"
-    conn_cnt = referral_count(c)
-    net_line = f"<b>Referral Network:</b> {conn_cnt} LinkedIn connection(s) at this company!\n" if conn_cnt else ""
-    msg = (
-        f"<b>NEW JOB MATCH ({fit['fit_percent']}% FIT)</b>\n"
-        f"<b>Company:</b> {html_lib.escape(c)}\n"
-        f"<b>Role:</b> {html_lib.escape(t)}\n"
-        f"<b>Location:</b> {html_lib.escape(job['location'])} ({job['source']})\n"
-        f"<b>Salary:</b> {html_lib.escape(sal)}\n"
-        f"<b>ATS Top 5:</b> {html_lib.escape(ats)}\n"
-        f"<b>Missing keywords:</b> {html_lib.escape(mis)}\n\n"
-        f"{net_line}"
-        f"<a href='{html_lib.escape(u)}'>Apply now</a>"
+    labels = JOB_ALERT_LABELS.get(locale, JOB_ALERT_LABELS["en-US"])
+    skills = ", ".join(fit["top_ats"]) or labels["none"]
+    gaps = ", ".join(fit["missing"]) or labels["none"]
+    count = referral_count(c)
+    referral_line = f"{html_lib.escape(labels['referrals'].format(count=count))}\n" if count else ""
+    heading = html_lib.escape(labels["heading"].format(score=fit["fit_percent"]))
+    fields = (
+        ("company", c), ("role", t), ("location", f"{job['location']} ({job['source']})"),
+        ("salary", sal), ("skills", skills), ("gaps", gaps),
     )
+    body = "\n".join(f"<b>{labels[key]}:</b> {html_lib.escape(value)}" for key, value in fields)
+    msg = f"<b>{heading}</b>\n{body}\n\n{referral_line}<a href='{html_lib.escape(u)}'>{labels['apply']}</a>"
     if len(msg.encode("utf-16-le")) // 2 > TELEGRAM_TEXT_LIMIT:
         # Preserve the job message cap. Oversized records go to the run digest.
         return False
@@ -1248,8 +1245,9 @@ def run_monitor():
     seen = load_seen_jobs()
     initial_rates = RATE_LIMIT_STATS.copy()
     raw_jobs, health = collect_sources(prof)
-    locale = prof.get("language")
-    strings = MONITOR_STRINGS.get(locale if isinstance(locale, str) else "en-US", MONITOR_STRINGS["en-US"])
+    language = prof.get("language")
+    locale = language if isinstance(language, str) else "en-US"
+    strings = MONITOR_STRINGS.get(locale, MONITOR_STRINGS["en-US"])
     health = _update_source_health(seen, health)
     _write_health_summary(health, RATE_LIMIT_STATS - initial_rates, strings)
     pending = sorted(label for label, item in health.items() if item["zero_runs"] >= 3 and not item["warned"])
@@ -1301,7 +1299,7 @@ def run_monitor():
             undelivered = []
             for item in approved_jobs[:limit]:
                 _, h, c, t, job, fit, salary, schedule = item
-                if send_telegram(tok, cid, job, fit, salary, schedule):
+                if send_telegram(tok, cid, job, fit, salary, schedule, locale=locale):
                     seen[h] = seen_job_record(c, t)
                     sent += 1
                     time.sleep(0.4)

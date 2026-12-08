@@ -496,6 +496,28 @@ for locale, translations in CHATOPS_UX_STRINGS.items():
     STRINGS[locale].update(translations)
 
 
+JOB_ALERT_LABELS = {
+    "en-US": {
+        "heading": "New job match ({score}% match)",
+        "company": "Company", "role": "Role", "location": "Location", "salary": "Salary",
+        "skills": "Top matching skills", "gaps": "Skills to review", "none": "None identified",
+        "referrals": "LinkedIn connections at this company: {count}", "apply": "Apply now",
+    },
+    "pt-BR": {
+        "heading": "Nova vaga compatível ({score}% de aderência)",
+        "company": "Empresa", "role": "Cargo", "location": "Localização", "salary": "Salário",
+        "skills": "Principais competências compatíveis", "gaps": "Competências a revisar", "none": "Nenhuma identificada",
+        "referrals": "Conexões no LinkedIn nesta empresa: {count}", "apply": "Candidate-se",
+    },
+    "es-MX": {
+        "heading": "Nueva vacante compatible ({score}% de afinidad)",
+        "company": "Empresa", "role": "Puesto", "location": "Ubicación", "salary": "Salario",
+        "skills": "Principales habilidades compatibles", "gaps": "Habilidades por revisar", "none": "Ninguna identificada",
+        "referrals": "Conexiones en LinkedIn en esta empresa: {count}", "apply": "Postúlate",
+    },
+}
+
+
 MONITOR_STRINGS = {
     "en-US": {
         "health": "No jobs from these sources for 3 scans or more: {sources}",
