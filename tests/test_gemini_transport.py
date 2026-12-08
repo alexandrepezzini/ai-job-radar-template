@@ -23,7 +23,7 @@ class GeminiTransportTests(unittest.TestCase):
     def test_generation_uses_header_and_reports_only_status(self):
         with (
             patch.object(optimizer, "enforce_private_actions_guard"),
-            patch.object(optimizer.os.path, "exists", return_value=True),
+            patch.object(optimizer, "saved_gemini_consent", return_value=True),
             patch("builtins.open", mock_open(read_data="Example resume")),
             patch.object(optimizer, "resolve_gemini_models", return_value=["gemini-example"]),
             patch.object(optimizer.requests, "post") as post,

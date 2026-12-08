@@ -34,3 +34,10 @@ In GitHub, go to **Settings → Developer settings → Personal access tokens �
 Enter the token at the CLI's hidden prompt or in the web wizard's optional password field. The wizard does not save it or reuse credentials from your keychain. If any secret write fails, the wizard names the failed secrets and does not dispatch workflows. Successful writes are not rolled back; check the reported results before retrying. Revoke the token when you no longer need it.
 
 Leave the token blank for local setup only. To enable GitHub Actions in that case, add repository secrets under **Settings → Secrets and variables → Actions**: `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` for Telegram, or `GMAIL_USER` and `GMAIL_APP_PASSWORD` for email, plus `GEMINI_API_KEY` if using Gemini. Never put these values in a file you intend to publish.
+
+### Résumé privacy and Gemini consent
+
+- Keep raw résumé, Growth, and LinkedIn Connections exports in the ignored `uploads/` directory, especially plain-text and Markdown files. The wizard keeps raw Connections CSV bytes in memory and stores only company counts for referral alerts.
+- Previewing roles in the web wizard does not write `sanitized_resume.md`. Review sanitized text before publishing it to a private repository or enabling Gemini. Automatic redaction is heuristic and can miss identifying details.
+- Gemini is off by default. To enable it, opt in through setup and provide a key. An API key or an older profile setting does not count as consent. Saved consent enables sending sanitized profile text to Gemini for the audit and optimizer; the web preview asks separately for one-time consent.
+- The generated `optimized_resume_suggestion.md` is ignored by Git. Seen-job history expires after 90 days; a job still advertised after that window can appear again. This retention applies to current state, not Git history.

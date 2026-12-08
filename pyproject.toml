@@ -28,6 +28,7 @@ py-modules = [
     "provisioning_strings",
     "resume_optimizer",
     "role_proposals",
+    "seen_jobs_state",
     "setup_wizard",
     "telegram_commands",
     "web_setup",

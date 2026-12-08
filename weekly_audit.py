@@ -18,7 +18,7 @@ import job_monitor as mv
 from ats_registry import MAX_NEW_BOARDS_PER_RUN, load_registry, register_boards, valid_slug
 from core_setup import enforce_private_actions_guard, sanitize_untrusted_text
 from outbound_https import USER_AGENT, OutboundPolicyError, https_target
-from resume_optimizer import resolve_gemini_models
+from resume_optimizer import RESUME_MAX_CHARS, resolve_gemini_models, saved_gemini_consent
 from role_proposals import MAX_PENDING_ROLES, PENDING_ROLES_PATH, PendingRoles, validate_role_suggestions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -331,15 +331,18 @@ def _model_response_text(data: object) -> str:
 
 
 def analyze_with_gemini(report_md: str) -> list[str]:
+    if not saved_gemini_consent():
+        return []
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         return []
     host = "generativelanguage.googleapis.com"
     try:
-        cv_raw = Path("sanitized_resume.md").read_text(encoding="utf-8")
+        with open("sanitized_resume.md", encoding="utf-8") as f:
+            cv_raw = f.read(RESUME_MAX_CHARS)
     except FileNotFoundError:
-        cv_raw = cfg.RESUME_PROFILE_TEXT
-    safe_cv = sanitize_untrusted_text(cv_raw, max_chars=3500)
+        cv_raw = ""
+    safe_cv = sanitize_untrusted_text(cv_raw, max_chars=RESUME_MAX_CHARS)
     safe_rep = sanitize_untrusted_text(report_md, max_chars=5000)
     payload = {
         "systemInstruction": {"parts": [{"text": (

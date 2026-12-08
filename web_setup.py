@@ -12,6 +12,7 @@ from typing import cast
 from urllib.parse import parse_qs
 from i18n import STRINGS, WIZARD_SECURITY_STRINGS as SETUP_STRINGS
 from core_setup import (
+    RESUME_MAX_CHARS,
     validate_and_extract_upload,
     extract_recent_roles,
     infer_experience_and_skills,
@@ -21,13 +22,15 @@ from core_setup import (
     toggle_audit_schedule,
     push_secrets_and_trigger,
 )
-from setup_wizard import test_telegram, test_email
-from resume_optimizer import generate_ats_resume_suggestion
+from setup_wizard import GEMINI_SETUP_STRINGS, test_telegram, test_email
+from resume_optimizer import (
+    GEMINI_DISABLED, GEMINI_OPT_IN_FIELD, generate_ats_resume_suggestion, profile_has_gemini_consent,
+)
 from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
 
 
 def _setup_strings(locale):
-    return {**SETUP_STRINGS[locale], **STRINGS[locale], **PROVISIONING_STRINGS[locale]}
+    return {**SETUP_STRINGS[locale], **STRINGS[locale], **PROVISIONING_STRINGS[locale], **GEMINI_SETUP_STRINGS[locale]}
 
 
 def _token_matches(candidate, expected):
@@ -55,6 +58,8 @@ def _authorized(handler):
 
 
 class SetupServer(HTTPServer):
+    optimized_preview = ""
+
     def __init__(self, server_address):
         self.setup_token = secrets.token_urlsafe(32)
         super().__init__(server_address, SetupHandler)
@@ -70,7 +75,11 @@ async function runOptimizeOnly(){
   const btn=document.getElementById('btn-opt-only');
   const gk=document.getElementById('quick_gemini_key').value.trim();
   if(!HAS_CV&&!document.getElementById('cv_file').files.length){live.style.color='#b91c1c';live.textContent='Please select your Resume PDF first.';return;}
+  const consent=document.getElementById('preview_gemini_opt_in');
+  if(!consent.checked){live.style.color='#b91c1c';live.textContent='Allow Gemini for this preview first.';consent.focus();return;}
   if(!gk){live.style.color='#b91c1c';live.textContent='Please enter your Gemini API Key to generate the ATS resume draft.';document.getElementById('quick_gemini_key').focus();return;}
+  document.getElementById('opt-preview-text').value='';
+  document.getElementById('opt-preview-box').hidden=true;
   const orig=btn.textContent;btn.disabled=true;btn.setAttribute('aria-busy','true');btn.textContent='Generating ATS Resume...';
   live.style.color='#1b365d';live.textContent='Merging Resume + Growth with Gemini...';
   try{
@@ -78,6 +87,8 @@ async function runOptimizeOnly(){
     if(document.getElementById('cv_file').files[0])fd.append('cv_file',document.getElementById('cv_file').files[0]);
     if(document.getElementById('growth_file').files[0])fd.append('growth_file',document.getElementById('growth_file').files[0]);
     fd.append('gemini_key',gk);
+    fd.append('gemini_opt_in','1');
+    consent.checked=false;
     const res=await setupPost('/optimize-resume-only',fd);
     const d=await res.json();
     live.style.color=res.ok?'#15803d':'#b91c1c';
@@ -98,11 +109,17 @@ async function adoptOptimizedResume(){
     const d=await res.json();
     live.style.color=res.ok?'#15803d':'#b91c1c';
     live.textContent=d.message||d.error||'Updated!';
+    if(res.ok){
+      HAS_CV=true;
+      for(const id of ['cv_file','growth_file'])document.getElementById(id).value='';
+      document.getElementById('cv_file').required=false;
+      setLang(document.getElementById('lang-sel').value);
+    }
   }catch(e){live.style.color='#b91c1c';live.textContent='Failed to apply.';}
   finally{btn.disabled=false;btn.textContent='Use This Optimized Resume as My Active Profile';}
 }
 
-const HAS_CV=__HAS_CV__;const HAS_PROF=__HAS_PROF__;const I18N=__I18N__;let CUR_STEP=1;
+let HAS_CV=__HAS_CV__;const HAS_PROF=__HAS_PROF__;const I18N=__I18N__;let CUR_STEP=1;
 const MAP=[['ui-title','title'],['ui-warn','warn'],['leg-1','s1'],['h-cv','h_cv'],['lbl-gr','gr'],['h-gr','h_gr'],['leg-2','s2'],['lbl-preset','preset'],['lbl-roles','roles'],['lbl-geo','geo'],['h-geo','h_geo'],['lbl-freq','freq'],['lbl-utc','utc'],['lbl-ws','win_s'],['lbl-we','win_e'],['h-win','h_win'],['leg-3','s3'],['lbl-chan','chan'],['lbl-gem','gem'],['h-gem','h_gem'],['lbl-run','run'],['btn-n2','next2'],['btn-n3','next3'],['btn-p1','prev'],['btn-p2','prev'],['btn-save','save'],['ui-help','help'],['ui-credits','credits']];
 function setLang(l){
   const d=I18N[l]||I18N['en-US'];
@@ -111,6 +128,7 @@ function setLang(l){
   document.getElementById('lbl-pat').textContent=d.pat_label;
   document.getElementById('h-pat').textContent=d.pat_hint;
   document.getElementById('lbl-run').textContent=d.pat_run_web;
+  document.getElementById('lbl-gem-consent').textContent=d.gem_consent;
   const po=document.getElementById('career_preset').options;[d.p_auto,d.p_sup,d.p_swe,d.p_sec,d.p_gen].forEach((t,i)=>po[i].text=t);
   const fo=document.getElementById('freq').options;[d.f1,d.f2,d.fw].forEach((t,i)=>fo[i].text=t);
   const co=document.getElementById('channel').options;[d.c_tg,d.c_em].forEach((t,i)=>co[i].text=t);
@@ -128,7 +146,7 @@ function updateProg(n){
 async function goStep(n){
   const live=document.getElementById('live-msg');live.textContent='';
   if(n===2&&!HAS_CV&&!document.getElementById('cv_file').files.length){live.textContent='Please select your Resume PDF before continuing.';document.getElementById('cv_file').focus();return;}
-  if(n===2&&(document.getElementById('cv_file').files.length||document.getElementById('connections_file').files.length)){
+  if(n===2&&['cv_file','growth_file','connections_file'].some(id=>document.getElementById(id).files.length)){
     const btn=document.getElementById('btn-n2');const origTxt=btn.textContent;
     btn.disabled=true;btn.setAttribute('aria-busy','true');btn.textContent='Analyzing documents...';
     live.style.color='#1b365d';live.textContent='Reading & sanitizing your Resume, Growth file, and LinkedIn connections...';
@@ -181,9 +199,6 @@ async function onSaveSubmit(event){
 const langSelect=document.getElementById('lang-sel');
 langSelect.addEventListener('change',()=>setLang(langSelect.value));
 document.getElementById('channel').addEventListener('change',toggleChannel);
-document.getElementById('quick_gemini_key').addEventListener('input',event=>{
-  document.getElementById('gemini_key').value=event.target.value;
-});
 document.getElementById('btn-opt-only').addEventListener('click',runOptimizeOnly);
 document.getElementById('btn-adopt').addEventListener('click',adoptOptimizedResume);
 document.getElementById('btn-copy').addEventListener('click',()=>{
@@ -197,10 +212,38 @@ setLang(langSelect.value);
 </script>"""
 
 
+def _read_saved_profile() -> dict:
+    if os.path.exists("user_profile.json"):
+        with open("user_profile.json", encoding="utf-8") as f:
+            try:
+                profile = json.load(f)
+            except (ValueError, RecursionError):
+                return {}
+        if isinstance(profile, dict):
+            return profile
+    return {}
+
+
+def _read_profile_uploads(files: dict) -> str:
+    if "cv_file" in files:
+        text = "# Sanitized Professional Profile\n\n" + validate_and_extract_upload(
+            *files["cv_file"], max_chars=RESUME_MAX_CHARS,
+        )
+    elif os.path.exists("sanitized_resume.md"):
+        with open("sanitized_resume.md", encoding="utf-8") as f:
+            text = f.read(RESUME_MAX_CHARS)
+    else:
+        text = ""
+    if "growth_file" in files:
+        growth = validate_and_extract_upload(*files["growth_file"], max_chars=RESUME_MAX_CHARS)
+        text += "\n\n## Growth\n" + growth
+    return text
+
+
 def render_html(setup_token: str, nonce: str) -> str:
     has_cv = os.path.exists("sanitized_resume.md")
     has_prof = os.path.exists("user_profile.json")
-    prof = json.load(open("user_profile.json", encoding="utf-8")) if has_prof else {}
+    prof = _read_saved_profile()
     titles_v = html.escape(", ".join(prof.get("target_titles", [])))
     geo_v = html.escape(prof.get("target_region", "Worldwide"))
     freq_v, preset_v, ch_v = (
@@ -209,7 +252,10 @@ def render_html(setup_token: str, nonce: str) -> str:
         prof.get("notification_channel", "telegram"),
     )
     utc_v = int(prof.get("utc_offset", -5))
-    gem_active = bool(prof.get("gemini_enabled"))
+    gem_active = profile_has_gemini_consent(prof)
+    language = prof.get("language")
+    locale = language if isinstance(language, str) else "en-US"
+    gem_text = GEMINI_SETUP_STRINGS.get(locale, GEMINI_SETUP_STRINGS["en-US"])
     cv_badge = (
         '<div class="ok-box">Previous profile found (<code>sanitized_resume.md</code>). Upload a new PDF only to replace it.</div>'
         if has_cv
@@ -266,7 +312,8 @@ button{{padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radi
 <ol style="font-size:.88rem;padding-left:20px;margin:4px 0"><li>Go to LinkedIn &rarr; <b>Me</b> &rarr; <b>Settings &amp; Privacy</b> &rarr; <b>Data privacy</b> &rarr; <b>Get a copy of your data</b>.</li><li>Select <b>Connections</b> and click <b>Request archive</b> (~10 min).</li><li>Upload <code>Connections.csv</code> below.</li></ol></details>
 <label for="connections_file">LinkedIn Connections CSV (optional)</label><input type="file" id="connections_file" name="connections_file" accept=".csv">
 <details style="margin-top:14px"><summary>Instant Tool: Generate ATS-Optimized Resume Draft Only (No Job Search/Audit)</summary>
-<p style="font-size:.88rem;margin:8px 0">Generates <code>optimized_resume_suggestion.md</code> by merging your Resume PDF and Growth file via Gemini without running the job monitor or weekly audit.</p>
+<p style="font-size:.88rem;margin:8px 0">Preview a draft without saving it or running a workflow. Only applying the draft replaces your active profile.</p>
+<label><input type="checkbox" id="preview_gemini_opt_in" style="width:auto;margin-right:8px">Send sanitized résumé and Growth text to Google Gemini for this preview only</label>
 <label for="quick_gemini_key">Gemini API Key</label>
 <span class="hint">Get a free key at <a href="https://{ai_url}" target="_blank" rel="noopener">{ai_url}</a> &rarr; click <b>Create API key</b>.</span>
 <input id="quick_gemini_key" type="password" placeholder="Paste AIza...">
@@ -303,12 +350,13 @@ button{{padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radi
 <fieldset id="step-3" hidden><legend id="leg-3" tabindex="-1">3. Notification Channel & AI Audit</legend>
 <label for="channel" id="lbl-chan">Notification channel</label>
 <select id="channel" name="channel"><option value="telegram" {"selected" if ch_v == "telegram" else ""}>Telegram (Recommended — @BotFather + @userinfobot)</option><option value="email" {"selected" if ch_v == "email" else ""}>Email (Gmail via App Password)</option></select>
-<details><summary id="ui-help">Help: How to get Telegram Token, Chat ID, Gmail App Password, or Gemini Key</summary><ol style="margin:8px 0 0;padding-left:20px;font-size:.9rem"><li><b>Telegram Token:</b> Search <code>@BotFather</code> on Telegram, send <code>/newbot</code>, and copy the token.</li><li><b>Telegram Chat ID:</b> Search <code>@userinfobot</code>, send <code>/start</code>, and copy your numeric <code>Id</code> (click <b>Start</b> on your new bot).</li><li><b>Gmail:</b> Google Account &rarr; <b>Security</b> &rarr; enable <b>2-Step Verification</b> &rarr; search <b>App passwords</b> and generate a 16-char code.</li><li><b>Gemini API (Required):</b> Visit <a href="https://{ai_url}" target="_blank" rel="noopener">{ai_url}</a> to enable Weekly AI Role Discovery &amp; Audit.</li></ol></details>
+<details><summary id="ui-help">Help: How to get Telegram Token, Chat ID, Gmail App Password, or Gemini Key</summary><ol style="margin:8px 0 0;padding-left:20px;font-size:.9rem"><li><b>Telegram Token:</b> Search <code>@BotFather</code> on Telegram, send <code>/newbot</code>, and copy the token.</li><li><b>Telegram Chat ID:</b> Search <code>@userinfobot</code>, send <code>/start</code>, and copy your numeric <code>Id</code> (click <b>Start</b> on your new bot).</li><li><b>Gmail:</b> Google Account &rarr; <b>Security</b> &rarr; enable <b>2-Step Verification</b> &rarr; search <b>App passwords</b> and generate a 16-char code.</li><li><b>Gemini API (optional):</b> Visit <a href="https://{ai_url}" target="_blank" rel="noopener">{ai_url}</a> to enable Weekly AI Role Discovery &amp; Audit.</li></ol></details>
 <label for="cred_id" id="lbl-id">{"Gmail Address" if ch_v == "email" else "Telegram Token (@BotFather)"}</label><input id="cred_id" name="cred_id" type="{"email" if ch_v == "email" else "password"}" required>
 <label for="cred_secret" id="lbl-sec">{"Gmail App Password (16 chars)" if ch_v == "email" else "Telegram Chat ID (@userinfobot)"}</label><input id="cred_secret" name="cred_secret" type="{"password" if ch_v == "email" else "text"}" required>
-<label for="gemini_key" id="lbl-gem">Gemini API Key (Required — powers Weekly AI Role Discovery &amp; Audit)</label>
-<span class="hint" id="h-gem">Powers automated weekly discovery of compatible roles and ATS boards via Gemini. {"[Already configured]" if gem_active else ""}</span>
-<input id="gemini_key" name="gemini_key" type="password" placeholder="Paste AIza..." {"" if gem_active else "required"}>
+<label><input type="checkbox" name="{GEMINI_OPT_IN_FIELD}" value="1" {"checked" if gem_active else ""} style="width:auto;margin-right:8px"><span id="lbl-gem-consent">{html.escape(gem_text['gem_consent'])}</span></label>
+<label for="gemini_key" id="lbl-gem">{html.escape(gem_text['gem'])}</label>
+<span class="hint" id="h-gem">{html.escape(gem_text['h_gem'])}</span>
+<input id="gemini_key" name="gemini_key" type="password" placeholder="Paste AIza...">
 <label for="github_pat" id="lbl-pat">{html.escape(gh_text['pat_label'])}</label>
 <span class="hint" id="h-pat">{html.escape(gh_text['pat_hint'])}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">
@@ -344,11 +392,14 @@ class SetupHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
 
-    def _json_error(self, status: int, message: str) -> None:
+    def _json_response(self, status: int, data: dict) -> None:
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(json.dumps({"error": message}).encode())
+        self.wfile.write(json.dumps(data).encode())
+
+    def _json_error(self, status: int, message: str) -> None:
+        self._json_response(status, {"error": message})
 
     def _deny(self, *, as_json=False):
         # Choose public UI copy without reading the saved profile.
@@ -428,98 +479,65 @@ class SetupHandler(BaseHTTPRequestHandler):
             b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + raw_b
         )
 
-        if self.path == "/preview-roles":
-            try:
-                p_files = {
-                    p.get_param("name", header="content-disposition"): (filename, _upload_payload(p))
-                    for p in msg.iter_parts()
-                    if (filename := p.get_filename())
-                }
-                full_txt = ""
-                if "cv_file" in p_files and p_files["cv_file"][0]:
-                    full_txt = validate_and_extract_upload(*p_files["cv_file"][::-1])
-                    if "growth_file" in p_files and p_files["growth_file"][0]:
-                        full_txt += "\n\n## Growth\n" + validate_and_extract_upload(*p_files["growth_file"][::-1])
-                    with open("sanitized_resume.md", "w", encoding="utf-8") as f:
-                        f.write("# Sanitized Professional Profile\n\n" + full_txt + "\n")
-                elif os.path.exists("sanitized_resume.md"):
-                    full_txt = open("sanitized_resume.md", encoding="utf-8").read()
-                conns = {}
-                if "connections_file" in p_files and p_files["connections_file"][0]:
-                    conns = parse_linkedin_connections_csv(*p_files["connections_file"][::-1])
-                    with open(".preview_connections.json", "w", encoding="utf-8") as f:
-                        json.dump(conns, f)
-                roles = extract_recent_roles(full_txt)
-                summary = f"Loaded {len(roles)} suggested roles & {len(conns)} LinkedIn companies (PII stripped)."
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"roles": roles, "summary": summary}).encode())
-                return
-            except ValueError as err:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(err)}).encode())
-                return
-
-        if self.path == "/optimize-resume-only":
-            try:
-                p_fields, p_files = {}, {}
-                for part in msg.iter_parts():
-                    nm, fn = part.get_param("name", header="content-disposition"), part.get_filename()
-                    if fn:
-                        p_files[nm] = (fn, _upload_payload(part))
-                    else:
-                        p_fields[nm] = part.get_content().strip()
-                if "cv_file" in p_files and p_files["cv_file"][0]:
-                    full_txt = validate_and_extract_upload(*p_files["cv_file"][::-1])
-                    if "growth_file" in p_files and p_files["growth_file"][0]:
-                        full_txt += "\n\n## Growth\n" + validate_and_extract_upload(*p_files["growth_file"][::-1])
-                    with open("sanitized_resume.md", "w", encoding="utf-8") as f:
-                        f.write("# Sanitized Professional Profile\n\n" + full_txt + "\n")
-                ok_opt, detail_opt, content_opt = generate_ats_resume_suggestion(p_fields.get("gemini_key", ""))
-                self.send_response(200 if ok_opt else 400)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"message": detail_opt, "content": content_opt}).encode())
-                return
-            except ValueError as err:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(err)}).encode())
-                return
-
+        server = cast(SetupServer, self.server)
         if self.path == "/apply-optimized-resume":
-            if not os.path.exists("optimized_resume_suggestion.md"):
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"message": "No optimized resume found to apply."}).encode())
+            if not server.optimized_preview:
+                self._json_error(400, "No optimized resume preview found to apply.")
                 return
-            with open("optimized_resume_suggestion.md", encoding="utf-8") as f:
-                opt_raw = f.read()
-            safe_opt = validate_and_extract_upload(opt_raw.encode("utf-8"), "optimized_resume_suggestion.md")
+            try:
+                safe_opt = validate_and_extract_upload(
+                    server.optimized_preview.encode("utf-8"), "optimized_resume_suggestion.md", max_chars=RESUME_MAX_CHARS,
+                )
+            except ValueError as err:
+                self._json_error(400, str(err))
+                return
             with open("sanitized_resume.md", "w", encoding="utf-8") as f:
                 f.write(safe_opt + "\n")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(
-                json.dumps(
-                    {"message": "Active profile (sanitized_resume.md) replaced with your ATS-optimized resume!"}
-                ).encode()
-            )
+            server.optimized_preview = ""
+            self._json_response(200, {"message": "Active profile (sanitized_resume.md) replaced with your ATS-optimized resume!"})
             return
 
         fields, files = {}, {}
         for part in msg.iter_parts():
             name, fname = part.get_param("name", header="content-disposition"), part.get_filename()
+            if not isinstance(name, str) or not name:
+                continue
             if fname:
-                files[name] = (fname, _upload_payload(part))
+                files[name] = (_upload_payload(part), fname)
+            elif name == GEMINI_OPT_IN_FIELD and name in fields:
+                fields[name] = ""  # Ambiguous consent is not consent.
             else:
                 fields[name] = part.get_content().strip()
+        gemini_opt_in = fields.get(GEMINI_OPT_IN_FIELD) == "1"
+
+        if self.path == "/preview-roles":
+            try:
+                roles = extract_recent_roles(_read_profile_uploads(files))
+                conns = parse_linkedin_connections_csv(*files["connections_file"]) if "connections_file" in files else {}
+            except ValueError as err:
+                self._json_error(400, str(err))
+                return
+            summary = f"Loaded {len(roles)} suggested roles & {len(conns)} LinkedIn companies (PII stripped)."
+            self._json_response(200, {"roles": roles, "summary": summary})
+            return
+
+        if self.path == "/optimize-resume-only":
+            server.optimized_preview = ""
+            if not gemini_opt_in:
+                self._json_error(400, GEMINI_DISABLED)
+                return
+            try:
+                full_txt = _read_profile_uploads(files)
+            except ValueError as err:
+                self._json_error(400, str(err))
+                return
+            ok_opt, detail_opt, content_opt = generate_ats_resume_suggestion(
+                fields.get("gemini_key", ""), profile_text=full_txt, gemini_opt_in=gemini_opt_in, save_draft=False,
+            )
+            if ok_opt:
+                server.optimized_preview = content_opt
+            self._json_response(200 if ok_opt else 400, {"message": detail_opt, "content": content_opt})
+            return
 
         locale = fields.get("lang", "en-US")
         if locale not in PROVISIONING_STRINGS:
@@ -530,27 +548,19 @@ class SetupHandler(BaseHTTPRequestHandler):
             self._json_error(403, gh_text["pat_denied"])
             return
 
-        prev = json.load(open("user_profile.json", encoding="utf-8")) if os.path.exists("user_profile.json") else {}
-        net_conns = dict(prev.get("network_connections") or {})
-        if os.path.exists(".preview_connections.json"):
-            with open(".preview_connections.json", encoding="utf-8") as f:
-                net_conns = json.load(f)
-            os.remove(".preview_connections.json")
-        if "connections_file" in files and files["connections_file"][0]:
-            net_conns = parse_linkedin_connections_csv(*files["connections_file"][::-1])
-
-        if "cv_file" in files and files["cv_file"][0]:
-            try:
-                full = validate_and_extract_upload(*files["cv_file"][::-1])
-                if "growth_file" in files and files["growth_file"][0]:
-                    full += "\n\n## Growth\n" + validate_and_extract_upload(*files["growth_file"][::-1])
-            except ValueError as err:
-                self._json_error(400, str(err))
-                return
+        prev = _read_saved_profile()
+        try:
+            net_conns = (
+                parse_linkedin_connections_csv(*files["connections_file"])
+                if "connections_file" in files else dict(prev.get("network_connections") or {})
+            )
+            full = _read_profile_uploads(files)
+        except ValueError as err:
+            self._json_error(400, str(err))
+            return
+        if "cv_file" in files or "growth_file" in files:
             with open("sanitized_resume.md", "w", encoding="utf-8") as f:
-                f.write("# Sanitized Professional Profile\n\n" + full + "\n")
-        else:
-            full = open("sanitized_resume.md", encoding="utf-8").read() if os.path.exists("sanitized_resume.md") else ""
+                f.write(full + "\n")
 
         titles = [x.strip().lower() for x in fields.get("titles", "").split(",") if x.strip()]
         geo, freq = fields.get("geo", "Worldwide"), fields.get("freq", "1x")
@@ -559,15 +569,14 @@ class SetupHandler(BaseHTTPRequestHandler):
         start_h, end_h = int(fields.get("start_hour") or 6), int(fields.get("end_hour") or 22)
 
         update_schedule_cron(freq)
-        gemini_enabled = bool(gkey or prev.get("gemini_enabled"))
-        toggle_audit_schedule(gemini_enabled)
+        toggle_audit_schedule(gemini_opt_in)
         ok_msg = test_email(cid, csec.replace(" ", "")) if ch == "email" else test_telegram(cid, csec)
         sec = (
             {"GMAIL_USER": cid, "GMAIL_APP_PASSWORD": csec.replace(" ", "")}
             if ch == "email"
             else {"TELEGRAM_TOKEN": cid, "TELEGRAM_CHAT_ID": csec}
         )
-        if gkey:
+        if gemini_opt_in and gkey:
             sec["GEMINI_API_KEY"] = gkey
 
         profile_payload = {
@@ -584,7 +593,7 @@ class SetupHandler(BaseHTTPRequestHandler):
             "start_hour": start_h,
             "end_hour": end_h,
             "senior_only": bool(fields.get("senior_only")),
-            "gemini_enabled": gemini_enabled,
+            GEMINI_OPT_IN_FIELD: gemini_opt_in,
             "experience_years": infer_experience_and_skills(full),
             "network_connections": net_conns,
             "language": locale,
@@ -594,11 +603,12 @@ class SetupHandler(BaseHTTPRequestHandler):
 
         wfs = []
         if fields.get("run_now") == "1":
-            wfs = ["job_monitor.yml", "weekly_audit.yml"] if gemini_enabled else ["job_monitor.yml"]
+            wfs = ["job_monitor.yml", "weekly_audit.yml"] if gemini_opt_in else ["job_monitor.yml"]
         opt_msg = ""
-        if fields.get("optimize_resume"):
-            _, detail_opt, _ = generate_ats_resume_suggestion(gkey or os.environ.get("GEMINI_API_KEY", ""))
-            opt_msg = detail_opt
+        if fields.get("optimize_resume") == "1":
+            opt_msg = GEMINI_DISABLED
+            if gemini_opt_in:
+                _, opt_msg, _ = generate_ats_resume_suggestion(gkey, profile_text=full, gemini_opt_in=gemini_opt_in)
 
         msg_sec = gh_text["pat_manual"]
         if token:

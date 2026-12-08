@@ -8,6 +8,7 @@ import requests
 from email.message import EmailMessage
 from core_setup import (
     MAX_UPLOAD_BYTES,
+    RESUME_MAX_CHARS,
     validate_and_extract_upload,
     extract_recent_roles,
     verify_private_repo_guard,
@@ -17,8 +18,31 @@ from core_setup import (
 )
 from i18n import STRINGS
 from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
+from resume_optimizer import GEMINI_OPT_IN_FIELD
 
 PROTO = "https://"
+
+GEMINI_SETUP_STRINGS = {
+    "en-US": {
+        "gem": "Gemini API key (optional)",
+        "h_gem": "AI features send sanitized résumé and Growth text, plus weekly audit data, to Google Gemini.",
+        "gem_consent": "Enable Gemini for weekly role suggestions and résumé drafting",
+    },
+    "pt-BR": {
+        "gem": "Chave da API do Gemini (opcional)",
+        "h_gem": (
+            "A IA envia currículo e realizações sanitizados, além de dados da auditoria, ao Google Gemini."
+        ),
+        "gem_consent": "Ativar Gemini para sugestões semanais de cargos e elaboração de currículos",
+    },
+    "es-MX": {
+        "gem": "Clave de la API de Gemini (opcional)",
+        "h_gem": (
+            "La IA envía textos saneados del currículum y los logros, además de datos de auditoría, a Google Gemini."
+        ),
+        "gem_consent": "Activar Gemini para sugerencias semanales de puestos y borradores de currículum",
+    },
+}
 
 
 def read_and_sanitize_doc(file_path: str) -> str:
@@ -26,7 +50,7 @@ def read_and_sanitize_doc(file_path: str) -> str:
     if not p or not os.path.exists(p):
         return ""
     with open(p, "rb") as f:
-        return validate_and_extract_upload(f.read(MAX_UPLOAD_BYTES + 1), p)
+        return validate_and_extract_upload(f.read(MAX_UPLOAD_BYTES + 1), p, max_chars=RESUME_MAX_CHARS)
 
 
 def infer_profile_keywords(clean_text: str) -> dict[str, int]:
@@ -187,9 +211,12 @@ def run_wizard() -> None:
         if ch == "email"
         else input("Telegram Chat ID (@userinfobot): ").strip()
     )
-    gkey = _read_secret(f"{t['gem']}: ")
+    gem_text = GEMINI_SETUP_STRINGS[lang]
+    print(gem_text["h_gem"])
+    gemini_opt_in = input(f"{gem_text['gem_consent']}? [y/s/N]: ").strip().lower() in ("y", "s")
+    gkey = _read_secret(f"{gem_text['gem']}: ") if gemini_opt_in else ""
     update_schedule_cron(freq)
-    toggle_audit_schedule(bool(gkey))
+    toggle_audit_schedule(gemini_opt_in)
     ok = test_email(cid, csec) if ch == "email" else test_telegram(cid, csec)
     sec = (
         {"GMAIL_USER": cid, "GMAIL_APP_PASSWORD": csec}
@@ -205,7 +232,7 @@ def run_wizard() -> None:
         "target_titles": titles,
         "target_region": geo,
         "frequency": freq,
-        "gemini_enabled": bool(gkey),
+        GEMINI_OPT_IN_FIELD: gemini_opt_in,
         "experience_years": infer_profile_keywords(full),
     }
     with open("user_profile.json", "w", encoding="utf-8") as f:
@@ -216,7 +243,7 @@ def run_wizard() -> None:
         return
     workflows = []
     if input(gh_text["pat_run"]).strip().lower() in ("y", "s"):
-        workflows = ["job_monitor.yml", "weekly_audit.yml"] if gkey else ["job_monitor.yml"]
+        workflows = ["job_monitor.yml", "weekly_audit.yml"] if gemini_opt_in else ["job_monitor.yml"]
     gh = push_secrets_and_trigger(sec, workflows, token=token)
     for message in provisioning_messages(lang, gh):
         print(message)

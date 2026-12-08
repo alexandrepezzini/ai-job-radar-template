@@ -6,11 +6,15 @@ import os
 import re
 import sys
 import tempfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 
-LEGACY_OFFSET = "_tg_offset"
+# Direct script execution puts scripts/, not the repository root, on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from seen_jobs_state import LEGACY_OFFSET, parse_seen_timestamp, retain_seen_jobs
+
+
 JOB_HASH = re.compile(r"[0-9a-f]{64}")
 
 
@@ -35,16 +39,6 @@ def read_json(path):
     return data
 
 
-def timestamp(entry):
-    value = entry.get("ts")
-    if not isinstance(value, str):
-        raise ValueError("invalid seen-job timestamp")
-    parsed = datetime.fromisoformat(value)
-    if parsed.utcoffset() is None:
-        raise ValueError("seen-job timestamp lacks a timezone")
-    return parsed
-
-
 def read_seen(path):
     data = read_json(path)
     if not isinstance(data, dict):
@@ -61,19 +55,34 @@ def read_seen(path):
         ):
             raise ValueError("invalid seen-job entry")
         else:
-            timestamp(entry)
+            if "ts" in entry or "first_seen" not in entry:
+                parse_seen_timestamp(entry.get("ts"))
+            if "first_seen" in entry:
+                parse_seen_timestamp(entry["first_seen"])
     return data
 
 
 def merge_seen(local, remote):
-    result = remote.copy()
-    for key, entry in local.items():
+    now = datetime.now(UTC)
+    # Filter both snapshots before union: an expired copy cannot resurrect a
+    # pruned job, but a newly recorded sighting of that hash can survive.
+    result = retain_seen_jobs(remote, now)
+    for key, entry in retain_seen_jobs(local, now).items():
         if key not in result:
             result[key] = entry
         elif key == LEGACY_OFFSET:
             result[key] = max(entry, result[key])
-        elif timestamp(entry) > timestamp(result[key]):
-            result[key] = entry
+        else:
+            upstream = result[key]
+            local_first = parse_seen_timestamp(entry["first_seen"])
+            upstream_first = parse_seen_timestamp(upstream["first_seen"])
+            first_seen = entry["first_seen"] if local_first < upstream_first else upstream["first_seen"]
+            # Keep the existing newest-ts rule for other record fields, but
+            # never extend a live record's retention window on conflict.
+            newer = entry if parse_seen_timestamp(entry.get("ts", entry["first_seen"])) > parse_seen_timestamp(
+                upstream.get("ts", upstream["first_seen"])
+            ) else upstream
+            result[key] = {**newer, "first_seen": first_seen}
     return result
 
 

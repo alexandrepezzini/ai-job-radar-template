@@ -169,6 +169,7 @@ class WebStage1Tests(unittest.TestCase):
                     "cred_id": secrets["TELEGRAM_TOKEN"],
                     "cred_secret": secrets["TELEGRAM_CHAT_ID"],
                     "gemini_key": secrets["GEMINI_API_KEY"],
+                    "gemini_opt_in": "1",
                     "github_pat": token,
                     "run_now": "1",
                 }
@@ -202,6 +203,7 @@ class WebStage1Tests(unittest.TestCase):
                 files.assert_called_once_with("user_profile.json", "w", encoding="utf-8")
                 profile = "".join(call.args[0] for call in files.return_value.write.call_args_list)
                 self.assertEqual(json.loads(profile)["target_titles"], ["support engineer"])
+                self.assertIs(json.loads(profile)["gemini_opt_in"], True)
                 self.assertNotIn(pat, profile + text)
                 spawn.assert_not_called()
                 handler.rfile.read.assert_called_once_with(len(body))

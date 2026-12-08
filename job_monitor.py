@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as cfg
 from core_setup import enforce_private_actions_guard
 from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
+from seen_jobs_state import retain_seen_jobs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("job_monitor")
@@ -140,10 +141,15 @@ def load_seen_jobs(fp=cfg.SEEN_JOBS_PATH):
         return {}
     try:
         with open(fp, encoding="utf-8") as f:
-            d = json.load(f)
-            return d if isinstance(d, dict) else {}
+            seen = json.load(f)
     except Exception:
         return {}
+    return retain_seen_jobs(seen, datetime.now(UTC)) if isinstance(seen, dict) else {}
+
+
+def seen_job_record(company: str, title: str) -> dict[str, str]:
+    now = datetime.now(UTC).isoformat()
+    return {"company": company, "title": title, "ts": now, "first_seen": now}
 
 
 def save_seen_jobs(seen, fp=cfg.SEEN_JOBS_PATH):
@@ -843,10 +849,10 @@ def run_monitor():
     for fit_pct, h, c, t, j, fit, sal, tz in approved_jobs:
         if use_email:
             email_lines.append(f"[{fit_pct}% FIT] {c} - {t} ({j['location']}) | Salary: {sal} | Apply: {j['url']}")
-            seen[h] = {"company": c, "title": t, "ts": datetime.now(UTC).isoformat()}
+            seen[h] = seen_job_record(c, t)
             sent += 1
         elif tok and cid and send_telegram(tok, cid, j, fit, sal, tz):
-            seen[h] = {"company": c, "title": t, "ts": datetime.now(UTC).isoformat()}
+            seen[h] = seen_job_record(c, t)
             sent += 1
             time.sleep(0.4)
 

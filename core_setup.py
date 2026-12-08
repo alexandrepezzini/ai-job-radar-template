@@ -18,29 +18,167 @@ _GITHUB_REMOTE = re.compile(
 
 
 def sanitize_pii(text: str) -> str:
+    """Best-effort local redaction for resume text, not an anonymization guarantee."""
+    from unicodedata import category, normalize
+
+    def without_marks(value: str) -> str:
+        return "".join(ch for ch in normalize("NFKD", value) if not category(ch).startswith("M"))
+
+    punctuation = str.maketrans("’‐‑–", "'---")
+    candidate_marker = "[CANDIDATE_NAME_REMOVED]"
     lines = [line.strip() for line in (text or "").splitlines()]
-    for idx, line in enumerate(lines[:5]):
-        if line and not line.startswith("#") and 2 <= len(line.split()) <= 5 and re.match(r"^[A-Za-zÀ-ÿ\s.-]+$", line):
-            lines[idx] = "[CANDIDATE_NAME_REMOVED]"
+    headings = {
+        "contact", "top skills", "languages", "certifications", "summary", "experience", "education",
+        "contato", "principais competencias", "idiomas", "certificacoes", "resumo", "experiencia",
+        "formacao academica", "contacto", "aptitudes principales", "certificaciones", "extracto", "educacion",
+        "curriculum vitae", "resume", "professional profile", "sobre mi", "sobre mim", "about me",
+    }
+    non_name_words = set((
+        "skills technical support project management data analytics analysis security cloud machine learning engineer "
+        "engineering developer software administrator analyst consultant specialist manager architect professional "
+        "senior junior staff principal lead systems solutions scrum agile sql server python java javascript linux "
+        "kubernetes incident response active directory site reliability service services network product "
+        "customer success amazon web microsoft azure google platform windows office "
+        "quality assurance business intelligence "
+        "english portuguese spanish ingles portugues espanol native fluent proficiency linkedin github gitlab "
+        "suporte tecnico tecnica engenharia engenheiro engenheira analista sistemas dados seguranca gestao projetos "
+        "desenvolvedor desenvolvedora soporte ingenieria ingeniero ingeniera desarrollador desarrolladora gestion "
+        "proyectos especialista consultor consultora gerente servicio servicios"
+    ).split())
+    particles = {"da", "das", "de", "del", "di", "do", "dos", "du", "la", "las", "los", "van", "von"}
+    non_names = non_name_words | particles
+    letter_word = r"[^\W\d_]+(?:[-'][^\W\d_]+)*\.?"
+    name = ""
+    # A LinkedIn export can place multiple sidebar sections before the candidate's name.
+    for line in lines[:100]:
+        candidate_line = line.lstrip("# ").strip("* ")
+        if candidate_line == candidate_marker:
             break
-    joined = "\n".join(lines)
-    joined = re.sub(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", "[EMAIL_REMOVED]", joined)
-    joined = re.sub(r"\+?\d{1,3}[\s.-]?\(?\d{2,3}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}", "[PHONE_REMOVED]", joined)
-    joined = re.sub(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", "[CPF_REMOVED]", joined)
-    joined = re.sub(r"\b\d{5}-\d{3}\b", "[ZIP_REMOVED]", joined)
-    joined = re.sub(
-        r"\b(?:Rua|Av\.|Avenida|Travessa|Street|St\.|Ave\.|Road|Rd\.|Blvd\.)\s+[^\n,]{3,60}",
-        "[ADDRESS_REMOVED]",
-        joined,
-        flags=re.I,
+        candidate = without_marks(candidate_line).translate(punctuation)
+        words = candidate.split()
+        lower_words = [word.casefold() for word in words]
+        if (
+            not 2 <= len(words) <= 4
+            or " ".join(lower_words).rstrip(".") in headings
+            or all(word.rstrip(".") in non_names for word in lower_words)
+            or not all(re.fullmatch(letter_word, word) for word in words)
+        ):
+            continue
+        capitalized = sum(
+            word[0].isupper() and folded not in particles for word, folded in zip(words, lower_words, strict=True)
+        )
+        if capitalized >= 2 and all(word[0].isupper() or word in particles for word in words):
+            name = " ".join(lower_words)
+            break
+
+    # Redact complete links and identifiers before generic phone/address matching can split them.
+    label_sep = r"[^\S\n]*[.:#°-]?[^\S\n]*"
+    birth_date = (
+        r"(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|"
+        r"\d{1,2}\s+(?:de\s+)?[^\W\d_]+\.?\s+(?:de\s+)?\d{4}|[^\W\d_]+\.?\s+\d{1,2},?\s+\d{4})"
     )
-    joined = re.sub(
-        r"https?://(?:www\.)?(?:linkedin\.com/in|github\.com)/[a-zA-Z0-9_-]+/?",
-        "[PROFILE_URL_REMOVED]",
-        joined,
-        flags=re.I,
+    rules = (
+        (r"[a-z0-9_.+%-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", "[EMAIL_REMOVED]"),
+        (r"(?<![\w./@-])(?:https?://)?(?:www\.)?(?:linkedin\.com/in|github\.com|gitlab\.com)"
+         r"/[\w%+-][^\s<>\[\](){}|,;\"']*", "[PROFILE_URL_REMOVED]"),
+        (rf"(\b(?:date of birth|data de nascimento|fecha de nacimiento|nascimento|dob)\b{label_sep})"
+         rf"{birth_date}\b", r"\1[DOB_REMOVED]"),
+        (rf"(\bCPF\b{label_sep})\d{{11}}\b", r"\1[CPF_REMOVED]"),
+        (r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", "[CPF_REMOVED]"),
+        (rf"(\bCNPJ\b{label_sep})\d{{14}}\b", r"\1[CNPJ_REMOVED]"),
+        (r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b", "[CNPJ_REMOVED]"),
+        (rf"(\bRG\b{label_sep})(?:[a-z]{{2}}[- ]?)?\d{{1,2}}\.?\d{{3}}\.?\d{{3}}[- ]?[\dx]\b",
+         r"\1[RG_REMOVED]"),
+        (r"\b[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d\b", "[CURP_REMOVED]"),
+        (r"\b[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\b", "[RFC_REMOVED]"),
+        (rf"(\bCEP\b{label_sep})\d{{5}}-?\d{{3}}\b", r"\1[ZIP_REMOVED]"),
+        (rf"(\bC\s*\.\s*P\.{label_sep})\d{{5}}\b", r"\1[ZIP_REMOVED]"),
     )
-    return joined.strip()
+    email, profile, *other_rules = [(re.compile(pattern, re.I), replacement) for pattern, replacement in rules]
+    street = (
+        r"(?:Rua|Av\.|Avenida|Travessa|Street|St\.|Ave\.|Road|Rd\.|Blvd\.|Calle|Col\.|Colonia|N[uú]mero|Piso)"
+    )
+    address_field = re.compile(rf"\b{street}[ \t]+[^,;|\[\]\n]*?[^\s,;|\[\]](?=\s*(?:[,;|\[\]]|$))", re.I)
+    address_label = re.compile(rf"\b(?:{street}\s|endere[cç]o\s*:|direcci[oó]n\s*:|address\s*:)", re.I)
+    cep = re.compile(r"\b\d{5}-?\d{3}\b")
+    phone = re.compile(
+        r"(?<![\w+])(?:"
+        r"(?:\+?\d{1,3}[ .-]?)?(?:\(\d{2,3}\)|\d{2,3})[ .-]?\d{4,5}[ .-]?\d{4}|"
+        r"(?:\+?\d{1,3}[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}"
+        r")(?!\w|[.,]\d)"
+    )
+    currency = re.compile(r"(?:[$€£]|\b(?:USD|BRL|MXN|EUR|GBP)\b)[ \t]*$", re.I)
+
+    def redact_link(match: re.Match[str]) -> str:
+        link = match.group()
+        return profile[1] + link[len(link.rstrip(".!?:")):]
+
+    def redact_address(match: re.Match[str]) -> str:
+        # Common technical phrases can contain tokens such as Road or Piso.
+        field = match.group()
+        if re.search(r"\b(?:road map|street address|piso salarial)\b", field, re.I) and not re.search(r"\d", field):
+            return field
+        return "[ADDRESS_REMOVED]"
+
+    sanitized = []
+    previous_line_is_address = False
+    for line in lines:
+        # Do this before email replacement: a profile URL can contain an email inside its query string.
+        line = profile[0].sub(redact_link, line)
+        line = email[0].sub(email[1], line)
+        for pattern, replacement in other_rules:
+            line = pattern.sub(replacement, line)
+        # CEP is ambiguous with salary; require a nearby address cue in the same field,
+        # or a standalone postal code directly after an address line.
+        if previous_line_is_address and cep.fullmatch(line):
+            line = "[ZIP_REMOVED]"
+        else:
+            line = cep.sub(
+                lambda m: "[ZIP_REMOVED]"
+                if address_label.search(re.split(r"[;|]", m.string[max(0, m.start() - 120):m.start()])[-1])
+                and not currency.search(m.string[max(0, m.start() - 16):m.start()])
+                else m.group(),
+                line,
+            )
+        line = phone.sub(
+            lambda m: m.group() if currency.search(m.string[max(0, m.start() - 16):m.start()]) else "[PHONE_REMOVED]",
+            line,
+        )
+        line = address_field.sub(redact_address, line)
+        previous_line_is_address = "[ADDRESS_REMOVED]" in line
+        sanitized.append(line)
+    joined = "\n".join(sanitized).strip()
+    if not name:
+        return joined
+
+    # Map folded text offsets back to the original, including decomposed combining marks.
+    folded_chars = []
+    starts: list[int] = []
+    ends: list[int] = []
+    for index, char in enumerate(joined):
+        folded_char = without_marks(char).casefold().translate(punctuation)
+        if not folded_char and ends:
+            ends[-1] = index + 1
+        folded_chars.append(folded_char)
+        starts.extend([index] * len(folded_char))
+        ends.extend([index + 1] * len(folded_char))
+    folded_text = "".join(folded_chars)
+    words = name.split()
+    parts = {part for part in re.split(r"[\s.'-]+", name) if len(part) >= 3}
+    parts.update(word.rstrip(".") for word in words if len(word.rstrip(".")) >= 3)
+    alternatives = [r"\s+".join(re.escape(word) for word in words)]
+    alternatives.extend(re.escape(part) for part in sorted(parts, key=lambda part: (-len(part), part)))
+    matches = re.compile(r"\[[a-z_]+_removed\]|(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)")
+    chunks: list[str] = []
+    cursor = 0
+    for match in matches.finditer(folded_text):
+        if match.group().startswith("["):
+            continue
+        start, end = starts[match.start()], ends[match.end() - 1]
+        if start >= cursor:
+            chunks.extend((joined[cursor:start], candidate_marker))
+            cursor = end
+    return "".join((*chunks, joined[cursor:]))
 
 
 def sanitize_untrusted_text(text: str, max_chars: int = 8000) -> str:
@@ -147,7 +285,10 @@ def _extract_pdf(raw_bytes: bytes) -> str:
     return result.stdout.decode("utf-8")
 
 
-def validate_and_extract_upload(raw_bytes: bytes, filename: str) -> str:
+RESUME_MAX_CHARS = 60_000
+
+
+def validate_and_extract_upload(raw_bytes: bytes, filename: str, *, max_chars: int = 8000) -> str:
     if len(raw_bytes) > MAX_UPLOAD_BYTES:
         raise ValueError("File exceeds 5 MiB security limit.")
     safe_name = os.path.basename(filename or "").lower()
@@ -159,7 +300,7 @@ def validate_and_extract_upload(raw_bytes: bytes, filename: str) -> str:
         raw = raw_bytes.decode("utf-8", errors="ignore")
     else:
         raise ValueError("Unsupported file extension. Allowed: .pdf, .md, .txt")
-    return sanitize_untrusted_text(sanitize_pii(raw))
+    return sanitize_untrusted_text(sanitize_pii(raw), max_chars=max_chars)
 
 
 def is_safe_public_host(hostname: str) -> bool:

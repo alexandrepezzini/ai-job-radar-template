@@ -25,7 +25,8 @@ class PendingRoleTests(unittest.TestCase):
         )
         self.post = self.enterContext(patch.object(audit.mv.SESSION, "post"))
         titles = ["Support Engineer", "Développeur Réseau", *[f"Existing Role {i}" for i in range(12)]]
-        PROFILE_PATH.write_bytes(json.dumps({"target_titles": titles}, indent=4).encode() + b"\n")
+        fixture = {"target_titles": titles, "gemini_opt_in": True}
+        PROFILE_PATH.write_bytes(json.dumps(fixture, indent=4).encode() + b"\n")
         self.profile_before = PROFILE_PATH.read_bytes()
 
     def reply(self, text):

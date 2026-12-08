@@ -15,8 +15,28 @@ REF = "refs/heads/release/radar"
 A, B, C = (char * 64 for char in "abc")
 
 
+FROZEN_PYTHON = """
+import datetime
+import os
+import runpy
+import sys
+
+class FrozenDateTime(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        instant = cls(2026, 12, 8, 12, tzinfo=datetime.UTC)
+        return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+if sys.argv[1] == "-":  # Let the shell wrapper validate its event normally.
+    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+datetime.datetime = FrozenDateTime
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
 def job(title, ts="2026-12-01T10:00:00+00:00"):
-    return {"company": "Example", "title": title, "ts": ts}
+    return {"company": "Example", "title": title, "ts": ts, "first_seen": "2026-12-01T10:00:00Z"}
 
 
 # No Git executable is reached. The shim simulates tree/blob lookup, a temporary
@@ -119,7 +139,7 @@ class MergeSeenJobsTests(unittest.TestCase):
     def merge(self):
         # Execute the checked-in Python script with temporary fixture paths.
         return subprocess.run(  # noqa: S603
-            [sys.executable, str(MERGE), str(self.local), str(self.remote)],
+            [sys.executable, "-B", "-c", FROZEN_PYTHON, str(MERGE), str(self.local), str(self.remote)],
             capture_output=True,
             check=False,
         )
@@ -140,6 +160,28 @@ class MergeSeenJobsTests(unittest.TestCase):
         self.assertEqual(self.merge().returncode, 0)
         self.assertEqual(self.remote.read_text(), remote)
 
+    def test_merge_keeps_earliest_live_first_seen_and_migrates_legacy_entries(self):
+        earlier = "2026-11-25T05:00:00-03:00"
+        local = {A: {**job("older"), "first_seen": earlier}}
+        remote = {A: job("newer", "2026-12-01T12:00:00Z"), B: {"company": "Example", "title": "legacy"}}
+        remote[B]["ts"] = "2025-01-01T00:00:00Z"
+        self.local.write_text(json.dumps(local))
+        self.remote.write_text(json.dumps(remote))
+
+        self.assertEqual(self.merge().returncode, 0)
+        self.assertEqual(json.loads(self.remote.read_text()), {
+            A: {**remote[A], "first_seen": earlier}, B: {**remote[B], "first_seen": "2026-12-08T12:00:00+00:00"},
+        })
+
+    def test_merge_keeps_fresh_sighting_of_expired_hash(self):
+        fresh = job("concurrent")
+        stale = {**job("stale", "2026-12-01T12:00:00Z"), "first_seen": "2026-09-01T00:00:00Z"}
+        self.local.write_text(json.dumps({A: stale, B: stale}))
+        self.remote.write_text(json.dumps({A: fresh}))
+
+        self.assertEqual(self.merge().returncode, 0)
+        self.assertEqual(json.loads(self.remote.read_text()), {A: fresh})
+
     def test_invalid_inputs_fail_closed_without_logging_values(self):
         invalid = [
             "{oops_private_value",
@@ -150,6 +192,8 @@ class MergeSeenJobsTests(unittest.TestCase):
             '{"wrong-key":{}}',
             json.dumps({A: job("private", "2026-12-01T10:00:00")}),
             json.dumps({A: job("private", "not-a-date")}),
+            json.dumps({A: {**job("private"), "first_seen": "2026-12-01T10:00:00"}}),
+            json.dumps({A: {**job("private"), "first_seen": None}}),
         ]
         for malformed in invalid:
             for left, right in ((malformed, "{}"), ("{}", malformed)):
@@ -181,7 +225,7 @@ class CommitStateTests(unittest.TestCase):
         )
         self.install_mock("git", f"#!{sys.executable}\n{FAKE_GIT}")
         self.install_mock("sleep", "#!/bin/sh\nexit 0\n")
-        (self.bin / "python").symlink_to(sys.executable)
+        self.install_mock("python", f"#!{sys.executable} -B\n{FROZEN_PYTHON}")
         self.env = {
             "PATH": f"{self.bin}{os.pathsep}{os.defpath}",
             "FIXTURE": str(self.fixture),
@@ -240,6 +284,21 @@ class CommitStateTests(unittest.TestCase):
         )
         self.assertEqual((self.checkout / "unrelated.txt").read_text(), "untouched")
         self.assertEqual(json.loads((self.checkout / "seen_jobs.json").read_text()), {A: job("local")})
+
+    def test_retry_does_not_restore_expired_job_and_keeps_new_upstream_job(self):
+        path = "seen_jobs.json"
+        expired = {**job("expired"), "first_seen": "2026-09-01T10:00:00Z"}
+        fresh = {**job("concurrent"), "first_seen": "2026-12-01T10:00:00Z"}
+        self.write("base", path, {A: expired})
+        self.write("local", path, {})
+        self.write("tip1", path, {A: expired})
+        self.write("tip2", path, {A: expired, B: fresh})
+
+        result = self.run_script(path, rejections=1)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads((self.fixture / "candidate1" / path).read_text()), {})
+        self.assertEqual(json.loads((self.fixture / "candidate2" / path).read_text()), {B: fresh})
 
     def test_only_changed_allowlisted_paths_are_added(self):
         report = "weekly_audit_report.md"
