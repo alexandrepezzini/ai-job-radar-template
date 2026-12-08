@@ -1,0 +1,24 @@
+[project]
+name = "ai-job-radar-template"
+version = "2.0.0"
+description = "Serverless remote job discovery, ATS semantic matcher (Okapi BM25 + Bigrams), and Privacy-by-Design career radar."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "CC-BY-4.0" }
+authors = [{ name = "Alexandre Pezzini" }]
+dependencies = [
+    "requests>=2.32.3",
+    "beautifulsoup4>=4.12.3",
+    "pypdf>=4.0.0",
+    "pynacl>=1.5.0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.bandit]
+exclude_dirs = ["tests"]
