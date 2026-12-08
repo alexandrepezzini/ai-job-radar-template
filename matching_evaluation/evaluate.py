@@ -2,9 +2,11 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -148,7 +150,45 @@ def mean(values: list[float | None]) -> float | None:
     return sum(numeric) / len(numeric) if numeric and len(numeric) == len(values) else None
 
 
-def evaluate(repo: Path | None, profiles: Profiles, jobs: Jobs, labels: Labels, split: str) -> dict[str, Any]:
+type RankedWithReferrals = list[tuple[str, float, int, int]]
+
+
+def production_job_hash(company: str, title: str) -> str:
+    # Match the frozen baseline's production identity normalization and JSON serialization.
+    identity = tuple(
+        " ".join("".join(c for c in unicodedata.normalize("NFKD", value.lower())
+                         if not unicodedata.combining(c)).split())
+        for value in (company, title)
+    )
+    return hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+
+
+def sort_ranking(ranking: RankedWithReferrals, jobs: Jobs, *, production_order: bool) -> None:
+    ranking.sort(key=lambda item: item[0])  # Deterministic fallback if production identities coincide.
+    if production_order:
+        ranking.sort(key=lambda item: (
+            item[1], item[3], production_job_hash(jobs[item[0]]["company"], jobs[item[0]]["title"]),
+        ), reverse=True)
+    else:
+        ranking.sort(key=lambda item: (-item[1], -item[3], item[0]))
+
+
+def boundary_tie(ranking: RankedWithReferrals, cutoff: int) -> dict[str, Any] | None:
+    if not 0 < cutoff < len(ranking):
+        return None
+    included, excluded = ranking[cutoff - 1], ranking[cutoff]
+    score, referrals = included[1], included[3]
+    if (score, referrals) != (excluded[1], excluded[3]):
+        return None
+    group_size = sum((item[1], item[3]) == (score, referrals) for item in ranking)
+    return dict(cutoff=cutoff, score=score, referrals=referrals, group_size=group_size,
+                last_included=included[0], first_excluded=excluded[0])
+
+
+def evaluate(
+    repo: Path | None, profiles: Profiles, jobs: Jobs, labels: Labels, split: str, *,
+    production_order: bool = False, include_ties: bool = False,
+) -> dict[str, Any]:
     config, engine, baseline, variant = load_engine(repo)
     pool = sorted(job_id for job_id, job in jobs.items() if job["split"] == split)
     if not pool:
@@ -162,9 +202,10 @@ def evaluate(repo: Path | None, profiles: Profiles, jobs: Jobs, labels: Labels, 
         config.USER_EXPERIENCE_YEARS = profile.get("experience", {})
         config.NETWORK_CONNECTIONS = profile.get("referrals", {})
         rankings: dict[str, Ranking] = {}
+        details: dict[str, RankedWithReferrals] = {}
         for mode, lexical in zip(SCORING_MODES, (baseline, variant), strict=True):
             engine["compute_lexical_overlap"] = lexical
-            ranked_with_referrals = []
+            ranked_with_referrals: RankedWithReferrals = []
             for job_id in pool:
                 label = labels[profile_id, job_id]
                 if label is None:
@@ -174,10 +215,18 @@ def evaluate(repo: Path | None, profiles: Profiles, jobs: Jobs, labels: Labels, 
                 score = fit["fit_percent"]
                 referrals = engine["job_rank_key"](score, job["company"])[1]
                 ranked_with_referrals.append((job_id, score, label, referrals))
-            ranked_with_referrals.sort(key=lambda item: (-item[1], -item[3], item[0]))
+            sort_ranking(ranked_with_referrals, jobs, production_order=production_order)
+            details[mode] = ranked_with_referrals
             rankings[mode] = [(job_id, score, label) for job_id, score, label, _ in ranked_with_referrals]
         volume = sum(score >= threshold for _, score, _ in rankings["baseline"])
         report[profile_id] = {mode: metrics(ranking, threshold, volume) for mode, ranking in rankings.items()}
+        if include_ties:
+            for mode, ranking_details in details.items():
+                report[profile_id][mode]["boundary_ties"] = {
+                    "top_5": boundary_tie(ranking_details, 5),
+                    "top_10": boundary_tie(ranking_details, 10),
+                    "matched_volume": boundary_tie(ranking_details, volume),
+                }
     averages: dict[str, dict[str, Any]] = {}
     for mode in SCORING_MODES:
         group = [entry[mode] for entry in report.values()]
@@ -205,16 +254,60 @@ def evaluate(repo: Path | None, profiles: Profiles, jobs: Jobs, labels: Labels, 
                 overall=averages, ndcg10_delta=delta, gates=gates)
 
 
+def decision(report: dict[str, Any]) -> str:
+    gates = report["gates"]
+    if gates is None:
+        return "insufficient_data"
+    return "meets_gates" if all(gates.values()) else "does_not_meet_gates"
+
+
+def diagnostics(profiles: Profiles, jobs: Jobs, labels: Labels, split: str) -> dict[str, Any]:
+    primary = evaluate(None, profiles, jobs, labels, split, production_order=True, include_ties=True)
+    alternate = evaluate(None, profiles, jobs, labels, split, include_ties=True)
+    company_counts = Counter(
+        normalize(job["company_group"]) for job_id, job in jobs.items()
+        if job["split"] == split and any(labels.get((profile_id, job_id)) is not None for profile_id in profiles)
+    )
+    removed_group = min(company_counts, key=lambda group: (-company_counts[group], group)) if company_counts else None
+    reduced_jobs = {
+        job_id: job for job_id, job in jobs.items()
+        if job["split"] == split and normalize(job["company_group"]) != removed_group
+    }
+    reduced = (
+        evaluate(None, profiles, reduced_jobs, labels, split, production_order=True, include_ties=True)
+        if removed_group is not None and reduced_jobs else None
+    )
+    decisions = dict(
+        production_order=decision(primary),
+        job_id_order=decision(alternate),
+        without_largest_company=decision(reduced) if reduced is not None else "insufficient_data",
+    )
+    return dict(
+        production_order=primary,
+        job_id_order=alternate,
+        company_sensitivity=dict(
+            removed_group=removed_group, eligible_postings=company_counts.get(removed_group, 0) if removed_group else 0,
+            report=reduced,
+        ),
+        decisions=decisions,
+        inconclusive="insufficient_data" in decisions.values() or len(set(decisions.values())) != 1,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profiles", type=Path, default=HERE / "profiles.json")
     parser.add_argument("--jobs", type=Path, required=True)
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--split", choices=SPLITS, required=True)
+    parser.add_argument("--diagnostics", action="store_true", help="Compare tie-breakers and company concentration")
     args = parser.parse_args()
     try:
         profiles, jobs, labels = inputs(args.profiles, args.jobs, args.labels)
-        report = evaluate(None, profiles, jobs, labels, args.split)
+        report = (
+            diagnostics(profiles, jobs, labels, args.split) if args.diagnostics
+            else evaluate(None, profiles, jobs, labels, args.split)
+        )
         print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

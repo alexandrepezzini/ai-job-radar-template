@@ -23,6 +23,14 @@ The demo postings and labels are fictional. Use the demo to check that the evalu
 4. For each profile and job pair, apply the same mandatory eligibility filters before comparing scores. These may include title, region, remote work, pay, shift, and posting age. Record why in `reason`. The evaluator uses these fixed eligibility decisions and does not reapply collection or delivery filters. For ineligible pairs, use `eligible=0` and leave `relevance` blank. For eligible pairs, use `eligible=1` and assign `2` for an immediate alert, `1` for the weekly digest, or `0` for an irrelevant job. Give every pair a short reason without looking at the scores. If two reviewers are available, have them label the pairs independently before resolving disagreements.
 5. Keep the holdout labels separate during calibration. Run the demo command with your own files and `--split calibration` first. Use `--split holdout` only after freezing the alternative and the decision criteria. Save the input files and JSON output from each run locally so you can reproduce the results.
 
+### Track collection and reposts
+
+Copy [`collection_template.csv`](collection_template.csv) to `collection.csv` and keep the completed sheet local. This sheet is for auditing collection, not an evaluator input. Keep the existing `jobs.csv` schema and use the same `job_id` and `company_group` in both files for retained postings.
+
+- Before labeling, record a cutoff date. Use ISO 8601 dates in UTC and set `date_basis` to `published` when the original publication date is verified, or `collected` if only the collection date is known. Leave an unknown `published_at` blank. Keep jobs dated on or before the cutoff in `calibration` and later jobs in `holdout`.
+- Record the original posting ID or stable application URL when available. Put suspected reposts in the same group, verify them manually, and retain only one eligible version of an original posting. Use `notes` to record uncertainty or exclusions. Do not move postings to the wrong side of the date cutoff to fill a split quota.
+- Keep each `company_group` in one split. If two versions or the same company cross splits, exclude the conflicting rows from one split. Report unique postings and the number of profiles separately; profile and posting pairs are not independent observations.
+
 ## Labeling rubric and reviewer disagreement
 
 Judge each fictional profile and job posting pair from the candidate's perspective. Do not view radar scores, extracted skills, rankings, or alert decisions while labeling.
@@ -58,6 +66,19 @@ Judge each fictional profile and job posting pair from the candidate's perspecti
 - `ndcg10` uses a gain of `2^relevance - 1`. It is undefined when no job has a positive relevance grade. `precision5` and `precision10` divide by 5 and 10, respectively, even when there are fewer results. Only grade 2 counts as a hit. Ranking metrics include all eligible jobs, without a fit cutoff.
 - `threshold` counts alerts at the default 40% fit cutoff. `matched_volume` takes the top jobs from each ranking using the number of baseline alerts at 40% for that profile. Both report total alerts, irrelevant alerts (grade 0), and relevant alerts (grade 2). The irrelevant alert rate is `null` when there are no alerts. The overall rate pools alerts across profiles, and the overall ranking metrics give each profile equal weight.
 - On the holdout, consider switching only if Variant A improves nDCG@10 by at least 0.03, does not lower Precision@5, does not increase the irrelevant alert rate at 40%, and finds at least as many grade 2 jobs at matched volume. Even if all criteria pass, check each profile. If a few postings account for most of the gain, expand the pilot before changing production. Do not treat calibration results as confirmation.
+
+## Tie-break and company sensitivity diagnostics
+
+After freezing labels and the evaluation rules, add `--diagnostics` to the evaluator command. For example:
+
+```bash
+python3.12 -B evaluate.py --jobs demo_jobs.csv --labels demo_labels.csv --split calibration --diagnostics
+```
+
+- `production_order` is the primary analysis in this mode. It sorts by rounded fit score, referral count, and the production SHA-256 job hash (all descending). Identical hashes use ascending `job_id` as a deterministic fallback. This reproduces the ranking key, not production collection or deduplication.
+- `job_id_order` uses the kit's usual ascending `job_id` as the final tiebreaker. In both reports, `boundary_ties` shows whether equal rounded fit and referral counts cross the top 5, top 10, or matched-volume cutoffs, with adjacent job IDs and the tied group size. The fixed 40% threshold includes every job with the same qualifying score regardless of rank.
+- `company_sensitivity` reruns both scoring modes using production order after removing the company group with the most distinct postings eligible for at least one profile in that split. Equal company counts are resolved by ascending normalized group name. The baseline alert volume is recalculated on the reduced pool.
+- Treat a change in the gate decision across runs or an `insufficient_data` decision as inconclusive. The diagnostic flags these cases with `inconclusive: true`. The standard output is unchanged when `--diagnostics` is omitted.
 
 ## Scoring checks and future rounds
 

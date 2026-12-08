@@ -11,6 +11,7 @@ uploads/
 !/matching_evaluation/jobs_template.csv
 !/matching_evaluation/labels_template.csv
 !/matching_evaluation/reviewer_labels_template.csv
+!/matching_evaluation/collection_template.csv
 !/matching_evaluation/demo_jobs.csv
 !/matching_evaluation/demo_labels.csv
 *.docx
