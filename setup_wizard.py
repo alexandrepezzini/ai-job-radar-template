@@ -65,7 +65,7 @@ BOT_COMMANDS = [
     {"command": "settings", "description": STRINGS["en-US"]["chat_menu_settings"]},
     {"command": "search", "description": "Trigger immediate job search in the cloud"},
     {"command": "audit", "description": "Run weekly AI funnel audit & role discovery"},
-    {"command": "optimize_resume", "description": "Generate ATS-optimized resume from Growth"},
+    {"command": "optimize_resume", "description": "Generate a resume draft from your saved profile"},
     {"command": "update", "description": STRINGS["en-US"]["chat_menu_update"]},
     {
         "command": "preset",
