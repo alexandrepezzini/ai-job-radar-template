@@ -17,7 +17,7 @@ You need Python 3.12 or later, Git, a GitHub account, and a **private** reposito
    python web_setup.py
    ```
    On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. For terminal setup, use `python setup_wizard.py` instead of `python web_setup.py`.
-2. Open the private setup URL printed in your terminal. Upload a résumé PDF (up to 5 MiB and 15 pages) and, optionally, a Growth or achievements document. Choose your role, region, work hours, and notification channel, then select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
+2. Open the private setup URL printed in your terminal. Upload a résumé PDF (up to 5 MiB and 15 pages) and, optionally, a Growth or achievements document (up to 5 MiB and, for PDFs, 40 pages). Choose your role, region, work hours, and notification channel, then select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
 3. Review `sanitized_resume.md`, `user_profile.json`, and any workflow schedule changes. The wizard never commits or pushes them. Confirm your GitHub destination is private before publishing them yourself. Wait until the profile is on your private copy's default branch before dispatching a workflow.
 4. Close the local wizard when finished. Do not share the setup URL or its token.
 

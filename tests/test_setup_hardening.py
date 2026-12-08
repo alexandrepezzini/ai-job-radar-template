@@ -3,9 +3,10 @@ import io
 import subprocess
 import unittest
 from contextlib import ExitStack
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 import requests
+from pypdf import PdfWriter
 
 import core_setup
 import setup_wizard
@@ -113,6 +114,42 @@ class ProvisioningTests(unittest.TestCase):
 
 
 class PdfDefenseTests(unittest.TestCase):
+    def test_web_pdf_limits_use_the_field_not_the_filename(self):
+        def pdf(pages: int) -> bytes:
+            writer = PdfWriter()
+            for _ in range(pages):
+                writer.add_blank_page(width=200, height=200)
+            with io.BytesIO() as data:
+                writer.write(data)
+                return data.getvalue()
+
+        for field, page_counts, expected_limit in (("cv_file", (15, 22), 15), ("growth_file", (22, 40, 41), 40)):
+            for pages in page_counts:
+                with (
+                    self.subTest(field=field, pages=pages),
+                    patch.object(web_setup.os.path, "exists", return_value=False),
+                ):
+                    upload = {field: (pdf(pages), "same-name.pdf")}
+                    if pages > expected_limit:
+                        with self.assertRaisesRegex(ValueError, f"{expected_limit}-page limit"):
+                            web_setup._read_profile_uploads(upload)
+                    else:
+                        expected_heading = "## Growth" if field == "growth_file" else "# Sanitized Professional Profile"
+                        self.assertIn(expected_heading, web_setup._read_profile_uploads(upload))
+
+    def test_cli_growth_uses_the_same_page_policy(self):
+        fake_pdf = b"%PDF-"
+        with (
+            patch.object(setup_wizard.os.path, "exists", return_value=True),
+            patch("builtins.open", mock_open(read_data=fake_pdf)),
+            patch.object(core_setup, "_extract_pdf", return_value="Example text") as extract,
+        ):
+            setup_wizard.read_and_sanitize_doc("same-name.pdf")
+            extract.assert_called_once_with(fake_pdf, max_pages=15)
+            extract.reset_mock()
+            setup_wizard.read_and_sanitize_doc("same-name.pdf", growth=True)
+            extract.assert_called_once_with(fake_pdf, max_pages=40)
+
     def test_gate_checks_before_starting_worker(self):
         cases = (
             (b"not a PDF", "resume.PDF", "magic"),

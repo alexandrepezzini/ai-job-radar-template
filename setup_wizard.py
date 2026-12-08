@@ -52,12 +52,12 @@ GEMINI_SETUP_STRINGS = {
 }
 
 
-def read_and_sanitize_doc(file_path: str) -> str:
+def read_and_sanitize_doc(file_path: str, *, growth: bool = False) -> str:
     p = os.path.expanduser(file_path.strip().strip("'\""))
     if not p or not os.path.exists(p):
         return ""
     with open(p, "rb") as f:
-        return validate_and_extract_upload(f.read(MAX_UPLOAD_BYTES + 1), p, max_chars=RESUME_MAX_CHARS)
+        return validate_and_extract_upload(f.read(MAX_UPLOAD_BYTES + 1), p, max_chars=RESUME_MAX_CHARS, growth=growth)
 
 
 BOT_COMMANDS = [
@@ -153,7 +153,7 @@ def run_wizard() -> None:
         return
     try:
         full = read_and_sanitize_doc(input(f"1. {t['cv']}: "))
-        gr = read_and_sanitize_doc(input(f"2. {t['gr']}: "))
+        gr = read_and_sanitize_doc(input(f"2. {t['gr']}: "), growth=True)
     except ValueError as err:
         raise SystemExit(str(err)) from None
     if gr:
