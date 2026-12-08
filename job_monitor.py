@@ -10,7 +10,7 @@ from urllib3.util.retry import Retry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as cfg
-from core_setup import is_safe_public_host
+from core_setup import enforce_private_actions_guard, is_safe_public_host
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("job_monitor")
@@ -179,12 +179,9 @@ def analyze_and_validate_schedule(text: str) -> tuple[bool, str]:
 
 def passes_mandatory_filters(title, location, description):
     tl, ll, dl = title.lower(), (location or "").lower(), (description or "").lower()
-    for bad in cfg.EXCLUDE_TITLE_KEYWORDS:
-        pat_bad = (r"(?:^|[^a-z0-9])" + re.escape(bad) + r"(?:$|[^a-z0-9])") if not bad[0].isalnum() else (r"\b" + re.escape(bad) + r"\b")
-        if re.search(pat_bad, tl):
-            return False, f"Blocked: {bad}"
-    if not any(kw in tl for kw in cfg.TITLE_KEYWORDS):
-        return False, "Outside target role scope"
+    title_reason = cfg.title_rejection_reason(title)
+    if title_reason is not None:
+        return False, title_reason
     if cfg.TECH_ANCHORS and not any(re.search(r"\b" + re.escape(ta) + r"\b", dl) for ta in cfg.TECH_ANCHORS):
         return False, "Missing domain technical anchors"
     strict_blocked = cfg.BLOCKED_LOCATIONS + ["us only", "usa only", "united states only", "uk only", "eu only", "emea only", "canada only", "india only", "apac only"]
@@ -206,7 +203,6 @@ def passes_mandatory_filters(title, location, description):
     sok, sinfo = parse_salary_and_validate(description)
     if not sok:
         return False, f"Below minimum salary: {sinfo}"
-    return True, sinfo
     tz_ok, tz_info = analyze_and_validate_schedule(description)
     if not tz_ok:
         return False, tz_info
@@ -238,12 +234,18 @@ def compute_tfidf_cosine(d1, d2):
             score += idf * ((tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * (len(t2) / avgdl))))
     return min(1.0, (score / max_possible) * 1.8) if max_possible > 0 else 0.0
 
-def check_exp(dl, skill):
-    uy = cfg.USER_EXPERIENCE_YEARS.get(skill, 4)
-    esc = re.escape(skill)
-    for pat in (r"(\d+)\+?\s*(?:years|anos)[^.\n]{0,45}\b" + esc + r"\b", r"\b" + esc + r"\b[^.\n]{0,45}(\d+)\+?\s*(?:years|anos)"):
-        m = re.search(pat, dl)
-        if m and int(m.group(1)) > uy + 1:
+def check_exp(dl: str, skill: str) -> bool:
+    user_years = cfg.USER_EXPERIENCE_YEARS.get(skill)
+    if user_years is None:
+        return False
+    terms = [skill, *cfg.SKILL_SYNONYMS.get(skill, [])]
+    skill_pattern = r"\b(?:" + "|".join(re.escape(term) for term in terms) + r")\b"
+    years_pattern = r"\b(\d+)\+?\s*(?:years|anos)\b"
+    for pattern in (
+        years_pattern + r"[^.\n]{0,45}" + skill_pattern,
+        skill_pattern + r"[^.\n]{0,45}" + years_pattern,
+    ):
+        if any(int(match.group(1)) > user_years for match in re.finditer(pattern, dl)):
             return False
     return True
 
@@ -267,8 +269,9 @@ def evaluate_job_fit(title, description):
         elif pat.search(pref_b):
             w = 0.3 * bw
             tot += w
-            earned += w
-            matched.append((sk, w))
+            if cfg.USER_EXPERIENCE_YEARS.get(sk) is not None:
+                earned += w
+                matched.append((sk, w))
     for tc in cfg.COMMON_TECH_REQUIREMENTS:
         if re.search(r"\b" + re.escape(tc) + r"\b", dl) and tc not in cfg.USER_EXPERIENCE_YEARS:
             tot += 0.6
@@ -410,17 +413,6 @@ def fetch_linkedin(q, loc):
             if tm_m and cm_m and um_m:
                 out.append({"source": "LinkedIn", "company": clean_html(cm_m.group(1)), "title": clean_html(tm_m.group(1)), "location": f"Remote - {loc}", "url": um_m.group(1), "description": f"{clean_html(tm_m.group(1))} {clean_html(cm_m.group(1))} Remote {loc}", "published_dt": None})
     return out
-def enforce_private_actions_guard():
-    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REPOSITORY"):
-        repo = os.environ["GITHUB_REPOSITORY"]
-        tok = os.environ.get("GITHUB_TOKEN", "")
-        hdr = {"Authorization": f"token {tok}"} if tok else {}
-        r = safe_get(PROTO + ".".join(["api", "github", "com"]) + f"/repos/{repo}", headers=hdr, timeout=10)
-        if r and r.status_code == 200 and r.json().get("private") is False:
-            for fn in ("sanitized_resume.md", "user_profile.json"):
-                if os.path.exists(fn):
-                    os.remove(fn)
-            raise SystemExit("[ABORTED] Public repository detected in GitHub Actions. Sensitive files purged.")
 
 def send_email_digest(subject: str, body: str) -> bool:
     import smtplib
@@ -489,9 +481,9 @@ def run_monitor():
 
     tasks = []
     with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as ex:
-        for c in cfg.EMPRESAS_GREENHOUSE: tasks.append(ex.submit(fetch_greenhouse, c))
-        for c in cfg.EMPRESAS_LEVER: tasks.append(ex.submit(fetch_lever, c))
-        for c in cfg.EMPRESAS_ASHBY: tasks.append(ex.submit(fetch_ashby, c))
+        for c in cfg.ATS_BOARDS["greenhouse"]: tasks.append(ex.submit(fetch_greenhouse, c))
+        for c in cfg.ATS_BOARDS["lever"]: tasks.append(ex.submit(fetch_lever, c))
+        for c in cfg.ATS_BOARDS["ashby"]: tasks.append(ex.submit(fetch_ashby, c))
         for c in cfg.EMPRESAS_SMARTRECRUITERS: tasks.append(ex.submit(fetch_smartrecruiters, c))
         for w in cfg.WORKDAY_ENDPOINTS: tasks.append(ex.submit(fetch_workday, w))
         for q in cfg.GUPY_SHORT_QUERIES: tasks.append(ex.submit(fetch_gupy, q))

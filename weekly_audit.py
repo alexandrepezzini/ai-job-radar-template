@@ -1,4 +1,4 @@
-import os, re, json, py_compile, urllib.parse, logging
+import os, re, json, logging
 from itertools import islice
 from datetime import datetime, timezone
 from collections import Counter
@@ -6,7 +6,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from bs4 import BeautifulSoup
 import config as cfg
 import job_monitor as mv
-from core_setup import sanitize_untrusted_text
+from ats_registry import MAX_NEW_BOARDS_PER_RUN, load_registry, register_boards, valid_slug
+from core_setup import enforce_private_actions_guard, sanitize_untrusted_text
 from resume_optimizer import resolve_gemini_models
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -38,7 +39,7 @@ def extract_jsonld_jobs(company: str, url: str) -> list:
     return out
 
 def discover_new_ats_boards(raw_jobs: list = None) -> dict:
-    known = {"greenhouse": {x.lower() for x in cfg.EMPRESAS_GREENHOUSE}, "lever": {x.lower() for x in cfg.EMPRESAS_LEVER}, "ashby": {x.lower() for x in cfg.EMPRESAS_ASHBY}}
+    known = _known_ats_boards()
     discovered = {"greenhouse": set(), "lever": set(), "ashby": set()}
     for j in (raw_jobs or []):
         blob = f"{j.get('url', '')} {j.get('description', '')}".lower()
@@ -53,39 +54,55 @@ def discover_new_ats_boards(raw_jobs: list = None) -> dict:
                 discovered["ashby"].add(slug)
     return {k: list(islice(sorted(v), 12)) for k, v in discovered.items() if v}
 
-def auto_register_verified_boards(new_boards: dict) -> list:
-    added = []
-    if not new_boards:
-        return added
-    with open("config.py", encoding="utf-8") as f:
-        tc = f.read()
-    checks = [
-        ("greenhouse", "EMPRESAS_GREENHOUSE", ".".join(["boards-api", "greenhouse", "io"]), "/v1/boards/{slug}/jobs"),
-        ("lever", "EMPRESAS_LEVER", ".".join(["api", "lever", "co"]), "/v0/postings/{slug}?mode=json"),
-        ("ashby", "EMPRESAS_ASHBY", ".".join(["api", "ashbyhq", "com"]), "/posting-api/job-board/{slug}"),
-    ]    
-    for ats_key, var_name, host, path_tpl in checks:
-        for slug in new_boards.get(ats_key, []):
-            if f'"{slug}"' in tc.lower():
+BOARD_CHECKS = {
+    "greenhouse": ("boards-api.greenhouse.io/v1/boards/{slug}/jobs", "title"),
+    "lever": ("api.lever.co/v0/postings/{slug}?mode=json", "text"),
+    "ashby": ("api.ashbyhq.com/posting-api/job-board/{slug}", "title"),
+}
+
+
+def _known_ats_boards() -> dict[str, set[str]]:
+    registry = load_registry()
+    return {ats: set(cfg.ATS_BOARDS[ats]) | set(registry[ats]) for ats in BOARD_CHECKS}
+
+
+def _board_has_matching_title(ats: str, url: str, title_key: str) -> bool:
+    response = mv.safe_get(url, timeout=10)
+    if not response or response.status_code != 200:
+        return False
+    try:
+        data = response.json()
+    except ValueError:
+        return False
+    jobs = data if ats == "lever" else data.get("jobs") if isinstance(data, dict) else None
+    if not isinstance(jobs, list):
+        return False
+    for job in jobs:
+        if not isinstance(job, dict) or job.get("isListed") is False:
+            continue
+        title = job.get(title_key)
+        if isinstance(title, str) and title.strip() and cfg.title_rejection_reason(title) is None:
+            return True
+    return False
+
+
+def auto_register_verified_boards(new_boards: dict[str, list[str]]) -> list[str]:
+    if not new_boards or not cfg.TITLE_KEYWORDS:
+        return []
+    known = _known_ats_boards()
+    verified: dict[str, list[str]] = {}
+    count = 0
+    for ats, (url_template, title_key) in BOARD_CHECKS.items():
+        for slug in new_boards.get(ats, []):
+            if not valid_slug(slug) or slug in known[ats]:
                 continue
-            r = mv.safe_get(PROTO + host + path_tpl.format(slug=slug), timeout=10)
-            if not r or r.status_code != 200:
-                continue
-            try:
-                data = r.json()
-                has_jobs = bool(data.get("jobs") if isinstance(data, dict) else data)
-            except Exception:
-                has_jobs = False
-            if has_jobs:
-                new_tc, n = re.subn(rf"({var_name}\s*=\s*\[[^\]]+?)(\])", rf'\1, "{slug}"\2', tc, count=1, flags=re.S)
-                if n == 1:
-                    tc = new_tc
-                    added.append(f"{ats_key}:{slug}")
-    if added:
-        with open("config.py", "w", encoding="utf-8") as f:
-            f.write(tc)
-        py_compile.compile("config.py", doraise=True)
-    return added
+            known[ats].add(slug)
+            if _board_has_matching_title(ats, PROTO + url_template.format(slug=slug), title_key):
+                verified.setdefault(ats, []).append(slug)
+                count += 1
+                if count >= MAX_NEW_BOARDS_PER_RUN:
+                    return register_boards(verified)
+    return register_boards(verified) if verified else []
     
 def analyze_with_gemini(report_md: str) -> str:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -131,12 +148,13 @@ def analyze_with_gemini(report_md: str) -> str:
     return ""
 
 def run_weekly_audit():
+    enforce_private_actions_guard()
     cfg.load_runtime_profile()
     tasks = []
     with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as ex:
-        for c in cfg.EMPRESAS_GREENHOUSE: tasks.append(ex.submit(mv.fetch_greenhouse, c))
-        for c in cfg.EMPRESAS_LEVER: tasks.append(ex.submit(mv.fetch_lever, c))
-        for c in cfg.EMPRESAS_ASHBY: tasks.append(ex.submit(mv.fetch_ashby, c))
+        for c in cfg.ATS_BOARDS["greenhouse"]: tasks.append(ex.submit(mv.fetch_greenhouse, c))
+        for c in cfg.ATS_BOARDS["lever"]: tasks.append(ex.submit(mv.fetch_lever, c))
+        for c in cfg.ATS_BOARDS["ashby"]: tasks.append(ex.submit(mv.fetch_ashby, c))
         for c in cfg.EMPRESAS_SMARTRECRUITERS: tasks.append(ex.submit(mv.fetch_smartrecruiters, c))
         for w in cfg.WORKDAY_ENDPOINTS: tasks.append(ex.submit(mv.fetch_workday, w))
         for q in cfg.GUPY_SHORT_QUERIES: tasks.append(ex.submit(mv.fetch_gupy, q))
@@ -172,7 +190,7 @@ def run_weekly_audit():
     near_misses.sort(key=lambda x: x[0], reverse=True)
     new_boards = discover_new_ats_boards(raw_jobs)
     auto_added = auto_register_verified_boards(new_boards)
-    md_lines = [f"# Weekly Funnel Audit & ATS Discovery Report ({datetime.now(timezone.utc).strftime('%Y-%m-%d')})", f"\n- **Total unique postings analyzed:** {len(seen_round)}", f"- **Active sources:** {dict(by_source)}", f"- **Recorded rate limits:** {dict(mv.RATE_LIMIT_STATS) if mv.RATE_LIMIT_STATS else 'None'}", f"- **Auto-registered ATS boards in config.py:** {auto_added or 'None added in this run'}", "\n## 1. Top Rejection Reasons"]
+    md_lines = [f"# Weekly Funnel Audit & ATS Discovery Report ({datetime.now(timezone.utc).strftime('%Y-%m-%d')})", f"\n- **Total unique postings analyzed:** {len(seen_round)}", f"- **Active sources:** {dict(by_source)}", f"- **Recorded rate limits:** {dict(mv.RATE_LIMIT_STATS) if mv.RATE_LIMIT_STATS else 'None'}", f"- **Auto-registered ATS boards in the registry:** {auto_added or 'None added in this run'}", "\n## 1. Top Rejection Reasons"]
     md_lines += [f"- **{r}:** {cnt}" for r, cnt in reasons.most_common(25)] + ["\n## 2. Top 10 Near-Miss Jobs (High Semantic Match)"]
     md_lines += [f"- **{c} - {t}** (`{loc}`) | Reason: `{motivo}` | [Link]({u})" for sc, c, t, loc, motivo, u in islice(near_misses, 10)] + ["\n## 3. Newly Discovered ATS Boards"]
     md_lines += [f"- **{ats.capitalize()}:** `{', '.join(slugs)}`" for ats, slugs in new_boards.items()] if new_boards else ["- No new ATS slugs outside current watchlist this week."]
@@ -190,7 +208,7 @@ def run_weekly_audit():
         health_txt = f"[ALERT] Zero-result sources: {', '.join(zero_sources)}" if zero_sources else "[OK] All primary sources active"
         r_name, r_cnt = next(iter(reasons.most_common(1)), ("N/A", 0))
         boards_txt = "\n".join(f"- {k.capitalize()}: {', '.join(islice(v, 5))}" for k, v in new_boards.items()) or "- No new boards detected"
-        auto_txt = f"\nAuto-registered in config.py: {', '.join(auto_added)}" if auto_added else ""
+        auto_txt = f"\nAuto-registered in the ATS registry: {', '.join(auto_added)}" if auto_added else ""
         nm_txt = "\n".join(f"- {c} - {''.join(islice(t, 42))} ({''.join(islice(mot, 45))})" for _, c, t, _, mot, _ in islice(near_misses, 4)) or "- No borderline roles"
         msg = f"WEEKLY FUNNEL AUDIT & ATS DISCOVERY\nAnalyzed: {len(seen_round)} unique postings\nHealth: {health_txt}\nTop filter: {r_name} ({r_cnt}){auto_txt}\n\nNear-Miss Jobs:\n{nm_txt}\n\nNewly Discovered ATS Boards:\n{boards_txt}\n\nFull report saved to weekly_audit_report.md on GitHub." + (f"\n\nAI ARCHITECT RECOMMENDATIONS:\n{ai_advice[:900]}" if ai_advice else "")
         mv.SESSION.post(PROTO + "api.telegram.org" + f"/bot{tok}/sendMessage", json={"chat_id": cid, "text": msg, "disable_web_page_preview": True}, timeout=15)

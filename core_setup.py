@@ -1,10 +1,16 @@
-import os, re, io, json, base64, socket, ipaddress, smtplib, subprocess
+import os, re, io, json, base64, socket, ipaddress, smtplib, subprocess, sys
 from email.message import EmailMessage
 import requests
 from pypdf import PdfReader
 from nacl import encoding, public
 
+from i18n import PRIVACY_STRINGS
+
 PROTO = "https://"
+GITHUB_API = "https://api.github.com"
+TEMPLATE_REPO = "alexandrepezzini/ai-job-radar-template"
+_REPO_NAME = r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+?"
+_GITHUB_REMOTE = re.compile(rf"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)({_REPO_NAME})(?:\.git)?", re.IGNORECASE)
 
 def sanitize_pii(text: str) -> str:
     lines = [l.strip() for l in (text or "").splitlines()]
@@ -66,29 +72,69 @@ def is_safe_public_host(hostname: str) -> bool:
     except Exception:
         return False
 
-def get_github_repo_and_token():
+def get_github_repo_and_token() -> tuple[str, str]:
     try:
-        remote = subprocess.check_output(["git", "remote", "get-url", "origin"], stderr=subprocess.DEVNULL).decode().strip()
-        m = re.search(r"github\.com[:/]([^/]+/[^/.]+)", remote)
-        repo = m.group(1) if m else ""
-        cred = subprocess.check_output(["git", "credential", "fill"], input=b"protocol=https\nhost=github.com\n\n", stderr=subprocess.DEVNULL).decode()
-        tok = next((l.split("=", 1)[1] for l in cred.splitlines() if l.startswith("password=")), "")
+        remote = subprocess.check_output(
+            ["git", "remote", "get-url", "origin"], stderr=subprocess.DEVNULL, timeout=5,
+        ).decode().strip()
+        match = _GITHUB_REMOTE.fullmatch(remote)
+        if not match:
+            return "", ""
+        repo = match.group(1)
+        cred = subprocess.check_output(
+            ["git", "credential", "fill"],
+            input=f"protocol=https\nhost=github.com\npath={repo}.git\n\n".encode(),
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        ).decode()
+        tok = next((line.split("=", 1)[1] for line in cred.splitlines() if line.startswith("password=")), "")
         return repo, tok
-    except Exception:
+    except (OSError, UnicodeError, subprocess.SubprocessError):
         return "", ""
 
-def verify_private_repo_guard() -> bool:
-    repo, tok = get_github_repo_and_token()
-    if not repo or "alexandrepezzini/ai-job-radar-template" in repo:
-        return True
+
+def _github_repo_is_private(repo: str, token: str) -> bool:
+    if (not re.fullmatch(_REPO_NAME, repo) or repo.rsplit("/", 1)[-1] in (".", "..")
+            or repo.lower() == TEMPLATE_REPO or not token.strip()):
+        return False
     try:
-        hdr = {"Authorization": f"token {tok}"} if tok else {}
-        r = requests.get(PROTO + ".".join(["api", "github", "com"]) + f"/repos/{repo}", headers=hdr, timeout=8)
-        if r.status_code == 200:
-            return r.json().get("private") is True
+        response = requests.get(
+            f"{GITHUB_API}/repos/{repo}",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            timeout=10,
+            allow_redirects=False,
+        )
+        if response is None or response.status_code != 200:
+            return False
+        data = response.json()
+        return (isinstance(data, dict) and data.get("private") is True
+                and data.get("visibility", "private") == "private")
+    except (requests.RequestException, ValueError):
         return False
-    except Exception:
-        return False
+
+
+def _privacy_message(key: str) -> None:
+    locale = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG", "")
+    locale = locale.split(".", 1)[0].replace("_", "-")
+    print(PRIVACY_STRINGS.get(locale, PRIVACY_STRINGS["en-US"])[key], file=sys.stderr)
+
+
+def enforce_private_actions_guard() -> None:
+    """Stop an Actions run before touching private data unless GitHub confirms a private copy."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    if not _github_repo_is_private(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")):
+        _privacy_message("privacy_guard_abort")
+        raise SystemExit(2)
+
+
+def verify_private_repo_guard() -> bool:
+    """Allow setup only for an authenticated and confirmed private GitHub origin."""
+    if _github_repo_is_private(*get_github_repo_and_token()):
+        return True
+    _privacy_message("privacy_guard_setup")
+    return False
 
 def update_schedule_cron(freq: str):
     cron_map = {"1x": "17 12 * * *", "2x": "17 12,22 * * *", "weekly": "17 12 * * 1"}

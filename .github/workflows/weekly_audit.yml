@@ -10,29 +10,41 @@ permissions:
 
 jobs:
   audit-funnel:
-    if: github.repository != 'alexandrepezzini/ai-job-radar-template'
+    if: github.repository != 'alexandrepezzini/ai-job-radar-template' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.ref }}
           persist-credentials: true
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: 'pip'
       - run: pip install --no-cache-dir -r requirements.txt playwright && playwright install --with-deps chromium
-      - env:
+      - id: audit
+        if: hashFiles('user_profile.json') != ''
+        env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: test -f user_profile.json && python weekly_audit.py || echo "Profile not configured yet"
-      - run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git status --porcelain weekly_audit_report.md config.py)" ]; then
-            git add weekly_audit_report.md config.py user_profile.json
-            git commit -m "docs: update weekly funnel audit report [skip ci]"
-            git pull --rebase -X ours origin main
-            git push
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python weekly_audit.py
+      - name: Commit audit results
+        if: success() && steps.audit.outcome == 'success'
+        shell: bash
+        run: |
+          # Gemini recommendations can update target_titles in the profile.
+          for path in state/ats_registry.json weekly_audit_report.md user_profile.json; do
+            if [ -n "$(git status --porcelain -- "$path")" ]; then
+              git add -- "$path"
+            fi
+          done
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "docs: update weekly funnel audit results [skip ci]"
+            git pull --rebase origin "$GITHUB_REF"
+            git push origin "HEAD:$GITHUB_REF"
           fi

@@ -1,5 +1,7 @@
 import os, re, json
 
+from ats_registry import load_registry, valid_slug
+
 PROTO = "https://"
 
 MIN_FIT_PERCENT = 40
@@ -125,7 +127,38 @@ TZ_OFFSETS = {
     "MST": -7, "MDT": -6, "PST": -8, "PDT": -7, "IST": 5.5, "JST": 9,
 }
 
+def _merged(base: list[str], extra: list[str]) -> list[str]:
+    return list(dict.fromkeys([*base, *extra]))
+
+
+def _effective_ats_boards(registry: dict[str, list[str]], network_slugs: list[str]) -> dict[str, list[str]]:
+    return {
+        "greenhouse": _merged(EMPRESAS_GREENHOUSE, registry.get("greenhouse", []) + network_slugs),
+        "lever": _merged(EMPRESAS_LEVER, registry.get("lever", [])),
+        "ashby": _merged(EMPRESAS_ASHBY, registry.get("ashby", [])),
+    }
+
+
+ATS_BOARDS = _effective_ats_boards({}, [])
+
+
+def title_rejection_reason(title: str) -> str | None:
+    """Apply the title-only portion of the monitor's mandatory filters."""
+    lower_title = title.lower()
+    for bad in EXCLUDE_TITLE_KEYWORDS:
+        if not bad:
+            continue
+        pattern = (r"\b" + re.escape(bad) + r"\b" if bad[0].isalnum()
+                   else r"(?:^|[^a-z0-9])" + re.escape(bad) + r"(?:$|[^a-z0-9])")
+        if re.search(pattern, lower_title):
+            return f"Blocked: {bad}"
+    if not any(keyword in lower_title for keyword in TITLE_KEYWORDS):
+        return "Outside target role scope"
+    return None
+
+
 def load_runtime_profile(profile_path: str = "user_profile.json") -> dict:
+    global ATS_BOARDS, NETWORK_CONNECTIONS
     global TITLE_KEYWORDS, USER_EXPERIENCE_YEARS, ALLOWED_REMOTE_LOCATIONS
     global ACTIVE_PRESET, EXCLUDE_TITLE_KEYWORDS, TECH_ANCHORS, RESUME_PROFILE_TEXT
     global MIN_FIT_PERCENT, MIN_SALARY_BRL, MIN_SALARY_USD, MAX_JOB_AGE_DAYS
@@ -136,10 +169,21 @@ def load_runtime_profile(profile_path: str = "user_profile.json") -> dict:
         with open("sanitized_resume.md", encoding="utf-8") as f:
             RESUME_PROFILE_TEXT = f.read()
 
-    if not os.path.exists(profile_path):
-        return {}
-    with open(profile_path, encoding="utf-8") as f:
-        prof = json.load(f)
+    try:
+        with open(profile_path, encoding="utf-8") as f:
+            prof = json.load(f)
+    except FileNotFoundError:
+        prof = {}
+
+    registry = load_registry()
+    NETWORK_CONNECTIONS = dict(prof.get("network_connections") or {})
+    network_slugs = [re.sub(r"[^a-z0-9]", "", name.lower()) for name in NETWORK_CONNECTIONS]
+    ATS_BOARDS = _effective_ats_boards(registry, [slug for slug in network_slugs if len(slug) >= 3 and valid_slug(slug)])
+    TITLE_KEYWORDS = [t.strip().lower() for t in prof.get("target_titles", []) if t.strip()]
+    LINKEDIN_BOOLEAN_QUERIES = []
+    GUPY_SHORT_QUERIES = []
+    if not prof:
+        return prof
 
     MIN_FIT_PERCENT = int(prof.get("min_fit_percent", MIN_FIT_PERCENT))
     MIN_SALARY_BRL = int(prof.get("min_salary_brl", MIN_SALARY_BRL))
@@ -158,22 +202,13 @@ def load_runtime_profile(profile_path: str = "user_profile.json") -> dict:
     if prof.get("senior_only", True):
         EXCLUDE_TITLE_KEYWORDS.extend(["junior", "jr", "intern", "estagio", "trainee", "n1", "l1", "tier 1"])
 
-    titles = [t.strip().lower() for t in prof.get("target_titles", []) if t.strip()]
-    if titles:
-        TITLE_KEYWORDS = list(titles)
-        LINKEDIN_BOOLEAN_QUERIES = [" OR ".join(f'"{t.title()}"' for t in titles[:4])]
-        GUPY_SHORT_QUERIES = list(dict.fromkeys([w for t in titles for w in re.findall(r"[a-zA-Z]{4,}", t)]))[:6]
+    if TITLE_KEYWORDS:
+        LINKEDIN_BOOLEAN_QUERIES = [" OR ".join(f'"{t.title()}"' for t in TITLE_KEYWORDS[:4])]
+        GUPY_SHORT_QUERIES = list(dict.fromkeys(w for t in TITLE_KEYWORDS for w in re.findall(r"[a-zA-Z]{4,}", t)))[:6]
 
     if prof.get("experience_years"):
         USER_EXPERIENCE_YEARS = dict(prof["experience_years"])
     if prof.get("target_region"):
         ALLOWED_REMOTE_LOCATIONS = list(dict.fromkeys([prof["target_region"].lower()] + ALLOWED_REMOTE_LOCATIONS))
     
-    global NETWORK_CONNECTIONS
-    if prof.get("network_connections"):
-        NETWORK_CONNECTIONS = dict(prof["network_connections"])
-    for comp_name in NETWORK_CONNECTIONS:
-        slug = re.sub(r"[^a-z0-9]", "", comp_name.lower())
-        if len(slug) >= 3 and slug not in EMPRESAS_GREENHOUSE:
-            EMPRESAS_GREENHOUSE.append(slug)
     return prof

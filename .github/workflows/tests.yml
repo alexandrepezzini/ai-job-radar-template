@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Compile Python entry points
+        run: python -m py_compile *.py
       - run: pip install --no-cache-dir -r requirements.txt ruff bandit
       - run: ruff check . --select=E9,F63,F7,F82
       - run: bandit -r . -x ./tests -lll

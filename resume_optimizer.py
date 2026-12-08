@@ -1,6 +1,6 @@
 import os, logging
 import requests
-from core_setup import sanitize_untrusted_text
+from core_setup import enforce_private_actions_guard, sanitize_untrusted_text
 
 logger = logging.getLogger("resume_optimizer")
 PROTO = "https://"
@@ -26,6 +26,7 @@ def resolve_gemini_models(api_key: str, host: str) -> list[str]:
     return fallbacks
 
 def generate_ats_resume_suggestion(api_key: str = "") -> tuple[bool, str, str]:
+    enforce_private_actions_guard()
     key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
     if not key:
         return False, "GEMINI_API_KEY is missing in environment/Secrets.", ""
