@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          # Use current state when a queued runtime job starts.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
@@ -41,8 +43,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python telegram_commands.py
       - name: Persist authorized Telegram settings changes
-        if: steps.poll.outcome == 'success'
+        # A later acknowledgement can fail after earlier commands were processed.
+        if: ${{ !cancelled() && (steps.poll.outcome == 'success' || steps.poll.outcome == 'failure') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/commit_state.sh 'chore(bot): sync settings via Telegram ChatOps' user_profile.json
+          scripts/commit_state.sh 'chore(bot): sync settings via Telegram ChatOps' \
+            user_profile.json state/pending_roles.json state/chatops_limits.json

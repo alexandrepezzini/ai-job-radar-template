@@ -13,7 +13,7 @@ shift
 paths=()
 for path in "$@"; do
   case "$path" in
-    seen_jobs.json|user_profile.json|weekly_audit_report.md|state/ats_registry.json|state/pending_roles.json) ;;
+    seen_jobs.json|user_profile.json|weekly_audit_report.md|state/ats_registry.json|state/pending_roles.json|state/chatops_limits.json) ;;
     *) fail 'State path is not on the allowlist.' ;;
   esac
   # Bash 3 (used by some local test environments) treats empty arrays specially.

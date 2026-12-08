@@ -1,5 +1,6 @@
 import os
 import logging
+import re
 import requests
 from core_setup import enforce_private_actions_guard, sanitize_untrusted_text
 
@@ -10,21 +11,28 @@ PROTO = "https://"
 def resolve_gemini_models(api_key: str, host: str) -> list[str]:
     fallbacks = ["gemini-3.5-flash", "gemini-3.5", "gemini-3.8-flash", "gemini-3.5-pro"]
     try:
-        r = requests.get(f"{PROTO}{host}/v1beta/models?key={api_key}", timeout=15)
+        r = requests.get(
+            f"{PROTO}{host}/v1beta/models",
+            headers={"x-goog-api-key": api_key},
+            allow_redirects=False,
+            timeout=15,
+        )
         if r.status_code == 200:
             found = []
             for m in r.json().get("models") or []:
                 if "generateContent" in (m.get("supportedGenerationMethods") or []):
-                    name = (m.get("name") or "").replace("models/", "")
-                    if name and "embedding" not in name and "aqa" not in name and "imagen" not in name:
+                    name = (m.get("name") or "").removeprefix("models/")
+                    if re.fullmatch(r"gemini-[a-zA-Z0-9._-]{1,100}", name) and not any(
+                        excluded in name for excluded in ("embedding", "aqa", "imagen")
+                    ):
                         found.append(name)
             flash = [x for x in found if "flash" in x]
             pro = [x for x in found if "pro" in x]
             ordered = list(dict.fromkeys(flash + pro + found + fallbacks))
             if ordered:
                 return ordered[:5]
-    except Exception:
-        # The model-list request is optional and its URL includes the API key.
+    except Exception as exc:
+        logger.warning("Gemini model lookup failed (%s)", type(exc).__name__)
         return fallbacks
     return fallbacks
 
@@ -61,9 +69,15 @@ def generate_ats_resume_suggestion(api_key: str = "") -> tuple[bool, str, str]:
     )
     errors = []
     for model in resolve_gemini_models(key, host):
-        url = f"{PROTO}{host}/v1beta/models/{model}:generateContent?key={key}"
+        url = f"{PROTO}{host}/v1beta/models/{model}:generateContent"
         try:
-            r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=60)
+            r = requests.post(
+                url,
+                headers={"x-goog-api-key": key},
+                json={"contents": [{"parts": [{"text": prompt}]}]},
+                allow_redirects=False,
+                timeout=60,
+            )
             if r.status_code == 200:
                 cands = r.json().get("candidates") or []
                 parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
@@ -74,13 +88,7 @@ def generate_ats_resume_suggestion(api_key: str = "") -> tuple[bool, str, str]:
                         out.write(full_md)
                     return True, f"ATS-optimized resume generated (model: {model})! Review below:", full_md
             else:
-                try:
-                    api_msg = (r.json().get("error") or {}).get("message", "")[:120]
-                except Exception:
-                    # A non-JSON error still has a useful HTTP status.
-                    api_msg = ""
-                err_txt = f"{model}: HTTP {r.status_code} ({api_msg})" if api_msg else f"{model}: HTTP {r.status_code}"
-                errors.append(err_txt)
+                errors.append(f"{model}: HTTP {r.status_code}")
         except Exception as e:
             errors.append(f"{model}: {type(e).__name__}")
     return False, (" | ".join(errors) if errors else "Empty model response"), ""

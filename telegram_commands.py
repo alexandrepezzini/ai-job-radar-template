@@ -1,18 +1,45 @@
 import json
 import logging
 import os
+import re
+import time
+from collections.abc import Callable
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any
 
 import requests
 
 from core_setup import enforce_private_actions_guard
 from i18n import STRINGS
+from role_proposals import MAX_PENDING_ROLES, PENDING_ROLES_PATH as PENDING_ROLES_PATH, validate_role_suggestions
 
 
 logger = logging.getLogger(__name__)
-PROTO = "https://"
 TELEGRAM_API = "https://api.telegram.org"
 RELEASES_URL = "https://github.com/alexandrepezzini/ai-job-radar-template/releases"
+PROFILE_PATH = Path("user_profile.json")
+LIMITS_PATH = Path("state/chatops_limits.json")
 SCHEDULES = {"1x": ((12,), "*"), "2x": ((12, 22), "*"), "weekly": ((12,), "1")}
+PRESETS = ("auto_resume", "support_sre", "software_eng", "cybersecurity", "general_remote")
+ALIASES = {
+    "start": "help", "ajuda": "help", "buscar": "search", "auditoria": "audit",
+    "otimizar_curriculo": "optimize_resume", "atualizar": "update", "cargos": "roles",
+    "regiao": "region", "frequencia": "schedule",
+}
+# Commands without arguments use the command itself as the usage example.
+USAGE = {
+    "status": "", "search": "", "audit": "", "optimize_resume": "", "update": "", "help": "",
+    "preset": " " + "|".join(PRESETS), "roles": " Cloud Security, SRE", "region": " Worldwide",
+    "schedule": " 1x|2x|weekly", "salary_usd": " 4000|4,000|4.000", "salary_brl": " 12000|12,000|12.000",
+    "fit": " 10-95", "age": " 1-90", "timezone": " -12 to +14", "hours": " 6-22",
+    "senior": " on|off", "accept_roles": " 1 3", "reject_roles": "",
+}
+SUPPLIED_ARGS = {command for command, example in USAGE.items() if example}
+DISPATCH = {"search": "job_monitor.yml", "audit": "weekly_audit.yml"}
+LONG_LIMITS = {"update", "optimize_resume"}
+HOURLY_LIMITS = SUPPLIED_ARGS | set(DISPATCH) | {"reject_roles"}
+COMMAND_PATTERN = re.compile(r"/([a-zA-Z0-9_]+)(?:@([a-zA-Z0-9_]{5,32}))?(?=\s|$)")
 
 
 def chat_strings(prof: dict) -> dict[str, str]:
@@ -40,7 +67,7 @@ def safe_reply(tok: str, cid: str, text: str) -> bool:
     try:
         response = requests.post(
             f"{TELEGRAM_API}/bot{tok}/sendMessage",
-            json={"chat_id": cid, "text": text, "link_preview_options": {"is_disabled": True}},
+            json={"chat_id": cid, "text": text[:4000], "link_preview_options": {"is_disabled": True}},
             timeout=12,
             allow_redirects=False,
         )
@@ -53,161 +80,297 @@ def safe_reply(tok: str, cid: str, text: str) -> bool:
     return False
 
 
-def get_updates(tok: str, params: dict) -> list:
+def telegram_get(tok: str, method: str, params: dict) -> object:
     try:
         response = requests.get(
-            f"{TELEGRAM_API}/bot{tok}/getUpdates",
-            params=params,
-            timeout=12,
-            allow_redirects=False,
+            f"{TELEGRAM_API}/bot{tok}/{method}", params=params, timeout=12, allow_redirects=False,
         )
         if response.status_code == 200:
             data = response.json()
-            if isinstance(data, dict) and data.get("ok") is True and isinstance(data.get("result"), list):
-                return data["result"]
+            if isinstance(data, dict) and data.get("ok") is True:
+                return data.get("result")
     except (requests.RequestException, ValueError):
         pass
+    return None
+
+
+def get_updates(tok: str, params: dict) -> list:
+    result = telegram_get(tok, "getUpdates", params)
+    if isinstance(result, list):
+        return result
     raise RuntimeError("Telegram getUpdates did not succeed")
+
+
+def get_bot_username(tok: str) -> str | None:
+    result = telegram_get(tok, "getMe", {})
+    username = result.get("username") if isinstance(result, dict) and result.get("is_bot") is True else None
+    if isinstance(username, str) and re.fullmatch(r"[a-zA-Z0-9_]{5,32}", username):
+        return username.lower()
+    logger.warning("Telegram bot username unavailable")
+    return None
 
 
 def trigger_gh_wf(wf: str) -> bool:
     repo, tok = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")
-    if not (repo and tok):
+    if not tok or not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", repo):
         return False
-    u = PROTO + ".".join(["api", "github", "com"]) + f"/repos/{repo}/actions/workflows/{wf}/dispatches"
+    if repo.endswith(("/.", "/..")) or wf not in DISPATCH.values():
+        return False
     return requests.post(
-        u,
+        f"https://api.github.com/repos/{repo}/actions/workflows/{wf}/dispatches",
         headers={"Authorization": f"token {tok}", "Accept": "application/vnd.github.v3+json"},
         json={"ref": "main"},
         timeout=10,
+        allow_redirects=False,
     ).status_code in (200, 204)
 
 
-def handle_command_text(txt: str, prof: dict) -> tuple[bool, str, str]:
-    cmd = txt.strip()
-    low = cmd.lower()
-    if low == "/status":
-        reply = (
-            f"Status:\n"
-            f"Preset: {prof.get('career_preset', 'auto_resume')}\n"
-            f"Roles: {', '.join(prof.get('target_titles', []))}\n"
-            f"Region: {prof.get('target_region')}\n"
-            f"Schedule: {prof.get('schedule', prof.get('frequency'))}\n"
-            f"Min Salary: USD {prof.get('min_salary_usd', 0)} | BRL {prof.get('min_salary_brl', 0)}\n"
-            f"Min Fit: {prof.get('min_fit_percent', 40)}% | Max Age: {prof.get('max_job_age_days', 30)}d\n"
-            f"UTC: {prof.get('utc_offset', -3)} | Window: "
-            f"{prof.get('start_hour', 6):02d}h-{prof.get('end_hour', 22):02d}h\n"
-            f"Senior Only: {prof.get('senior_only', True)} | LinkedIn Cos: {len(prof.get('network_connections', {}))}"
-        )
-        return False, reply, ""
-    if low in ("/search", "/buscar"):
-        return (
-            False,
-            "Immediate job search triggered!" if trigger_gh_wf("job_monitor.yml") else "Failed to trigger workflow.",
-            "",
-        )
-    if low in ("/audit", "/auditoria"):
-        return (
-            False,
-            "Weekly AI audit triggered!" if trigger_gh_wf("weekly_audit.yml") else "Failed to trigger workflow.",
-            "",
-        )
-    if low in ("/optimize_resume", "/otimizar_curriculo"):
+def write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            tmp_path = Path(handle.name)
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
+def read_json(path: Path, default: Any) -> Any:
+    try:
+        with path.open(encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return default
+
+
+def reserve_rate_limit(command: str) -> bool:
+    if command not in LONG_LIMITS and command not in HOURLY_LIMITS:
+        return True
+    state = read_json(LIMITS_PATH, {})
+    now = int(time.time())
+    if not isinstance(state, dict) or set(state) - (LONG_LIMITS | {"hourly"}):
+        raise ValueError("Invalid ChatOps rate state")
+    for key, times in state.items():
+        limit = 10 if key == "hourly" else 1
+        if not isinstance(times, list) or len(times) > limit or any(type(t) is not int or t < 0 for t in times):
+            raise ValueError("Invalid ChatOps rate timestamps")
+    bucket = command if command in LONG_LIMITS else "hourly"
+    for key in list(state):
+        window = 3600 if key == "hourly" else 86400
+        state[key] = [t for t in state[key] if now - t < window]
+    timestamps = state.setdefault(bucket, [])
+    if len(timestamps) >= (10 if bucket == "hourly" else 1):
+        return False
+    # Charge validated attempts before side effects: an ambiguous failure is never retried automatically.
+    timestamps.append(now)
+    write_json(LIMITS_PATH, state)
+    return True
+
+
+def _short_text(value: str, max_length: int, punctuation: str) -> bool:
+    return (
+        0 < len(value) <= max_length and any(c.isalpha() for c in value)
+        and all(c.isalpha() or c in "0123456789 " + punctuation for c in value)
+    )
+
+
+def _pending_roles() -> list:
+    data = read_json(PENDING_ROLES_PATH, {"suggested_roles": []})
+    if not isinstance(data, dict) or set(data) != {"suggested_roles"}:
+        raise ValueError("Invalid pending roles schema")
+    roles = data["suggested_roles"]
+    if not isinstance(roles, list) or len(roles) > MAX_PENDING_ROLES:
+        raise ValueError("Invalid pending roles list")
+    return roles
+
+
+def _status(prof: dict, strings: dict[str, str]) -> str:
+    roles = prof.get("target_titles", [])
+    network = prof.get("network_connections", {})
+    start = prof.get("start_hour", 6)
+    end = prof.get("end_hour", 22)
+    unset = strings["chat_unset"]
+    return strings["chat_status"].format(
+        preset=prof.get("career_preset") or "auto_resume",
+        roles=", ".join(role for role in roles if isinstance(role, str)) if isinstance(roles, list) else unset,
+        region=prof.get("target_region") or unset,
+        schedule=prof.get("schedule") or prof.get("frequency") or unset,
+        usd=prof.get("min_salary_usd", 0), brl=prof.get("min_salary_brl", 0),
+        fit=prof.get("min_fit_percent", 40), age=prof.get("max_job_age_days", 30),
+        offset=prof.get("utc_offset", -3), start=start if type(start) is int else 6,
+        end=end if type(end) is int else 22,
+        senior=strings["chat_off" if prof.get("senior_only") is False else "chat_on"],
+        network=len(network) if isinstance(network, dict) else 0,
+    )
+
+
+def _profile_changes(command: str, arg: str) -> dict | None:
+    val = arg.lower()
+    if command == "preset" and val in PRESETS:
+        return {"career_preset": val}
+    if command == "roles":
+        roles = [role.strip() for role in arg.split(",")]
+        if len(roles) <= 12 and all(_short_text(role, 60, "- /&+.#()") for role in roles):
+            return {"target_titles": [role.lower() for role in roles]}
+    if command == "region" and _short_text(arg, 100, "-,/.'()"):
+        return {"target_region": arg}
+    if command == "schedule" and val in SCHEDULES:
+        return {"schedule": val, "frequency": val}
+    if command in {"salary_usd", "salary_brl"}:
+        if re.fullmatch(r"(?:[0-9]{1,9}|[1-9][0-9]{0,2}(?P<sep>[,.])[0-9]{3}(?:(?P=sep)[0-9]{3})?)", arg):
+            return {f"min_{command}": int(arg.replace(",", "").replace(".", ""))}
+    if command in {"fit", "age", "timezone"}:
+        key, low, high = {
+            "fit": ("min_fit_percent", 10, 95), "age": ("max_job_age_days", 1, 90),
+            "timezone": ("utc_offset", -12, 14),
+        }[command]
+        pattern = r"[+-]?[0-9]{1,2}" if command == "timezone" else r"[0-9]{1,2}"
+        if re.fullmatch(pattern, arg) and low <= int(arg) <= high:
+            return {key: int(arg)}
+    if command == "hours":
+        match = re.fullmatch(r"([0-9]{1,2})-([0-9]{1,2})", arg)
+        if match:
+            start, end = map(int, match.groups())
+            if start <= 23 and end <= 23:
+                return {"start_hour": start, "end_hour": end}
+    if command == "senior" and val in ("on", "true", "1", "off", "false", "0"):
+        return {"senior_only": val in ("on", "true", "1")}
+    return None
+
+
+def handle_command_text(
+    txt: str, prof: dict, *, reserve: Callable[[str], bool] | None = None,
+) -> tuple[bool, str, str]:
+    """Handle a canonical, authorized command; return profile-changed, reply, and state action."""
+    txt = txt.lstrip(" \t")
+    match = COMMAND_PATTERN.match(txt)
+    if not match or match[2]:
+        return False, "", ""
+    command = ALIASES.get(match[1].lower(), match[1].lower())
+    if command not in USAGE:
+        return False, "", ""
+    strings = chat_strings(prof)
+    invalid = (False, strings["chat_usage"].format(usage=f"/{command}{USAGE[command]}"), "")
+    if len(txt) > 4096 or any(not c.isprintable() and c != "\t" for c in txt):
+        return invalid
+    arg = txt[match.end():].strip(" \t")
+    if bool(arg) != (command in SUPPLIED_ARGS):
+        return invalid
+
+    changes: dict | None = None
+    clear_pending = command in {"accept_roles", "reject_roles"}
+    added_count = 0
+    if clear_pending:
+        indexes: list[int] = []
+        if command == "accept_roles":
+            if not re.fullmatch(r"[1-3](?:[ \t]+[1-3]){0,2}", arg):
+                return invalid
+            indexes = [int(i) - 1 for i in arg.split()]
+            if len(set(indexes)) != len(indexes):
+                return invalid
+        roles = _pending_roles()
+        if not roles:
+            return False, strings["chat_no_pending_roles"], ""
+        if indexes:
+            if max(indexes) >= len(roles):
+                return invalid
+            original = prof.get("target_titles", [])
+            if not isinstance(original, list) or any(not isinstance(role, str) for role in original):
+                raise ValueError("Invalid target titles")
+            selected = [roles[i] for i in sorted(indexes)]
+            added = validate_role_suggestions(selected, original)
+            if len(added) != len(selected):
+                return False, strings["chat_invalid_proposal"], ""
+            added_count = len(added)
+            changes = {"target_titles": [*original, *added]}
+    elif command in SUPPLIED_ARGS:
+        changes = _profile_changes(command, arg)
+        if changes is None:
+            return invalid
+
+    if reserve is not None and not reserve(command):
+        key = "chat_daily_limit" if command in LONG_LIMITS else "chat_hourly_limit"
+        return False, strings[key], ""
+    if clear_pending:
+        if changes is not None:
+            prof.update(changes)
+        key = "chat_roles_accepted" if added_count else "chat_roles_rejected"
+        return changes is not None, strings[key].format(count=added_count), "clear_pending_roles"
+    if changes is not None:
+        changed = any(prof.get(key) != value or type(prof.get(key)) is not type(value)
+                      for key, value in changes.items())
+        prof.update(changes)
+        if command == "schedule":
+            reply = schedule_reply(prof["schedule"], prof)
+        else:
+            field = strings[f"chat_setting_{command}"]
+            value = next(iter(changes.values()))
+            if command == "roles":
+                value = ", ".join(value)
+            elif command == "senior":
+                value = strings["chat_on" if value else "chat_off"]
+            elif command == "hours":
+                value = f"{prof['start_hour']:02d}:00-{prof['end_hour']:02d}:00"
+            elif command == "fit":
+                value = f"{value}%"
+            reply = strings["chat_setting_saved"].format(field=field, value=value)
+        return changed, reply, ""
+    if command == "status":
+        return False, _status(prof, strings), ""
+    if command in DISPATCH:
+        key = f"chat_{command}_requested" if trigger_gh_wf(DISPATCH[command]) else "chat_dispatch_failed"
+        return False, strings[key], ""
+    if command == "optimize_resume":
         from resume_optimizer import generate_ats_resume_suggestion
 
         ok, _detail, _draft = generate_ats_resume_suggestion()
-        # Do not expose the resume draft or raw API error details in Telegram.
         key = "chat_resume_generated" if ok else "chat_resume_failed"
-        return False, chat_strings(prof)[key], ""
-    if low in ("/update", "/atualizar"):
-        return False, chat_strings(prof)["chat_update_manual"].format(url=RELEASES_URL), ""
-    if low.startswith("/preset "):
-        val = cmd[8:].strip().lower()
-        if val in ("auto_resume", "support_sre", "software_eng", "cybersecurity", "general_remote"):
-            prof["career_preset"] = val
-            return True, f"Preset updated: {val}", ""
-    for prefix in ("/roles ", "/cargos "):
-        if low.startswith(prefix):
-            roles = [x.strip().lower()[:60] for x in cmd[len(prefix) :].split(",") if x.strip()][:12]
-            if roles:
-                prof["target_titles"] = roles
-                return True, f"Roles updated: {', '.join(roles)}", ""
-    for prefix in ("/region ", "/regiao "):
-        if low.startswith(prefix):
-            reg = cmd[len(prefix) :].strip()[:100]
-            if reg:
-                prof["target_region"] = reg
-                return True, f"Region updated: {reg}", ""
-    for prefix in ("/schedule ", "/frequencia "):
-        if low.startswith(prefix):
-            freq = cmd[len(prefix) :].strip().lower()
-            if freq in SCHEDULES:
-                reply = schedule_reply(freq, prof)
-                prof["schedule"] = freq
-                prof["frequency"] = freq  # Preserve the setting for existing wizard readers.
-                return True, reply, ""
-    if low.startswith("/salary_usd ") and cmd[12:].strip().isdigit():
-        prof["min_salary_usd"] = int(cmd[12:].strip())
-        return True, f"Min USD salary updated: {prof['min_salary_usd']}", ""
-    if low.startswith("/salary_brl ") and cmd[12:].strip().isdigit():
-        prof["min_salary_brl"] = int(cmd[12:].strip())
-        return True, f"Min BRL salary updated: {prof['min_salary_brl']}", ""
-    if low.startswith("/fit ") and cmd[5:].strip().isdigit():
-        prof["min_fit_percent"] = max(10, min(95, int(cmd[5:].strip())))
-        return True, f"Min ATS fit updated: {prof['min_fit_percent']}%", ""
-    if low.startswith("/age ") and cmd[5:].strip().isdigit():
-        prof["max_job_age_days"] = max(1, min(90, int(cmd[5:].strip())))
-        return True, f"Max job age updated: {prof['max_job_age_days']} days", ""
-    if low.startswith("/timezone "):
-        try:
-            prof["utc_offset"] = max(-12, min(14, int(cmd[10:].strip())))
-            return True, f"UTC offset updated: {prof['utc_offset']}", ""
-        except ValueError:
-            pass
-    if low.startswith("/hours "):
-        parts = cmd[7:].strip().split("-")
-        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-            prof["start_hour"], prof["end_hour"] = int(parts[0]) % 24, int(parts[1]) % 24
-            return True, f"Availability window updated: {prof['start_hour']:02d}:00-{prof['end_hour']:02d}:00", ""
-    if low.startswith("/senior "):
-        val = cmd[8:].strip().lower()
-        if val in ("on", "true", "1", "off", "false", "0"):
-            prof["senior_only"] = val in ("on", "true", "1")
-            return True, f"Senior only updated: {prof['senior_only']}", ""
-    if low in ("/start", "/help", "/ajuda"):
-        return (
-            False,
-            (
-                "Commands:\n/status\n/search\n/audit\n/optimize_resume\n/update\n"
-                "/preset auto_resume|support_sre|software_eng|cybersecurity|general_remote\n"
-                "/roles role1, role2\n/region Worldwide\n/schedule 1x|2x|weekly\n"
-                "/salary_usd 4000\n/salary_brl 12000\n/fit 40\n/age 30\n"
-                "/timezone -3\n/hours 6-22\n/senior on|off"
-            ),
-            "",
-        )
-    return False, "", ""
+        return False, strings[key], ""
+    if command == "update":
+        return False, strings["chat_update_manual"].format(url=RELEASES_URL), ""
+    examples = "\n".join(f"/{name}{arg}" for name, arg in USAGE.items())
+    return False, strings["chat_help"].format(examples=examples), ""
 
 
 def legacy_offset() -> int | None:
     # The job monitor owns this file; ChatOps never updates or migrates it in place.
-    try:
-        with open("seen_jobs.json", encoding="utf-8") as f:
-            state = json.load(f)
-    except FileNotFoundError:
-        return None
+    state = read_json(Path("seen_jobs.json"), {})
     uid = state.get("_tg_offset") if isinstance(state, dict) else None
     return uid + 1 if type(uid) is int and uid >= 0 else None
+
+
+def authorized_text(upd: dict, expected_id: int) -> str | None:
+    if "edited_message" in upd:
+        return None
+    msg = upd.get("message")
+    if not isinstance(msg, dict) or any(
+        key.startswith("forward_") or key in {"is_automatic_forward", "sender_chat"} for key in msg
+    ):
+        return None
+    chat, sender = msg.get("chat"), msg.get("from")
+    if not isinstance(chat, dict) or not isinstance(sender, dict) or chat.get("type") != "private":
+        return None
+    if any(type(identity) is not int or identity != expected_id for identity in (chat.get("id"), sender.get("id"))):
+        return None
+    txt = msg.get("text")
+    return txt.lstrip(" \t") if isinstance(txt, str) else None
 
 
 def process_commands() -> None:
     enforce_private_actions_guard()
     tok = os.environ.get("TELEGRAM_TOKEN", "")
     cid = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-    if not (tok and cid) or not os.path.exists("user_profile.json"):
+    if not tok or not re.fullmatch(r"[1-9][0-9]{0,15}", cid):
         return
-    with open("user_profile.json", encoding="utf-8") as f:
-        prof = json.load(f)
+    prof = read_json(PROFILE_PATH, None)
+    if prof is None:
+        return
+    if not isinstance(prof, dict):
+        raise ValueError("Invalid ChatOps profile")
 
     params = {"timeout": 5}
     offset = legacy_offset()
@@ -220,24 +383,33 @@ def process_commands() -> None:
         if type(uid) is int and uid >= (offset or 0):
             updates.setdefault(uid, upd)
 
+    username: str | None = None
+    looked_up_username = False
+    expected_id = int(cid)
     for uid, upd in sorted(updates.items()):
-        # A higher offset acknowledges all earlier updates. Process in order and
-        # stop on an ambiguous or failed acknowledgement rather than skipping ahead.
+        # Confirm in order before side effects and never skip an ambiguous acknowledgement.
         get_updates(tok, {"offset": uid + 1, "limit": 1, "timeout": 0})
-        msg = upd.get("message")
-        if not isinstance(msg, dict):
-            continue
-        chat = msg.get("chat")
-        txt = msg.get("text")
-        if not isinstance(chat, dict) or str(chat.get("id", "")) != cid or not isinstance(txt, str):
+        txt = authorized_text(upd, expected_id)
+        match = COMMAND_PATTERN.match(txt) if txt is not None else None
+        if txt is None or match is None:
             continue
         try:
+            suffix = match[2]
+            if suffix:
+                if not looked_up_username:
+                    looked_up_username = True
+                    username = get_bot_username(tok)
+                if not username or suffix.lower() != username:
+                    continue
+                txt = f"/{match[1]}{txt[match.end():]}"
             updated_profile = prof.copy()
-            changed, reply, _ = handle_command_text(txt, updated_profile)
+            changed, reply, action = handle_command_text(txt, updated_profile, reserve=reserve_rate_limit)
             if changed:
-                with open("user_profile.json", "w", encoding="utf-8") as f:
-                    json.dump(updated_profile, f, indent=2)
+                write_json(PROFILE_PATH, updated_profile)
                 prof = updated_profile
+            if action == "clear_pending_roles":
+                # Persist this empty sentinel with the profile in the same workflow state commit.
+                write_json(PENDING_ROLES_PATH, {"suggested_roles": []})
         except Exception as exc:
             # Exception messages may contain external responses or credential-bearing URLs.
             logger.warning("Telegram command failed (%s)", type(exc).__name__)

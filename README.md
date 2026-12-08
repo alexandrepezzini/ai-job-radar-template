@@ -24,4 +24,13 @@ flowchart LR
    pip install -r requirements.txt && python web_setup.py
    ```
    *(Prefer the command line? Run `python setup_wizard.py` instead.)*
-3. Upload your LinkedIn/Resume PDF (plus optional Growth/Achievements file), choose your **Career Track Preset** (`Tech Support / SRE`, `Software Engineering`, `Cybersecurity`, or `General Remote`), pick **Telegram** or **Gmail SMTP**, and click **Save & Test**.
+3. Upload your resume PDF (up to 15 pages and 5 MiB) and optional Growth/Achievements file, choose your career track, pick **Telegram** or **Gmail SMTP**, and click **Save & Test**.
+4. Review the generated `sanitized_resume.md`, `user_profile.json`, and any workflow schedule changes. The wizard never commits or pushes them. Confirm your GitHub destination is private before publishing them yourself. Only opt in to an immediate workflow run if the profile is already published on your private repository's `main` branch; otherwise run the workflow manually after publishing.
+
+### Optional GitHub secret provisioning
+
+In GitHub, go to **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Use a short expiry, select only your private copy of this repository, and grant repository permissions **Secrets: Read and write**, **Actions: Read and write**, and **Metadata: Read**.
+
+Enter the token at the CLI's hidden prompt or in the web wizard's optional password field. The wizard does not save it or reuse credentials from your keychain. If any secret write fails, the wizard names the failed secrets and does not dispatch workflows. Successful writes are not rolled back; check the reported results before retrying. Revoke the token when you no longer need it.
+
+Leave the token blank for local setup only. To enable GitHub Actions in that case, add repository secrets under **Settings → Secrets and variables → Actions**: `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` for Telegram, or `GMAIL_USER` and `GMAIL_APP_PASSWORD` for email, plus `GEMINI_API_KEY` if using Gemini. Never put these values in a file you intend to publish.

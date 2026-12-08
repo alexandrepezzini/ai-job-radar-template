@@ -2,10 +2,12 @@ import os
 import re
 import json
 import getpass
+import warnings
 import smtplib
 import requests
 from email.message import EmailMessage
 from core_setup import (
+    MAX_UPLOAD_BYTES,
     validate_and_extract_upload,
     extract_recent_roles,
     verify_private_repo_guard,
@@ -14,6 +16,7 @@ from core_setup import (
     push_secrets_and_trigger,
 )
 from i18n import STRINGS
+from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
 
 PROTO = "https://"
 
@@ -23,7 +26,7 @@ def read_and_sanitize_doc(file_path: str) -> str:
     if not p or not os.path.exists(p):
         return ""
     with open(p, "rb") as f:
-        return validate_and_extract_upload(f.read(), p)
+        return validate_and_extract_upload(f.read(MAX_UPLOAD_BYTES + 1), p)
 
 
 def infer_profile_keywords(clean_text: str) -> dict[str, int]:
@@ -137,17 +140,32 @@ def test_email(user: str, app_pass: str) -> bool:
         return False
 
 
+def _read_secret(prompt: str) -> str:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt).strip()
+        except getpass.GetPassWarning:
+            raise SystemExit("A terminal with hidden input is required for secrets.") from None
+
+
 def run_wizard() -> None:
     lang = {"1": "en-US", "2": "pt-BR", "3": "es-MX"}.get(
         input("Language / Idioma: [1] English | [2] Portugues | [3] Espanol: ").strip(), "en-US"
     )
     t = STRINGS[lang]
     print(f"\n=== {t['title']} ===\n{t['warn']}\n")
-    if not verify_private_repo_guard():
-        print("[PRIVACY GUARD] Public repository detected. Switch to PRIVATE.")
+    gh_text = PROVISIONING_STRINGS[lang]
+    print(gh_text["pat_hint"])
+    token = _read_secret(f"{gh_text['pat_label']}: ")
+    if token and not verify_private_repo_guard(token):
+        print(gh_text["pat_denied"])
         return
-    full = read_and_sanitize_doc(input(f"1. {t['cv']}: "))
-    gr = read_and_sanitize_doc(input(f"2. {t['gr']}: "))
+    try:
+        full = read_and_sanitize_doc(input(f"1. {t['cv']}: "))
+        gr = read_and_sanitize_doc(input(f"2. {t['gr']}: "))
+    except ValueError as err:
+        raise SystemExit(str(err)) from None
     if gr:
         full += "\n\n## Growth & Achievements\n" + gr
     with open("sanitized_resume.md", "w", encoding="utf-8") as f:
@@ -163,13 +181,13 @@ def run_wizard() -> None:
     geo = input(f"5. {t['geo']}: ").strip() or "Worldwide"
     freq = input(f"6. {t['freq']} (1x / 2x / weekly): ").strip() or "1x"
     ch = "email" if input(f"7. {t['chan']} [1] Telegram | [2] Email: ").strip() == "2" else "telegram"
-    cid = input("Gmail: " if ch == "email" else "Telegram Token (@BotFather): ").strip()
+    cid = input("Gmail: ").strip() if ch == "email" else _read_secret("Telegram Token (@BotFather): ")
     csec = (
-        getpass.getpass("Gmail App Password: ").strip().replace(" ", "")
+        _read_secret("Gmail App Password: ").replace(" ", "")
         if ch == "email"
         else input("Telegram Chat ID (@userinfobot): ").strip()
     )
-    gkey = getpass.getpass(f"{t['gem']}: ").strip()
+    gkey = _read_secret(f"{t['gem']}: ")
     update_schedule_cron(freq)
     toggle_audit_schedule(bool(gkey))
     ok = test_email(cid, csec) if ch == "email" else test_telegram(cid, csec)
@@ -192,8 +210,16 @@ def run_wizard() -> None:
     }
     with open("user_profile.json", "w", encoding="utf-8") as f:
         json.dump(prof_data, f, indent=2)
-    gh = push_secrets_and_trigger(sec, ["job_monitor.yml", "weekly_audit.yml"] if gkey else ["job_monitor.yml"])
-    print(f"Notification test: {'OK' if ok else 'Check credentials'} | GitHub Secrets saved: {gh['secrets_saved']}")
+    print(f"Notification test: {'OK' if ok else 'Check credentials'}")
+    if not token:
+        print(gh_text["pat_manual"])
+        return
+    workflows = []
+    if input(gh_text["pat_run"]).strip().lower() in ("y", "s"):
+        workflows = ["job_monitor.yml", "weekly_audit.yml"] if gkey else ["job_monitor.yml"]
+    gh = push_secrets_and_trigger(sec, workflows, token=token)
+    for message in provisioning_messages(lang, gh):
+        print(message)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import subprocess
 import unittest
 from contextlib import ExitStack
 from email.message import Message
@@ -156,37 +157,59 @@ class WebStage1Tests(unittest.TestCase):
         self.assertEqual(status, 405)
         self.assertFalse(any(name.startswith("access-control-allow-") for name in headers))
 
-    def test_same_origin_save_reaches_mocked_provisioning(self):
-        body = b'--form\r\nContent-Disposition: form-data; name="titles"\r\n\r\nSupport Engineer\r\n--form--\r\n'
-        handler = make_handler(
-            "/",
-            [
-                ("Host", HOST),
-                ("Origin", ORIGIN),
-                ("Sec-Fetch-Site", "same-origin"),
-                ("X-Setup-Token", TOKEN),
-                ("Content-Type", "multipart/form-data; boundary=form"),
-                ("Content-Length", str(len(body))),
-            ],
-            body,
-        )
-        with ExitStack() as stack:
-            stack.enter_context(patch.object(web_setup, "verify_private_repo_guard", side_effect=[True, False]))
-            stack.enter_context(patch.object(web_setup.os.path, "exists", return_value=False))
-            stack.enter_context(patch.object(web_setup, "open", mock_open(), create=True))
-            for name in (
-                "update_schedule_cron",
-                "toggle_audit_schedule",
-                "test_telegram",
-                "infer_experience_and_skills",
-            ):
-                stack.enter_context(patch.object(web_setup, name, return_value=None))
-            git = stack.enter_context(patch.object(web_setup.subprocess, "run"))
-            push = stack.enter_context(
-                patch.object(web_setup, "push_secrets_and_trigger", return_value={"secrets_saved": False})
-            )
-            handler.do_POST()
-        self.assertEqual(read_response(handler)[0], 200)
-        push.assert_called_once()
-        git.assert_not_called()
-        handler.rfile.read.assert_called_once_with(len(body))
+    def test_same_origin_save_only_provisions_with_an_explicit_pat(self):
+        pat = "github_pat_mock_fixture"
+        workflows = ["job_monitor.yml", "weekly_audit.yml"]
+        secrets = {"TELEGRAM_TOKEN": "mock-bot", "TELEGRAM_CHAT_ID": "123", "GEMINI_API_KEY": "mock-key"}
+        result = {"secrets_saved": True, "failed_secrets": {}, "triggered": workflows, "failed_workflows": []}
+        for token in ("", pat):
+            with self.subTest(provisioning=bool(token)), ExitStack() as stack:
+                fields = {
+                    "titles": "Support Engineer",
+                    "cred_id": secrets["TELEGRAM_TOKEN"],
+                    "cred_secret": secrets["TELEGRAM_CHAT_ID"],
+                    "gemini_key": secrets["GEMINI_API_KEY"],
+                    "github_pat": token,
+                    "run_now": "1",
+                }
+                body = b"".join(
+                    f'--form\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+                    for key, value in fields.items()
+                ) + b"--form--\r\n"
+                handler = make_handler(
+                    "/",
+                    [
+                        ("Host", HOST),
+                        ("Origin", ORIGIN),
+                        ("Sec-Fetch-Site", "same-origin"),
+                        ("X-Setup-Token", TOKEN),
+                        ("Content-Type", "multipart/form-data; boundary=form"),
+                        ("Content-Length", str(len(body))),
+                    ],
+                    body,
+                )
+                verify = stack.enter_context(patch.object(web_setup, "verify_private_repo_guard", return_value=True))
+                stack.enter_context(patch.object(web_setup.os.path, "exists", return_value=False))
+                files = stack.enter_context(patch.object(web_setup, "open", mock_open(), create=True))
+                for name in ("update_schedule_cron", "toggle_audit_schedule", "test_telegram"):
+                    stack.enter_context(patch.object(web_setup, name))
+                spawn = stack.enter_context(patch.object(subprocess, "Popen"))
+                push = stack.enter_context(patch.object(web_setup, "push_secrets_and_trigger", return_value=result))
+                handler.do_POST()
+
+                status, _, text = read_response(handler)
+                self.assertEqual(status, 200)
+                files.assert_called_once_with("user_profile.json", "w", encoding="utf-8")
+                profile = "".join(call.args[0] for call in files.return_value.write.call_args_list)
+                self.assertEqual(json.loads(profile)["target_titles"], ["support engineer"])
+                self.assertNotIn(pat, profile + text)
+                spawn.assert_not_called()
+                handler.rfile.read.assert_called_once_with(len(body))
+                if token:
+                    verify.assert_called_once_with(pat)
+                    push.assert_called_once_with(secrets, workflows, token=pat)
+                    self.assertIn("Workflows dispatched: job_monitor.yml, weekly_audit.yml.", text)
+                else:
+                    verify.assert_not_called()
+                    push.assert_not_called()
+                    self.assertIn("configure secrets manually", text)

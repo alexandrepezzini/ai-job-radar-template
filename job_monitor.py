@@ -16,36 +16,50 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import Counter
 import requests
 from bs4 import BeautifulSoup
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as cfg
-from core_setup import enforce_private_actions_guard, is_safe_public_host
+from core_setup import enforce_private_actions_guard
+from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("job_monitor")
 PROTO = "https://"
 
 
-def create_session():
-    s = requests.Session()
-    retry = Retry(
-        total=3,
-        backoff_factor=1.2,
-        status_forcelist=tuple((429, 500, 502, 503, 504)),
-        allowed_methods=["GET", "POST"],
-        raise_on_status=False,
-    )
-    ad = HTTPAdapter(max_retries=retry, pool_connections=20, pool_maxsize=20)
-    s.mount("http://", ad)
-    s.mount(PROTO, ad)
-    # User-agent selection does not protect secrets or authenticate requests.
-    s.headers.update({"User-Agent": random.choice(cfg.USER_AGENTS)})  # noqa: S311
-    return s
+ATS_API_HOSTS = {
+    "greenhouse": "boards-api.greenhouse.io",
+    "lever": "api.lever.co",
+    "ashby": "api.ashbyhq.com",
+    "smartrecruiters": "api.smartrecruiters.com",
+    "remoteok": "remoteok.com",
+    "weworkremotely": "weworkremotely.com",
+    "jobicy": "jobicy.com",
+    "remotive": "remotive.com",
+    "himalayas": "himalayas.app",
+    "linkedin": "www.linkedin.com",
+}
+WORKDAY_HOSTS = frozenset({
+    "kyndryl.wd5.myworkdayjobs.com",
+    "servicenow.wd1.myworkdayjobs.com",
+    "paloaltonetworks.wd1.myworkdayjobs.com",
+})
+_SERVICE_HOSTS = WORKDAY_HOSTS | {"api.telegram.org", "generativelanguage.googleapis.com"}
+# Separate content fetching from the exact policy for application POSTs.
+_PUBLIC_CLIENT = DirectHTTPSClient()
+SESSION = DirectHTTPSClient(_SERVICE_HOSTS.__contains__)
 
 
-SESSION = create_session()
+def is_ats_host(provider: str, host: str) -> bool:
+    """Match one source's actual request host, not arbitrary job/application URLs."""
+    if provider == "workday":
+        return host in WORKDAY_HOSTS
+    if provider == "gupy":
+        # Includes portal.gupy.io and job URLs with exactly one tenant label.
+        return host.endswith(".gupy.io") and host.count(".") == 2
+    return ATS_API_HOSTS.get(provider) == host
+
+
 DOMAIN_DELAYS = {
     ".".join(["www", "linkedin", "com"]): (2.8, 4.8),
     "weworkremotely.com": (1.0, 1.8),
@@ -63,15 +77,25 @@ def safe_get(
     headers: dict[str, str] | None = None,
     timeout: float = 15,
     max_retries: int = 3,
+    *,
+    ats: str | None = None,
+    host_policy: HostPolicy | None = None,
+    allow_redirects: bool = True,
+    same_origin: bool = False,
 ) -> requests.Response | None:
-    parsed = urllib.parse.urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme not in ("http", "https") or not is_safe_public_host(host):
+    """Fetch public HTTPS. An ATS or custom host policy is enforced on every hop."""
+    def allowed(host: str) -> bool:
+        return (ats is None or is_ats_host(ats, host)) and (host_policy is None or host_policy(host))
+
+    try:
+        _, host, _ = https_target(url, allowed)
+    except OutboundPolicyError:
         return None
     with _GLOBAL_LOCK:
         lock = _DOMAIN_LOCKS.setdefault(host, threading.Lock())
     min_d, max_d = DOMAIN_DELAYS.get(host, (0.25, 0.65))
-    for attempt in range(max_retries):
+    attempts = min(max_retries, 3)
+    for attempt in range(attempts):
         with lock:
             now = time.monotonic()
             # Throttle jitter is not security-sensitive.
@@ -79,28 +103,35 @@ def safe_get(
             if wait > 0:
                 time.sleep(wait)
             _DOMAIN_LAST_CALL[host] = time.monotonic()
-        req_headers = {"User-Agent": random.choice(cfg.USER_AGENTS)}  # noqa: S311
-        if headers:
-            req_headers.update(headers)
+        req_headers = {}
+        if ats == "linkedin":
+            # Preserve the existing source behavior pending the owner's decision.
+            req_headers["User-Agent"] = random.choice(cfg.USER_AGENTS)  # noqa: S311
+        req_headers.update(headers or {})
+        backoff = min(15.0, (2**attempt) * 4.0)
         try:
-            r = SESSION.get(url, headers=req_headers, timeout=timeout, allow_redirects=False)
-            if r.is_redirect and r.headers.get("Location"):
-                next_u = urllib.parse.urljoin(url, r.headers["Location"])
-                if not is_safe_public_host((urllib.parse.urlparse(next_u).hostname or "").lower()):
-                    return None
-                r = SESSION.get(next_u, headers=req_headers, timeout=timeout, allow_redirects=False)
+            r = _PUBLIC_CLIENT.get(
+                url, headers=req_headers, timeout=timeout, host_policy=allowed,
+                allow_redirects=allow_redirects, same_origin=same_origin,
+            )
+            if r.status_code not in (429, 999, 500, 502, 503, 504):
+                return r
             if r.status_code in (429, 999):
-                RATE_LIMIT_STATS[f"{host}:{r.status_code}"] += 1
-                # Retry jitter is not security-sensitive.
-                backoff = min(30.0, (2**attempt) * 4.0 + random.uniform(1.5, 3.5))  # noqa: S311
-                logger.warning(f"[RATE LIMIT {r.status_code}] {host} - waiting {backoff:.1f}s")
-                time.sleep(backoff)
-                continue
-            return r
-        except Exception as e:
-            if attempt == max_retries - 1:
-                logger.debug(f"[HTTP ERROR] {host}: {type(e).__name__}")
-            time.sleep(1.0 + attempt)
+                with _GLOBAL_LOCK:
+                    RATE_LIMIT_STATS[f"{host}:{r.status_code}"] += 1
+                # Preserve the existing rate-limit backoff for retries, including LinkedIn.
+                backoff = min(30.0, backoff + random.uniform(1.5, 3.5))  # noqa: S311
+                if attempt + 1 < attempts:
+                    logger.warning("[RATE LIMIT %s] %s: waiting %.1fs", r.status_code, host, backoff)
+            elif attempt == attempts - 1:
+                return r
+        except (OutboundPolicyError, requests.exceptions.InvalidHeader):
+            return None
+        except (requests.RequestException, OSError) as exc:
+            if attempt == attempts - 1:
+                logger.warning("[HTTP ERROR] %s: %s", host, type(exc).__name__)
+        if attempt + 1 < attempts:
+            time.sleep(backoff)
     return None
 
 
@@ -398,7 +429,7 @@ def evaluate_job_fit(title, description):
 
 def fetch_greenhouse(comp):
     out = []
-    r = safe_get(PROTO + "boards-api.greenhouse.io" + f"/v1/boards/{comp}/jobs?content=true", timeout=15)
+    r = safe_get(f"{PROTO}{ATS_API_HOSTS['greenhouse']}/v1/boards/{comp}/jobs?content=true", ats="greenhouse")
     if r and r.status_code == 200:
         for it in r.json().get("jobs", []):
             dt = None
@@ -423,7 +454,7 @@ def fetch_greenhouse(comp):
 
 def fetch_lever(comp):
     out = []
-    r = safe_get(PROTO + "api.lever.co" + f"/v0/postings/{comp}?mode=json", timeout=15)
+    r = safe_get(f"{PROTO}{ATS_API_HOSTS['lever']}/v0/postings/{comp}?mode=json", ats="lever")
     if r and r.status_code == 200:
         for it in r.json():
             ms = it.get("createdAt")
@@ -444,7 +475,7 @@ def fetch_lever(comp):
 
 def fetch_ashby(comp):
     out = []
-    r = safe_get(PROTO + ".".join(["api", "ashbyhq", "com"]) + f"/posting-api/job-board/{comp}", timeout=15)
+    r = safe_get(f"{PROTO}{ATS_API_HOSTS['ashby']}/posting-api/job-board/{comp}", ats="ashby")
     if r and r.status_code == 200:
         for it in r.json().get("jobs", []):
             loc = ("Remote - " + it.get("location", "")) if it.get("isRemote") else it.get("location", "")
@@ -465,7 +496,7 @@ def fetch_ashby(comp):
 def fetch_smartrecruiters(comp):
     out = []
     r = safe_get(
-        PROTO + ".".join(["api", "smartrecruiters", "com"]) + f"/v1/companies/{comp}/postings?limit=100", timeout=15
+        f"{PROTO}{ATS_API_HOSTS['smartrecruiters']}/v1/companies/{comp}/postings?limit=100", ats="smartrecruiters"
     )
     if r and r.status_code == 200:
         for it in r.json().get("content", []):
@@ -491,8 +522,8 @@ def fetch_workday(ep):
         r = SESSION.post(
             ep["url"],
             json={"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "Engineer"},
-            headers={"Content-Type": "application/json"},
             timeout=15,
+            host_policy=WORKDAY_HOSTS.__contains__,
         )
         if r.status_code == 200:
             for it in r.json().get("jobPostings", []):
@@ -519,11 +550,12 @@ def fetch_gupy(q):
     r = safe_get(
         f"{PROTO}{portal_host}/vagas?searchTerm={urllib.parse.quote(q)}&workplaceType=remote",
         headers={"Accept": "text/html"},
-        timeout=15,
+        ats="gupy",
+        same_origin=True,
     )
     if r and r.status_code == 200:
         for jurl in list(dict.fromkeys(re.findall(r"https://[a-z0-9-]+\.gupy\.io/job/[A-Za-z0-9_=+-]+", r.text)))[:10]:
-            rj = safe_get(jurl, timeout=10)
+            rj = safe_get(jurl, timeout=10, ats="gupy", same_origin=True)
             if rj and rj.status_code == 200:
                 soup = BeautifulSoup(rj.text, "html.parser")
                 h1 = soup.find("h1")
@@ -544,7 +576,7 @@ def fetch_gupy(q):
 
 def fetch_remoteok():
     out = []
-    r = safe_get(PROTO + "remoteok.com" + "/api", timeout=15)
+    r = safe_get(f"{PROTO}{ATS_API_HOSTS['remoteok']}/api", ats="remoteok")
     if r and r.status_code == 200:
         data = r.json()
         for it in data[1:] if isinstance(data, list) else []:
@@ -565,7 +597,9 @@ def fetch_remoteok():
 
 def fetch_weworkremotely():
     out = []
-    r = safe_get(PROTO + "weworkremotely.com" + "/categories/remote-customer-support-jobs.rss", timeout=15)
+    r = safe_get(
+        f"{PROTO}{ATS_API_HOSTS['weworkremotely']}/categories/remote-customer-support-jobs.rss", ats="weworkremotely"
+    )
     if r and r.status_code == 200:
         soup = BeautifulSoup(r.text, "html.parser")
         for it in soup.find_all("item")[:25]:
@@ -594,7 +628,7 @@ def fetch_weworkremotely():
 
 def fetch_jobicy():
     out = []
-    r = safe_get(PROTO + "jobicy.com" + "/api/v2/remote-jobs?count=50&geo=latam", timeout=15)
+    r = safe_get(f"{PROTO}{ATS_API_HOSTS['jobicy']}/api/v2/remote-jobs?count=50&geo=latam", ats="jobicy")
     if r and r.status_code == 200:
         for it in r.json().get("jobs", []):
             out.append(
@@ -614,7 +648,7 @@ def fetch_jobicy():
 def fetch_remotive():
     out = []
     for cat in ("customer-support", "devops-sysadmin", "software-dev"):
-        r = safe_get(PROTO + "remotive.com" + f"/api/remote-jobs?category={cat}&limit=40", timeout=15)
+        r = safe_get(f"{PROTO}{ATS_API_HOSTS['remotive']}/api/remote-jobs?category={cat}&limit=40", ats="remotive")
         if r and r.status_code == 200:
             for it in r.json().get("jobs") or []:
                 out.append(
@@ -633,7 +667,7 @@ def fetch_remotive():
 
 def fetch_himalayas():
     out = []
-    r = safe_get(PROTO + "himalayas.app" + "/jobs/api?limit=50", timeout=15)
+    r = safe_get(f"{PROTO}{ATS_API_HOSTS['himalayas']}/jobs/api?limit=50", ats="himalayas")
     if r and r.status_code == 200:
         for it in r.json().get("jobs") or []:
             locs = it.get("locationRestrictions") or []
@@ -656,7 +690,7 @@ def fetch_linkedin(q, loc):
     li_host = ".".join(["www", "linkedin", "com"])
     query = urllib.parse.urlencode({"keywords": q, "location": loc, "f_WT": "2", "f_TPR": "r2592000", "start": 0})
     url = f"{PROTO}{li_host}/jobs-guest/jobs/api/seeMoreJobPostings/search?{query}"
-    r = safe_get(url, timeout=15)
+    r = safe_get(url, timeout=15, ats="linkedin", allow_redirects=False)
     if r and r.status_code == 200:
         for card in re.findall(r"<li[^>]*>(.*?)</li>", r.text, re.S):
             tm_m = re.search(r"base-search-card__title[^>]*>(.*?)</h3>", card, re.S)

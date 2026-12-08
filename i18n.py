@@ -258,3 +258,110 @@ STRINGS = {
         ),
     },
 }
+
+CHATOPS_STRINGS = {
+    "en-US": {
+        "chat_usage": "Expected format: {usage}",
+        "chat_help": "Commands:\n{examples}",
+        "chat_status": (
+            "Status:\nPreset: {preset}\nRoles: {roles}\nRegion: {region}\nSchedule: {schedule}\n"
+            "Minimum salary: USD {usd} | BRL {brl}\nMinimum fit: {fit}% | Maximum age: {age} days\n"
+            "UTC: {offset} | Availability: {start:02d}:00-{end:02d}:00\n"
+            "Senior only: {senior} | LinkedIn companies: {network}"
+        ),
+        "chat_unset": "Not set",
+        "chat_on": "On",
+        "chat_off": "Off",
+        "chat_search_requested": "Job search requested.",
+        "chat_audit_requested": "Weekly audit requested.",
+        "chat_dispatch_failed": "Could not start the workflow.",
+        "chat_setting_saved": "{field} updated: {value}",
+        "chat_setting_preset": "Preset",
+        "chat_setting_roles": "Roles",
+        "chat_setting_region": "Region",
+        "chat_setting_salary_usd": "Minimum salary (USD)",
+        "chat_setting_salary_brl": "Minimum salary (BRL)",
+        "chat_setting_fit": "Minimum fit",
+        "chat_setting_age": "Maximum job age (days)",
+        "chat_setting_timezone": "UTC offset",
+        "chat_setting_hours": "Availability",
+        "chat_setting_senior": "Senior only",
+        "chat_daily_limit": "This command can be used once every 24 hours.",
+        "chat_hourly_limit": "Limit reached: 10 state-changing commands per hour. Try again later.",
+        "chat_no_pending_roles": "No role suggestions are pending.",
+        "chat_invalid_proposal": "A selected suggestion is invalid or already present. No roles were changed.",
+        "chat_roles_accepted": "Role suggestions added: {count}. All previous titles were kept.",
+        "chat_roles_rejected": "Role suggestions rejected. Your titles were not changed.",
+    },
+    "pt-BR": {
+        "chat_usage": "Formato esperado: {usage}",
+        "chat_help": "Comandos:\n{examples}",
+        "chat_status": (
+            "Configurações:\nPerfil: {preset}\nCargos: {roles}\nRegião: {region}\nFrequência: {schedule}\n"
+            "Salário mínimo: USD {usd} | BRL {brl}\nAderência mínima: {fit}% | Idade máxima da vaga: {age} dias\n"
+            "UTC: {offset} | Disponibilidade: {start:02d}:00-{end:02d}:00\n"
+            "Apenas sênior: {senior} | Empresas do LinkedIn: {network}"
+        ),
+        "chat_unset": "Não definido",
+        "chat_on": "Ativado",
+        "chat_off": "Desativado",
+        "chat_search_requested": "Busca de vagas solicitada.",
+        "chat_audit_requested": "Auditoria semanal solicitada.",
+        "chat_dispatch_failed": "Não foi possível iniciar o fluxo de trabalho.",
+        "chat_setting_saved": "Configuração salva ({field}): {value}",
+        "chat_setting_preset": "Perfil",
+        "chat_setting_roles": "Cargos",
+        "chat_setting_region": "Região",
+        "chat_setting_salary_usd": "Salário mínimo (USD)",
+        "chat_setting_salary_brl": "Salário mínimo (BRL)",
+        "chat_setting_fit": "Aderência mínima",
+        "chat_setting_age": "Idade máxima da vaga (dias)",
+        "chat_setting_timezone": "Diferença em relação ao UTC",
+        "chat_setting_hours": "Disponibilidade",
+        "chat_setting_senior": "Apenas sênior",
+        "chat_daily_limit": "Este comando só pode ser usado uma vez a cada 24 horas.",
+        "chat_hourly_limit": "Limite de 10 comandos que alteram o estado por hora. Tente novamente mais tarde.",
+        "chat_no_pending_roles": "Não há sugestões de cargos pendentes.",
+        "chat_invalid_proposal": "Uma sugestão selecionada é inválida ou já existe. Nenhum cargo foi alterado.",
+        "chat_roles_accepted": "Sugestões de cargos adicionadas: {count}. Todos os cargos anteriores foram mantidos.",
+        "chat_roles_rejected": "Sugestões de cargos rejeitadas. Seus cargos não foram alterados.",
+    },
+    "es-MX": {
+        "chat_usage": "Formato esperado: {usage}",
+        "chat_help": "Comandos:\n{examples}",
+        "chat_status": (
+            "Configuración:\nPerfil: {preset}\nPuestos: {roles}\nRegión: {region}\nFrecuencia: {schedule}\n"
+            "Salario mínimo: USD {usd} | BRL {brl}\nAfinidad mínima: {fit}% | Antigüedad máxima: {age} días\n"
+            "UTC: {offset} | Disponibilidad: {start:02d}:00-{end:02d}:00\n"
+            "Solo sénior: {senior} | Empresas de LinkedIn: {network}"
+        ),
+        "chat_unset": "Sin definir",
+        "chat_on": "Activado",
+        "chat_off": "Desactivado",
+        "chat_search_requested": "Se solicitó la búsqueda de vacantes.",
+        "chat_audit_requested": "Se solicitó la auditoría semanal.",
+        "chat_dispatch_failed": "No se pudo iniciar el flujo de trabajo.",
+        "chat_setting_saved": "Configuración guardada ({field}): {value}",
+        "chat_setting_preset": "Perfil",
+        "chat_setting_roles": "Puestos",
+        "chat_setting_region": "Región",
+        "chat_setting_salary_usd": "Salario mínimo (USD)",
+        "chat_setting_salary_brl": "Salario mínimo (BRL)",
+        "chat_setting_fit": "Afinidad mínima",
+        "chat_setting_age": "Antigüedad máxima de la vacante (días)",
+        "chat_setting_timezone": "Diferencia respecto a UTC",
+        "chat_setting_hours": "Disponibilidad",
+        "chat_setting_senior": "Solo sénior",
+        "chat_daily_limit": "Este comando solo se puede usar una vez cada 24 horas.",
+        "chat_hourly_limit": "Límite de 10 comandos que cambian el estado por hora. Intenta de nuevo más tarde.",
+        "chat_no_pending_roles": "No hay sugerencias de puestos pendientes.",
+        "chat_invalid_proposal": "Una sugerencia seleccionada no es válida o ya existe. No se modificaron los puestos.",
+        "chat_roles_accepted": (
+            "Sugerencias de puestos agregadas: {count}. Se conservaron todos los puestos anteriores."
+        ),
+        "chat_roles_rejected": "Sugerencias de puestos rechazadas. No se modificaron tus puestos.",
+    },
+}
+
+for locale, translations in CHATOPS_STRINGS.items():
+    STRINGS[locale].update(translations)

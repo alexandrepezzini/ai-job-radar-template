@@ -17,6 +17,7 @@ from i18n import PRIVACY_STRINGS
 
 REPO = "fictional-owner/fictional.radar"
 TOKEN = "dummy-test-token"
+PAT = "github_pat_mock_fixture"
 ACTIONS = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": TOKEN}
 
 
@@ -87,32 +88,57 @@ class PrivacyGuardTests(unittest.TestCase):
         get.assert_not_called()
 
     def test_setup_fails_without_origin_and_localizes_explanation(self):
-        with patch.dict(os.environ, {"LANG": "pt_BR.UTF-8"}, clear=True):
-            with patch.object(
-                core_setup.subprocess, "check_output", side_effect=subprocess.CalledProcessError(2, "git")
-            ):
-                with patch.object(core_setup.requests, "get") as get, redirect_stderr(io.StringIO()) as err:
-                    self.assertFalse(core_setup.verify_private_repo_guard())
-            get.assert_not_called()
-            self.assertIn(PRIVACY_STRINGS["pt-BR"]["privacy_guard_setup"], err.getvalue())
+        with (
+            patch.dict(os.environ, {"LANG": "pt_BR.UTF-8"}, clear=True),
+            patch.object(core_setup.subprocess, "check_output", side_effect=subprocess.CalledProcessError(2, "git")),
+            patch.object(requests.Session, "get") as get,
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertFalse(core_setup.verify_private_repo_guard(PAT))
+        get.assert_not_called()
+        self.assertIn(PRIVACY_STRINGS["pt-BR"]["privacy_guard_setup"], err.getvalue())
+        self.assertNotIn(PAT, err.getvalue())
 
-    def test_setup_accepts_authenticated_private_github_origins(self):
+    def test_setup_accepts_private_github_origins_with_an_explicit_pat(self):
         for origin in (f"https://github.com/{REPO}.git", f"git@github.com:{REPO}.git", f"ssh://git@github.com/{REPO}"):
-            with self.subTest(origin=origin):
-                subprocess_outputs = [origin.encode(), f"username=mock\npassword={TOKEN}\n".encode()]
-                with patch.object(core_setup.subprocess, "check_output", side_effect=subprocess_outputs):
-                    with patch.object(core_setup.requests, "get", return_value=response(200, {"private": True})) as get:
-                        self.assertTrue(core_setup.verify_private_repo_guard())
-                    self.assertEqual(get.call_args.args, (f"https://api.github.com/repos/{REPO}",))
+            with (
+                self.subTest(origin=origin),
+                patch.object(core_setup.subprocess, "check_output", return_value=origin.encode()) as git,
+                patch.object(requests.Session, "get", return_value=response(200, {"private": True})) as get,
+            ):
+                self.assertTrue(core_setup.verify_private_repo_guard(PAT))
+                git.assert_called_once_with(
+                    ["git", "remote", "get-url", "origin"], stderr=subprocess.DEVNULL, timeout=5
+                )
+                get.assert_called_once_with(
+                    f"https://api.github.com/repos/{REPO}",
+                    headers={"Authorization": f"Bearer {PAT}", "Accept": "application/vnd.github+json"},
+                    timeout=10,
+                    allow_redirects=False,
+                )
 
-    def test_setup_denies_missing_credentials_and_unconfirmed_repositories(self):
-        for token, status in (("", 200), (TOKEN, 403), (TOKEN, 500)):
-            with self.subTest(token_available=bool(token), status=status):
-                with patch.object(core_setup, "get_github_repo_and_token", return_value=(REPO, token)):
-                    with patch.object(core_setup.requests, "get", return_value=response(status)) as get:
-                        with redirect_stderr(io.StringIO()):
-                            self.assertFalse(core_setup.verify_private_repo_guard())
-                        self.assertEqual(get.call_count, int(bool(token)))
+    def test_setup_does_not_use_ambient_credentials(self):
+        with (
+            patch.dict(os.environ, {"GH_TOKEN": PAT, "GITHUB_TOKEN": PAT}, clear=True),
+            patch.object(core_setup.subprocess, "check_output") as git,
+            patch.object(requests.Session, "get") as get,
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertFalse(core_setup.verify_private_repo_guard())
+            self.assertFalse(core_setup.verify_private_repo_guard(TOKEN))
+        git.assert_not_called()
+        get.assert_not_called()
+
+    def test_setup_denies_unconfirmed_repositories(self):
+        for result in (response(403), response(500), response(200, {"private": False})):
+            with (
+                self.subTest(status=result.status_code),
+                patch.object(core_setup, "get_github_repo", return_value=REPO),
+                patch.object(requests.Session, "get", return_value=result) as get,
+                redirect_stderr(io.StringIO()),
+            ):
+                self.assertFalse(core_setup.verify_private_repo_guard(PAT))
+                get.assert_called_once()
 
     def test_actions_entry_points_abort_before_private_data_access_or_deletion(self):
         runners = (

@@ -2,7 +2,6 @@ import os
 import json
 import html
 import webbrowser
-import subprocess
 import hmac
 import secrets
 from email import policy
@@ -24,10 +23,11 @@ from core_setup import (
 )
 from setup_wizard import test_telegram, test_email
 from resume_optimizer import generate_ats_resume_suggestion
+from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
 
 
 def _setup_strings(locale):
-    return {**SETUP_STRINGS[locale], **STRINGS[locale]}
+    return {**SETUP_STRINGS[locale], **STRINGS[locale], **PROVISIONING_STRINGS[locale]}
 
 
 def _token_matches(candidate, expected):
@@ -108,6 +108,9 @@ function setLang(l){
   const d=I18N[l]||I18N['en-US'];
   MAP.forEach(([id,k])=>{const el=document.getElementById(id);if(el)el.textContent=d[k];});
   document.getElementById('lbl-cv').textContent=HAS_CV?d.cv_opt:d.cv;
+  document.getElementById('lbl-pat').textContent=d.pat_label;
+  document.getElementById('h-pat').textContent=d.pat_hint;
+  document.getElementById('lbl-run').textContent=d.pat_run_web;
   const po=document.getElementById('career_preset').options;[d.p_auto,d.p_sup,d.p_swe,d.p_sec,d.p_gen].forEach((t,i)=>po[i].text=t);
   const fo=document.getElementById('freq').options;[d.f1,d.f2,d.fw].forEach((t,i)=>fo[i].text=t);
   const co=document.getElementById('channel').options;[d.c_tg,d.c_em].forEach((t,i)=>co[i].text=t);
@@ -160,7 +163,9 @@ async function onSaveSubmit(event){
   live.textContent=d.saving;
   let saved=false;
   try{
-    const res=await setupPost('/',new FormData(event.currentTarget));
+    const formData=new FormData(event.currentTarget);
+    document.getElementById('github_pat').value='';
+    const res=await setupPost('/',formData);
     if(!res.ok){
       const error=(res.headers.get('Content-Type')||'').includes('application/json') ? await res.json() : {};
       live.style.color='#b91c1c';live.textContent=error.error||d.setup_save_failed;
@@ -229,6 +234,7 @@ def render_html(setup_token: str, nonce: str) -> str:
         for h in range(24)
     )
     lang_v = prof.get("language", "en-US")
+    gh_text = PROVISIONING_STRINGS.get(lang_v, PROVISIONING_STRINGS["en-US"])
 
     # This renders HTML form controls and CSS, not SQL.
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Job Radar</title><style nonce="{html.escape(nonce)}">
@@ -303,7 +309,10 @@ button{{padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radi
 <label for="gemini_key" id="lbl-gem">Gemini API Key (Required — powers Weekly AI Role Discovery &amp; Audit)</label>
 <span class="hint" id="h-gem">Powers automated weekly discovery of compatible roles and ATS boards via Gemini. {"[Already configured]" if gem_active else ""}</span>
 <input id="gemini_key" name="gemini_key" type="password" placeholder="Paste AIza..." {"" if gem_active else "required"}>
-<label><input type="checkbox" name="run_now" value="1" checked style="width:auto;margin-right:8px"><span id="lbl-run">Trigger immediate cloud run after saving</span></label>
+<label for="github_pat" id="lbl-pat">{html.escape(gh_text['pat_label'])}</label>
+<span class="hint" id="h-pat">{html.escape(gh_text['pat_hint'])}</span>
+<input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">
+<label><input type="checkbox" name="run_now" value="1" style="width:auto;margin-right:8px"><span id="lbl-run">{html.escape(gh_text['pat_run_web'])}</span></label>
 <label><input type="checkbox" name="optimize_resume" value="1" style="width:auto;margin-right:8px">Generate ATS-Optimized Resume Draft (merges Resume + Growth via Gemini into <code>optimized_resume_suggestion.md</code>)</label>
 <div class="nav"><button type="button" class="sec" id="btn-p2">&larr; Back</button><button type="submit" id="btn-save">Save & Test</button></div></fieldset>
 </form><footer><span id="ui-credits">Built by Alexandre Pezzini &bull; Free to share and adapt with attribution</span> (<a href="{cc_url}" target="_blank" rel="noopener">CC BY 4.0</a>)</footer></main>{js_ready}</body></html>"""  # noqa: S608  # nosec B608
@@ -334,6 +343,12 @@ class SetupHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
+
+    def _json_error(self, status: int, message: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"error": message}).encode())
 
     def _deny(self, *, as_json=False):
         # Choose public UI copy without reading the saved profile.
@@ -448,7 +463,6 @@ class SetupHandler(BaseHTTPRequestHandler):
                 self.wfile.write(json.dumps({"error": str(err)}).encode())
                 return
 
-        # Local setup uses the operator's Git from PATH with fixed arguments and no shell.
         if self.path == "/optimize-resume-only":
             try:
                 p_fields, p_files = {}, {}
@@ -465,20 +479,6 @@ class SetupHandler(BaseHTTPRequestHandler):
                     with open("sanitized_resume.md", "w", encoding="utf-8") as f:
                         f.write("# Sanitized Professional Profile\n\n" + full_txt + "\n")
                 ok_opt, detail_opt, content_opt = generate_ats_resume_suggestion(p_fields.get("gemini_key", ""))
-                if (
-                    ok_opt
-                    and verify_private_repo_guard()
-                    and "alexandrepezzini/ai-job-radar-template" not in open(".git/config", encoding="utf-8").read()
-                ):
-                    subprocess.run(
-                        ["git", "add", "sanitized_resume.md", "optimized_resume_suggestion.md"],  # noqa: S607
-                        check=False,
-                    )
-                    subprocess.run(
-                        ["git", "commit", "-m", "docs: generate ATS-optimized resume draft"],  # noqa: S607
-                        check=False,
-                    )
-                    subprocess.run(["git", "push"], check=False)  # noqa: S607
                 self.send_response(200 if ok_opt else 400)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -503,19 +503,6 @@ class SetupHandler(BaseHTTPRequestHandler):
             safe_opt = validate_and_extract_upload(opt_raw.encode("utf-8"), "optimized_resume_suggestion.md")
             with open("sanitized_resume.md", "w", encoding="utf-8") as f:
                 f.write(safe_opt + "\n")
-            if (
-                verify_private_repo_guard()
-                and "alexandrepezzini/ai-job-radar-template" not in open(".git/config", encoding="utf-8").read()
-            ):
-                subprocess.run(
-                    ["git", "add", "sanitized_resume.md", "optimized_resume_suggestion.md"],  # noqa: S607
-                    check=False,
-                )
-                subprocess.run(
-                    ["git", "commit", "-m", "chore: adopt ATS-optimized resume as active profile"],  # noqa: S607
-                    check=False,
-                )
-                subprocess.run(["git", "push"], check=False)  # noqa: S607
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -526,12 +513,6 @@ class SetupHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if not verify_private_repo_guard():
-            self.send_response(403)
-            self.end_headers()
-            self.wfile.write(b"BLOCKED: Public repository detected. Switch to PRIVATE.")
-            return
-
         fields, files = {}, {}
         for part in msg.iter_parts():
             name, fname = part.get_param("name", header="content-disposition"), part.get_filename()
@@ -539,6 +520,15 @@ class SetupHandler(BaseHTTPRequestHandler):
                 files[name] = (fname, _upload_payload(part))
             else:
                 fields[name] = part.get_content().strip()
+
+        locale = fields.get("lang", "en-US")
+        if locale not in PROVISIONING_STRINGS:
+            locale = "en-US"
+        gh_text = PROVISIONING_STRINGS[locale]
+        token = fields.pop("github_pat", "")
+        if token and not verify_private_repo_guard(token):
+            self._json_error(403, gh_text["pat_denied"])
+            return
 
         prev = json.load(open("user_profile.json", encoding="utf-8")) if os.path.exists("user_profile.json") else {}
         net_conns = dict(prev.get("network_connections") or {})
@@ -550,9 +540,13 @@ class SetupHandler(BaseHTTPRequestHandler):
             net_conns = parse_linkedin_connections_csv(*files["connections_file"][::-1])
 
         if "cv_file" in files and files["cv_file"][0]:
-            full = validate_and_extract_upload(*files["cv_file"][::-1])
-            if "growth_file" in files and files["growth_file"][0]:
-                full += "\n\n## Growth\n" + validate_and_extract_upload(*files["growth_file"][::-1])
+            try:
+                full = validate_and_extract_upload(*files["cv_file"][::-1])
+                if "growth_file" in files and files["growth_file"][0]:
+                    full += "\n\n## Growth\n" + validate_and_extract_upload(*files["growth_file"][::-1])
+            except ValueError as err:
+                self._json_error(400, str(err))
+                return
             with open("sanitized_resume.md", "w", encoding="utf-8") as f:
                 f.write("# Sanitized Professional Profile\n\n" + full + "\n")
         else:
@@ -565,7 +559,8 @@ class SetupHandler(BaseHTTPRequestHandler):
         start_h, end_h = int(fields.get("start_hour") or 6), int(fields.get("end_hour") or 22)
 
         update_schedule_cron(freq)
-        toggle_audit_schedule(True)
+        gemini_enabled = bool(gkey or prev.get("gemini_enabled"))
+        toggle_audit_schedule(gemini_enabled)
         ok_msg = test_email(cid, csec.replace(" ", "")) if ch == "email" else test_telegram(cid, csec)
         sec = (
             {"GMAIL_USER": cid, "GMAIL_APP_PASSWORD": csec.replace(" ", "")}
@@ -589,55 +584,32 @@ class SetupHandler(BaseHTTPRequestHandler):
             "start_hour": start_h,
             "end_hour": end_h,
             "senior_only": bool(fields.get("senior_only")),
-            "gemini_enabled": True,
+            "gemini_enabled": gemini_enabled,
             "experience_years": infer_experience_and_skills(full),
             "network_connections": net_conns,
-            "language": fields.get("lang", "en-US"),
+            "language": locale,
         }
         with open("user_profile.json", "w", encoding="utf-8") as f:
             json.dump(profile_payload, f, indent=2)
 
-        wfs = ["job_monitor.yml", "weekly_audit.yml"] if fields.get("run_now") else []
+        wfs = []
+        if fields.get("run_now") == "1":
+            wfs = ["job_monitor.yml", "weekly_audit.yml"] if gemini_enabled else ["job_monitor.yml"]
         opt_msg = ""
         if fields.get("optimize_resume"):
-            ok_opt, detail_opt, _ = generate_ats_resume_suggestion(gkey or os.environ.get("GEMINI_API_KEY", ""))
+            _, detail_opt, _ = generate_ats_resume_suggestion(gkey or os.environ.get("GEMINI_API_KEY", ""))
             opt_msg = detail_opt
 
-        if (
-            verify_private_repo_guard()
-            and "alexandrepezzini/ai-job-radar-template" not in open(".git/config", encoding="utf-8").read()
-        ):
-            files_to_add = [
-                f
-                for f in (
-                    "sanitized_resume.md",
-                    "user_profile.json",
-                    "optimized_resume_suggestion.md",
-                    ".github/workflows/job_monitor.yml",
-                    ".github/workflows/weekly_audit.yml",
-                )
-                if os.path.exists(f)
-            ]
-            # Only the existing files from the hardcoded allowlist are passed to Git.
-            subprocess.run(["git", "add"] + files_to_add, check=False)  # noqa: S603
-            subprocess.run(
-                ["git", "commit", "-m", "chore: configure sanitized profile and schedule"],  # noqa: S607
-                check=False,
-            )
-            subprocess.run(["git", "push"], check=False)  # noqa: S607
-
-        gh = push_secrets_and_trigger(sec, wfs)
+        msg_sec = gh_text["pat_manual"]
+        if token:
+            result = push_secrets_and_trigger(sec, wfs, token=token)
+            msg_sec = " ".join(provisioning_messages(locale, result))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        msg_sec = (
-            f"Secrets saved! Workflows triggered: {html.escape(', '.join(gh['triggered']) or 'None')}"
-            if gh["secrets_saved"]
-            else "Local/template mode: commit sanitized_resume.md and user_profile.json to your PRIVATE repo."
-        )
         opt_html = f"<p><b>ATS Resume Draft:</b> {html.escape(opt_msg)}</p>" if opt_msg else ""
         self.wfile.write(
-            f"<div style='font-family:system-ui;max-width:600px;margin:40px auto;padding:24px;border-radius:12px;border:2px solid #1b365d;background:#f8fafc'><h2>Configuration Saved!</h2><p><b>Notification test:</b> {'Success' if ok_msg else 'Failed'}</p><p><b>Weekly AI Audit:</b> Enabled (Gemini configured)</p>{opt_html}<p><b>GitHub Status:</b> {html.escape(msg_sec)}</p></div>".encode()
+            f"<div style='font-family:system-ui;max-width:600px;margin:40px auto;padding:24px;border-radius:12px;border:2px solid #1b365d;background:#f8fafc'><h2>Local Configuration Saved</h2><p><b>Notification test:</b> {'Success' if ok_msg else 'Failed'}</p>{opt_html}<p><b>GitHub Status:</b> {html.escape(msg_sec)}</p></div>".encode()
         )
 
 
