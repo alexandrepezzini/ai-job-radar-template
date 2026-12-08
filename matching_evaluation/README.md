@@ -27,7 +27,7 @@ The demo postings and labels are fictional. Use the demo to check that the evalu
 
 Copy [`collection_template.csv`](collection_template.csv) to `collection.csv` and keep the completed sheet local. This sheet is for auditing collection, not an evaluator input. Keep the existing `jobs.csv` schema and use the same `job_id` and `company_group` in both files for retained postings.
 
-- Before labeling, record a cutoff date. Use ISO 8601 dates in UTC and set `date_basis` to `published` when the original publication date is verified, or `collected` if only the collection date is known. Leave an unknown `published_at` blank. Keep jobs dated on or before the cutoff in `calibration` and later jobs in `holdout`.
+- Before labeling, record a cutoff date. Use ISO 8601 dates in UTC and set `date_basis` to `published` when the original publication date is verified, or `collected` if only the collection date is known. Leave an unknown `published_at` blank. Keep jobs dated on or before the cutoff in `calibration` and later jobs with verified publication dates in `holdout`.
 - Record the original posting ID or stable application URL when available. Put suspected reposts in the same group, verify them manually, and retain only one eligible version of an original posting. Use `notes` to record uncertainty or exclusions. Do not move postings to the wrong side of the date cutoff to fill a split quota.
 - Keep each `company_group` in one split. If two versions or the same company cross splits, exclude the conflicting rows from one split. Report unique postings and the number of profiles separately; profile and posting pairs are not independent observations.
 
@@ -66,6 +66,20 @@ Judge each fictional profile and job posting pair from the candidate's perspecti
 - `ndcg10` uses a gain of `2^relevance - 1`. It is undefined when no job has a positive relevance grade. `precision5` and `precision10` divide by 5 and 10, respectively, even when there are fewer results. Only grade 2 counts as a hit. Ranking metrics include all eligible jobs, without a fit cutoff.
 - `threshold` counts alerts at the default 40% fit cutoff. `matched_volume` takes the top jobs from each ranking using the number of baseline alerts at 40% for that profile. Both report total alerts, irrelevant alerts (grade 0), and relevant alerts (grade 2). The irrelevant alert rate is `null` when there are no alerts. The overall rate pools alerts across profiles, and the overall ranking metrics give each profile equal weight.
 - On the holdout, consider switching only if Variant A improves nDCG@10 by at least 0.03, does not lower Precision@5, does not increase the irrelevant alert rate at 40%, and finds at least as many grade 2 jobs at matched volume. Even if all criteria pass, check each profile. If a few postings account for most of the gain, expand the pilot before changing production. Do not treat calibration results as confirmation.
+
+## Validate the pilot sheets before opening scores
+
+After collecting postings and reconciling labels, run the read-only preflight with the last calibration date and one `--reviewer` argument per independent sheet:
+
+```bash
+python3.12 -B check_pilot_sheets.py --jobs jobs.csv --labels labels.csv \
+  --collection collection.csv --reviewer reviewer_a_labels.csv \
+  --reviewer reviewer_b_labels.csv --cutoff 2026-01-31
+```
+
+Use UTC dates in `YYYY-MM-DD` form. Holdout postings must have a verified original publication date after the cutoff. Without a verified publication date, include a posting only in calibration and only if it was collected by the cutoff. Keep later collection-only postings outside the primary evaluation.
+
+The report checks that the collection sheet matches the jobs sheet and that the final labels and every supplied reviewer sheet cover all profile and job pairs. It exits with status `1` when it finds validation errors. It reports pairwise eligibility disagreements, raw relevance agreement among jointly eligible pairs, and `2` versus `0` cases. No jointly eligible pairs means agreement is undefined (`null`). Review possible reposts and shared production identities manually; they are warnings, not automatic exclusions. The script does not score postings or rewrite sheets.
 
 ## Tie-break and company sensitivity diagnostics
 

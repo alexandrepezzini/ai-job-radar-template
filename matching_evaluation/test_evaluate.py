@@ -1,3 +1,4 @@
+import csv
 import io
 import json
 import unittest
@@ -78,6 +79,60 @@ class DiagnosticsTests(unittest.TestCase):
             None, profiles, reduced, labels, "calibration", production_order=True, include_ties=True,
         ))
         self.assertTrue(report["inconclusive"])
+
+    def test_diagnostics_conclusively_agree_when_gates_are_not_met(self):
+        profiles_path = Path("profiles.json")
+        jobs_path = Path("jobs.csv")
+        labels_path = Path("labels.csv")
+        job_csv = io.StringIO(newline="")
+        label_csv = io.StringIO(newline="")
+        job_writer = csv.writer(job_csv)
+        label_writer = csv.writer(label_csv)
+        job_writer.writerow("job_id split company_group company source language title description".split())
+        label_writer.writerow("profile_id job_id eligible relevance reason".split())
+        postings = [
+            ("Python Data Engineer", "Requirements: Python and SQL. Build reporting pipelines.", 2),
+            ("Python Analytics Developer", "Requirements: Python and SQL. Automate inventory forecasts.", 2),
+            ("Baker", "Prepare bread, pastries, and cakes.", 0),
+            ("Florist", "Arrange seasonal bouquets.", 0),
+            ("Librarian", "Catalogue new acquisitions.", 0),
+            ("Carpenter", "Construct custom cabinetry.", 0),
+            ("Gardener", "Maintain public flowerbeds.", 0),
+            ("Tailor", "Alter formal garments.", 0),
+            ("Photographer", "Capture portraits at events.", 0),
+            ("Pianist", "Perform chamber music.", 0),
+            ("Potter", "Glaze handmade bowls.", 0),
+            ("Beekeeper", "Inspect hives and harvest honey.", 0),
+        ]
+        for index, (title, description, relevance) in enumerate(postings):
+            job_id = f"J{index:02}"
+            # Removing the only two-job group leaves ten eligible jobs and one positive.
+            company = "Largest" if index in {0, 2} else f"Company {index}"
+            job_writer.writerow((job_id, "holdout", company, company, "fixture", "en", title, description))
+            reason = "Matches Python and SQL" if relevance else "Unrelated role"
+            label_writer.writerow(("python", job_id, 1, relevance, reason))
+
+        files = {
+            profiles_path: json.dumps({
+                "python": {"resume_text": "Python and SQL", "experience": {"python": 5, "sql": 5}},
+            }),
+            jobs_path: job_csv.getvalue(),
+            labels_path: label_csv.getvalue(),
+        }
+        with patch.object(Path, "open", autospec=True, side_effect=lambda path, **_: io.StringIO(files[path])):
+            profiles, jobs, labels = evaluate.inputs(profiles_path, jobs_path, labels_path)
+        report = evaluate.diagnostics(profiles, jobs, labels, "holdout")
+
+        sensitivity = report["company_sensitivity"]
+        self.assertEqual(sensitivity["removed_group"], "largest")
+        self.assertEqual(sensitivity["report"]["postings"], 10)
+        self.assertEqual(sensitivity["report"]["per_profile"]["python"]["baseline"]["relevant_available"], 1)
+        self.assertEqual(report["decisions"], {
+            "production_order": "does_not_meet_gates",
+            "job_id_order": "does_not_meet_gates",
+            "without_largest_company": "does_not_meet_gates",
+        })
+        self.assertIs(report["inconclusive"], False)
 
 
 class ProtocolTests(unittest.TestCase):
