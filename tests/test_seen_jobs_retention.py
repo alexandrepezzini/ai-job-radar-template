@@ -81,6 +81,7 @@ class SeenJobsRetentionTests(unittest.TestCase):
             jm.run_monitor()
             observed = self.clock.now.return_value.isoformat()
             self.assertEqual(
-                json.loads(self.path.read_text())[h], {**original, "ts": observed, "first_seen": observed},
+                json.loads(self.path.read_text())[jm.compute_posting_hash(posting)],
+                {**original, "ts": observed, "first_seen": observed},
             )
             self.assertIn("1 new job matches", deliver.call_args.args[0])

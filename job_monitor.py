@@ -16,6 +16,7 @@ from typing import TypeGuard
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import html as html_lib
 from _thread import LockType
+from dataclasses import dataclass
 from datetime import datetime, UTC
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import Counter
@@ -166,8 +167,77 @@ def _normalized_text(text: str) -> str:
 
 
 def compute_job_hash(company: str, title: str) -> str:
+    """Reproduce the historic title-only hash for retained seen-job lookups."""
     identity = json.dumps((_normalized_text(company), _normalized_text(title)), ensure_ascii=False)
     return hashlib.sha256(identity.encode()).hexdigest()
+
+
+_POSTING_TRACKERS = {"fbclid", "gclid", "dclid", "msclkid", "gh_src", "trk", "trackingid"}
+_GENERIC_POSTING_PATHS = {
+    "", "job", "jobs", "career", "careers", "vacancies", "openings", "search", "apply", "role", "roles",
+}
+
+
+def _posting_id(value: object) -> str:
+    if type(value) is int and value > 0:
+        return str(value)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _board_url_identity(host: str, path: str) -> tuple[str, ...] | None:
+    if host in {"boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io",
+                "job-boards.eu.greenhouse.io"}:
+        match = re.fullmatch(r"/([a-zA-Z0-9_-]+)/jobs/([0-9]+)", path)
+        if match:
+            return "id", "Greenhouse", match[1].lower(), match[2]
+    if host in {"jobs.lever.co", "jobs.eu.lever.co"}:
+        match = re.fullmatch(r"/([a-zA-Z0-9_-]+)/([a-fA-F0-9-]{36})(?:/apply)?", path)
+        if match:
+            return "id", "Lever", match[1].lower(), match[2].lower()
+    return None
+
+
+def _posting_url_identity(url: str) -> tuple[str, ...] | None:
+    """Canonicalize for hashing only; this neither authorizes nor requests the URL."""
+    if not url or any(char.isspace() or not char.isprintable() for char in url):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in {"http", "https"} or not host or parts.username is not None:
+        return None
+    path = parts.path.rstrip("/")
+    if port in {None, 443 if parts.scheme == "https" else 80}:
+        if board_identity := _board_url_identity(host, path):
+            return board_identity
+        port = None
+    # Keep unknown parameters intact, including the order of repeated keys.
+    query = sorted(
+        (part for part in parts.query.split("&") if part and not (
+            (key := urllib.parse.unquote_plus(part.partition("=")[0]).lower()).startswith("utm_")
+            or key in _POSTING_TRACKERS
+        )), key=lambda part: part.partition("=")[0],
+    )
+    if not query and path.rpartition("/")[2].lower() in _GENERIC_POSTING_PATHS:
+        return None
+    return "url", parts.scheme, host, str(port or ""), path, "&".join(query)
+
+
+def compute_posting_hash(job: Mapping[str, object]) -> str:
+    """Return the same versioned posting key for the audit, monitor, and seen state."""
+    provider, board = (_source_text(job.get(key)).strip() for key in ("source", "posting_board"))
+    posting_id = _posting_id(job.get("posting_id"))
+    identity: tuple[str, ...] | None = ("id", provider, board, posting_id) if provider and posting_id else None
+    if identity is None and not job.get("generic_url"):
+        identity = _posting_url_identity(_source_text(job.get("url")).strip())
+    if identity is None:
+        identity = ("fields", *(_normalized_text(_source_text(job.get(key))) for key in (
+            "company", "title", "location",
+        )))
+    payload = json.dumps(("posting-v1", *identity), ensure_ascii=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def compute_legacy_job_hash(company: str, title: str) -> str:
@@ -180,13 +250,10 @@ def compute_legacy_job_hash(company: str, title: str) -> str:
 
 
 def was_job_seen(seen: Mapping[str, object], company: str, title: str, *, job_hash: str | None = None) -> bool:
-    """Look up both hash versions in a retained snapshot without refreshing either key.
-
-    New deliveries should write only the new key. Legacy keys remain intact and
-    naturally stop matching when their existing 90-day retention window ends.
-    """
-    current = job_hash or compute_job_hash(company, title)
-    return current in seen or compute_legacy_job_hash(company, title) in seen
+    """Look up a posting and both historic title keys, without refreshing them."""
+    return (job_hash is not None and job_hash in seen) or (
+        compute_job_hash(company, title) in seen or compute_legacy_job_hash(company, title) in seen
+    )
 
 
 def clean_html(raw):
@@ -223,12 +290,12 @@ def lexical_posting_text(title: str, description: str | None) -> str:
     return f"{title}\n{' '.join((description or '').split())}"
 
 
-def is_within_max_age(dt):
+def is_within_max_age(dt, *, now: datetime | None = None):
     if not dt:
         return True
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    return (datetime.now(UTC) - dt).days <= cfg.MAX_JOB_AGE_DAYS
+    return ((now if now is not None else datetime.now(UTC)) - dt).days <= cfg.MAX_JOB_AGE_DAYS
 
 
 # Consume foreign symbols/prefixes atomically so a bare dollar cannot match inside them.
@@ -734,6 +801,68 @@ def _source_object(value):
     return value if isinstance(value, dict) else {}
 
 
+@dataclass
+class PostingAssessment:
+    job: dict
+    company: str
+    title: str
+    url: str
+    location: str
+    description: str
+    recent: bool
+    mandatory: bool
+    info: str
+    fit: dict | None
+
+    def rank(self) -> tuple:
+        return (
+            self.recent, self.mandatory, self.fit["fit_percent"] if self.fit is not None else -1,
+            len(self.description.strip()),
+        )
+
+
+def assess_unique_postings(
+    jobs: Iterable[dict], *, resume_text: str, target_region: str | None, now: datetime,
+    seen: Mapping[str, object] | None = None,
+) -> tuple[dict[str, PostingAssessment], int, int]:
+    """Keep first identity order; replace a copy only when it advances further or has better evidence."""
+    selected: dict[str, PostingAssessment] = {}
+    suppressed: set[str] = set()
+    malformed = duplicates = 0
+    for job in jobs:
+        company, title, url = (_source_text(job.get(key)).strip() for key in ("company", "title", "url"))
+        if not company or not title or not url:
+            malformed += 1
+            continue
+        key = compute_posting_hash(job)
+        if key in suppressed:
+            continue
+        if seen is not None and was_job_seen(seen, company, title, job_hash=key):
+            # A historic title can match one copy even when another copy was renamed.
+            suppressed.add(key)
+            selected.pop(key, None)
+            continue
+        location, description = (_source_text(job.get(field)) for field in ("location", "description"))
+        recent = is_within_max_age(job.get("published_dt"), now=now)
+        mandatory, info = (
+            passes_mandatory_filters(title, location, description, target_region=target_region, now=now)
+            if recent else (False, "")
+        )
+        previous = selected.get(key)
+        if previous is not None:
+            duplicates += 1
+            if (recent, mandatory, title, description) == (
+                previous.recent, previous.mandatory, previous.title, previous.description,
+            ):
+                continue  # Equal fit inputs and funnel progress; retain the first occurrence.
+        fit = evaluate_job_fit(title, description, resume_text=resume_text) if mandatory else None
+        candidate = PostingAssessment(job, company, title, url, location, description, recent, mandatory, info, fit)
+        if previous is not None and candidate.rank() <= previous.rank():
+            continue
+        selected[key] = candidate
+    return selected, duplicates, malformed
+
+
 def fetch_greenhouse(comp):
     out = SourceJobs()
     r = safe_get(f"{PROTO}{ATS_API_HOSTS['greenhouse']}/v1/boards/{comp}/jobs?content=true", ats="greenhouse")
@@ -745,7 +874,7 @@ def fetch_greenhouse(comp):
             except ValueError:
                 out.errors += 1
         out.append({
-            "source": "Greenhouse",
+            "source": "Greenhouse", "posting_board": comp.lower(), "posting_id": _posting_id(it.get("id")),
             "company": comp.capitalize(),
             "title": _source_text(it.get("title")),
             "location": _source_text(_source_object(it.get("location")).get("name")),
@@ -767,7 +896,7 @@ def fetch_lever(comp):
             except (TypeError, ValueError, OverflowError, OSError):
                 out.errors += 1
         out.append({
-            "source": "Lever",
+            "source": "Lever", "posting_board": comp.lower(), "posting_id": _posting_id(it.get("id")).lower(),
             "company": comp.capitalize(),
             "title": _source_text(it.get("text")),
             "location": _source_text(_source_object(it.get("categories")).get("location")),
@@ -1160,7 +1289,7 @@ def fetch_remoteok():
     for it in out.json_rows(r, skip=1):
         smin = it.get("salary_min") or ""
         out.append({
-            "source": "RemoteOK",
+            "source": "RemoteOK", "posting_id": _posting_id(it.get("id")),
             "company": _source_text(it.get("company")),
             "title": _source_text(it.get("position")),
             "location": _source_text(it.get("location"), "Worldwide"),
@@ -1334,7 +1463,7 @@ def _jobicy_posting(row, out):
         except ValueError:
             out.errors += 1
     return identity, {
-        "source": "Jobicy LATAM",
+        "source": "Jobicy LATAM", "posting_id": identity[1] if identity[0] == "id" else "",
         "company": _source_text(row.get("companyName")),
         "title": title,
         "location": f"Remote - {_source_text(geo).strip() or 'Unspecified'}",
@@ -1358,7 +1487,7 @@ def fetch_remotive():
         for it in out.json_rows(r, "jobs"):
             salary = _source_text(it.get("salary"))
             out.append({
-                "source": "Remotive (USD)",
+                "source": "Remotive (USD)", "posting_id": _posting_id(it.get("id")),
                 "company": _source_text(it.get("company_name"), "Remotive"),
                 "title": _source_text(it.get("title")),
                 "location": _source_text(it.get("candidate_required_location")) or "Worldwide",
@@ -1387,7 +1516,7 @@ def _himalayas_posting(row, out):
         except (ValueError, OverflowError, OSError):
             out.errors += 1
     return ("guid", guid) if guid else ("url", url), {
-        "source": "Himalayas (USD)",
+        "source": "Himalayas (USD)", "posting_id": guid,
         "company": _source_text(row.get("companyName"), "Himalayas"),
         "title": title,
         "location": f"Remote - {', '.join(locs) if locs else 'Worldwide'}",
@@ -1792,30 +1921,22 @@ def run_monitor():
     pending = sorted(label for label, item in health.items() if item["zero_runs"] >= 3 and not item["warned"])
 
     logger.info(f"Collected {len(raw_jobs)} raw job postings.")
-    evaluated_jobs, approved_jobs, seen_round = [], [], set()
-    resume_text = get_full_resume_text()
+    evaluated_jobs, approved_jobs = [], []
     scan_now = datetime.now(UTC)
-    for j in raw_jobs:
-        c, t = _source_text(j.get("company")).strip(), _source_text(j.get("title")).strip()
-        if not c or not t or not _source_text(j.get("url")).strip():
+    postings, _, _ = assess_unique_postings(
+        raw_jobs, resume_text=get_full_resume_text(), target_region=prof.get("target_region"), now=scan_now, seen=seen,
+    )
+    for h, candidate in postings.items():
+        fit = candidate.fit
+        if fit is None:
             continue
-        h = compute_job_hash(c, t)
-        if h in seen_round or was_job_seen(seen, c, t, job_hash=h):
-            continue
-        if not is_within_max_age(j.get("published_dt")):
-            continue
-        description = _source_text(j.get("description"))
-        ok, sal = passes_mandatory_filters(t, _source_text(j.get("location")), description,
-                                           target_region=prof.get("target_region"), now=scan_now)
-        if not ok:
-            continue
-        fit = evaluate_job_fit(t, description, resume_text=resume_text)
         evaluated_jobs.append({"hash": h, "missing": fit["missing"]})
         if fit["fit_percent"] < cfg.MIN_FIT_PERCENT:
             continue
-        seen_round.add(h)
-        schedule = analyze_and_validate_schedule(description, now=scan_now)[1]
-        approved_jobs.append((fit["fit_percent"], h, c, t, j, fit, sal, schedule))
+        schedule = analyze_and_validate_schedule(candidate.description, now=scan_now)[1]
+        approved_jobs.append((
+            fit["fit_percent"], h, candidate.company, candidate.title, candidate.job, fit, candidate.info, schedule,
+        ))
 
     approved_jobs.sort(key=lambda x: (*job_rank_key(x[0], x[2]), x[1]), reverse=True)
     upskill_txt = build_upskilling_summary(evaluated_jobs)

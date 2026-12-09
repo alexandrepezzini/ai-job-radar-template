@@ -80,7 +80,7 @@ class MonitorReliabilityTests(unittest.TestCase):
         self.assertNotIn("private request detail", str(logs.output))
         self.assertIn("https://example.test/1", deliver.call_args.args[1])
         snapshot = read_seen(self.state)
-        self.assertIn(jm.compute_job_hash("Example", "Role 1"), snapshot)
+        self.assertIn(jm.compute_posting_hash(posting(1)), snapshot)
         self.assertEqual(snapshot["source_health"]["Broken"]["errors"], 1)
         self.assertEqual(snapshot["source_health"]["Jobicy LATAM"]["errors"], 1)
         self.assertIn("jobicy.com:429", self.summary.read_text())
@@ -88,7 +88,7 @@ class MonitorReliabilityTests(unittest.TestCase):
     def test_only_successful_smtp_marks_seen(self):
         self.profile.return_value = {"notification_channel": "email"}
         os.environ.update(GMAIL_USER="test@example.test", GMAIL_APP_PASSWORD=FAKE_CREDENTIAL)
-        h = jm.compute_job_hash("Example", "Role 1")
+        h = jm.compute_posting_hash(posting(1))
         with (
             patch.object(jm, "collect_sources", return_value=([posting(1)], {})),
             patch.object(smtplib, "SMTP_SSL") as smtp,
@@ -105,6 +105,29 @@ class MonitorReliabilityTests(unittest.TestCase):
             send.side_effect = accept
             jm.run_monitor()
             self.assertIn(h, read_seen(self.state))
+
+    def test_delivers_distinct_same_title_requisitions_and_best_copy_once(self):
+        self.profile.return_value = {"notification_channel": "email"}
+        first = {**posting(1), "posting_id": "10", "description": "thin"}
+        better = {**first, "url": "https://example.test/detail/10", "description": "better evidence"}
+        separate = {**first, "url": "https://example.test/detail/11", "posting_id": "11"}
+        with (
+            patch.object(jm, "collect_sources", return_value=([first, separate, better], {})),
+            patch.object(jm, "evaluate_job_fit", side_effect=lambda title, description, **kwargs: {
+                "fit_percent": 99 if description == "better evidence" else 80, "missing": [],
+            }),
+            patch.object(jm, "send_email_digest", return_value=True) as deliver,
+        ):
+            jm.run_monitor()
+            self.assertIn("2 new job matches", deliver.call_args.args[0])
+            body = deliver.call_args.args[1]
+            self.assertNotIn(first["url"], body)
+            self.assertLess(body.index(better["url"]), body.index(separate["url"]))
+            self.assertEqual(set(read_seen(self.state)) - {"source_health"}, {
+                jm.compute_posting_hash(better), jm.compute_posting_hash(separate),
+            })
+            jm.run_monitor()
+            self.assertIn("No new matches", deliver.call_args.args[0])
 
     def test_overflow_without_a_digest_stays_unseen(self):
         self._check_overflow(persist=False, notify=True)
