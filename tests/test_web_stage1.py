@@ -121,6 +121,20 @@ class WebStage1Tests(unittest.TestCase):
                     for key in ("pat_label", "pat_hint"):
                         self.assertIn(f'"{key}": {json.dumps(translation[key])}', body)
 
+    def test_linkedin_alert_shortcuts_are_localized_and_inert_until_populated(self):
+        for locale, copy in web_setup.WIZARD_UI_STRINGS.items():
+            with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):
+                body = web_setup.render_html(TOKEN, "test-nonce", locale)
+                for suffix in ("", "-saved"):
+                    link = re.search(rf'<a id="linkedin-alert-link{suffix}"[^>]*>', body)
+                    if link is None:
+                        self.fail("Expected a LinkedIn alert shortcut")
+                    self.assertIn('rel="noopener noreferrer"', link[0])
+                    self.assertNotIn("href=", link[0])
+                    self.assertIn(f'id="linkedin-alert{suffix}" hidden', body)
+                for key in ("linkedin_alert_hint", "linkedin_alert_link"):
+                    self.assertIn(f'data-i18n="{key}">{web_setup.html.escape(copy[key])}', body)
+
     def test_publication_requires_opt_in_and_explains_risks_in_each_locale(self):
         for locale, copy in web_setup.WIZARD_UI_STRINGS.items():
             with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):
