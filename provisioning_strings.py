@@ -9,7 +9,8 @@ PROVISIONING_STRINGS = {
             "Create a short-lived fine-grained personal access token. Under Repository access, choose "
             "Only select repositories and select only your private AI Job Radar repository (the Git origin), "
             "not the public template. Under Repository permissions, set Secrets to Read and write and "
-            "Metadata to Read-only. Set Actions to Read and write only if you use Run workflows now. "
+            "Metadata to Read-only. Grant Contents: Read and write if you publish your profile from the web wizard. "
+            "Set Actions to Read and write only if you use Run workflows now. "
             "Leave this field blank for local setup only."
         ),
         "pat_denied": "Could not confirm a private GitHub origin with this fine-grained token. No changes were made.",
@@ -33,8 +34,9 @@ PROVISIONING_STRINGS = {
             "Crie um token de acesso pessoal granular de curta duração. Em Repository access, escolha "
             "Only select repositories e selecione apenas seu repositório privado do AI Job Radar (o origin do Git), "
             "não o template público. Em Repository permissions, configure Secrets como Read and write e Metadata "
-            "como Read-only. Configure Actions como Read and write apenas se usar Executar os fluxos de trabalho "
-            "agora. Deixe em branco para configurar apenas localmente."
+            "como Read-only. Conceda Contents: Read and write se for publicar o perfil pelo wizard web. "
+            "Configure Actions como Read and write apenas se usar Executar os fluxos de trabalho agora. "
+            "Deixe em branco para configurar apenas localmente."
         ),
         "pat_denied": "Não foi possível confirmar uma origem privada no GitHub com esse token. Nada foi alterado.",
         "pat_manual": "Configuração salva localmente. Confirme que o repositório é privado antes de publicar e configure os segredos manualmente.",  # noqa: E501
@@ -56,8 +58,9 @@ PROVISIONING_STRINGS = {
             "Crea un token de acceso personal de corta duración con permisos específicos. En Repository access, "
             "elige Only select repositories y selecciona solo tu repositorio privado de AI Job Radar (el origin "
             "de Git), no la plantilla pública. En Repository permissions, asigna Read and write a Secrets y "
-            "Read-only a Metadata. Asigna Read and write a Actions solo si usas Ejecutar los flujos de trabajo "
-            "ahora. Deja el campo en blanco si solo quieres configurar de forma local."
+            "Read-only a Metadata. Otorga Contents: Read and write si publicas el perfil desde el asistente web. "
+            "Asigna Read and write a Actions solo si usas Ejecutar los flujos de trabajo ahora. "
+            "Deja el campo en blanco si solo quieres configurar de forma local."
         ),
         "pat_denied": "No se pudo confirmar un origen privado en GitHub con este token. No se hicieron cambios.",
         "pat_manual": "Configuración guardada localmente. Verifica que el repositorio sea privado antes de publicar y configura los secretos manualmente.",  # noqa: E501
