@@ -325,15 +325,26 @@ def _salary_currency(token: str) -> str | None:
 
 def _salary_number(number: str, currency: str) -> float:
     group, decimal = (".", ",") if currency == "BRL" else (",", ".")
+    group_pattern, decimal_pattern = re.escape(group), re.escape(decimal)
+    if not re.fullmatch(rf"(?:\d+|\d{{1,3}}(?:{group_pattern}\d{{3}})+)(?:{decimal_pattern}\d+)?", number):
+        raise ValueError("Invalid salary amount")
     return float(number.replace(group, "").replace(decimal, "."))
 
 
-def parse_salary_and_validate(text: str | None) -> tuple[bool, str]:
-    if not text:
-        return True, "Not disclosed"
+def assess_salary(text: str | None) -> tuple[bool | None, str]:
+    """Return (meets minimum, monthly estimate), using the upper end for ranges and None for unknown."""
     monthly: dict[str, list[float]] = {"BRL": [], "USD": []}
+    if not text:
+        return None, "Not disclosed"
     for match in _SALARY.finditer(text):
         before, after = text[:match.start()], text[match.end():]
+        if re.match(r"\w|[.,]+(?=\d)|[^\S\n]+\d", after) or (
+            not match["period"] and re.match(r"[^\S\n]*(?:/|(?:per|por)\b)", after, re.I)
+        ) or (
+            not match["high"] and re.match(rf"\s*(?:[-–—]|\bto\b|\ba\b)\s*{_CURRENCY}", after, re.I)
+        ):
+            # Do not infer a rate from a partial number, suffix, or unsupported explicit period.
+            continue
         symbol = match["currency"]
         # A bare dollar can be qualified by a currency code before or after it.
         if symbol == "$":
@@ -345,8 +356,11 @@ def parse_salary_and_validate(text: str | None) -> tuple[bool, str]:
         if currency is None or (upper_token not in (None, "$") and _salary_currency(upper_token) != currency):
             continue
         try:
-            amount = _salary_number(match["high"] or match["low"], currency)
+            low = _salary_number(match["low"], currency)
+            amount = _salary_number(match["high"], currency) if match["high"] else low
         except ValueError:
+            continue
+        if not math.isfinite(low) or low <= 0 or not math.isfinite(amount) or amount <= 0:
             continue
         if match["high_k"] or (match["low_k"] and (not match["high"] or amount < 1000)):
             amount *= 1000
@@ -362,12 +376,26 @@ def parse_salary_and_validate(text: str | None) -> tuple[bool, str]:
             not period and currency == "USD" and amount >= 25000
         ):
             amount /= 12
-        monthly[currency].append(amount)
+        if math.isfinite(amount):
+            monthly[currency].append(amount)
     for currency, floor, symbol in (("BRL", cfg.MIN_SALARY_BRL, "R$"), ("USD", cfg.MIN_SALARY_USD, "US$")):
         if monthly[currency]:
             amount = max(monthly[currency])
             return amount >= floor, f"{symbol} {amount:,.0f}/mo"
-    return True, "Not disclosed"
+    return None, "Not disclosed"
+
+
+def parse_salary_and_validate(text: str | None) -> tuple[bool, str]:
+    """Keep the legacy bool/label API, where unknown was treated as not failing the floor."""
+    meets_minimum, amount = assess_salary(text)
+    return meets_minimum is not False, amount
+
+
+def _salary_display(text: str | None, strings: Mapping[str, str]) -> str:
+    meets_minimum, amount = assess_salary(text)
+    if meets_minimum is None:
+        return strings["salary_unknown"]
+    return strings["salary_meets" if meets_minimum else "salary_below"].format(amount=amount)
 
 
 # Interpret IST as India Standard Time; it can also mean Irish or Israel Standard Time.
@@ -540,13 +568,11 @@ def passes_mandatory_filters(
     )
     if not geo:
         return False, "Outside allowed remote regions"
-    sok, sinfo = parse_salary_and_validate(description)
-    if not sok:
-        return False, f"Below minimum salary: {sinfo}"
     tz_ok, tz_info = analyze_and_validate_schedule(description, now=now)
     if not tz_ok:
         return False, tz_info
-    return True, sinfo
+    # Keep the second return value for callers, but salary never rejects a posting.
+    return True, assess_salary(description)[1]
 
 
 def get_full_resume_text() -> str:
@@ -2068,8 +2094,9 @@ def run_monitor():
         if fit["fit_percent"] < cfg.MIN_FIT_PERCENT:
             continue
         schedule = analyze_and_validate_schedule(candidate.description, now=scan_now)[1]
+        salary = _salary_display(candidate.description, strings)
         approved_jobs.append((
-            fit["fit_percent"], h, candidate.company, candidate.title, candidate.job, fit, candidate.info, schedule,
+            fit["fit_percent"], h, candidate.company, candidate.title, candidate.job, fit, salary, schedule,
         ))
 
     approved_jobs.sort(key=lambda x: (*job_rank_key(x[0], x[2]), x[1]), reverse=True)

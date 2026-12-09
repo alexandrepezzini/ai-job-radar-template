@@ -271,7 +271,10 @@ class WeeklyFunnelTests(unittest.TestCase):
         self.assertIn(f"Outside target role scope:** {len(failures) - 1}", report)
         self.assertIn("| Generic overlap |", report)  # Existing lexical-only diagnostic still behaves as before.
         for rejected in failures:
-            self.assertNotIn(rejected["title"], diagnosis)
+            if rejected["title"] == "Salary too low":
+                self.assertIn(rejected["title"], diagnosis)
+            else:
+                self.assertNotIn(rejected["title"], diagnosis)
         for outbound in (self.gemini.call_args.args[0], self.post.call_args.kwargs["json"]["text"]):
             for private_text in ("Description-based role candidates", matching["title"], "Technical Support Engineer"):
                 self.assertNotIn(private_text, outbound)

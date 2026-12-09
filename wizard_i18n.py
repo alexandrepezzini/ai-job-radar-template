@@ -168,20 +168,54 @@ _COPY = {
         "Usar este borrador en mi perfil",
     ),
     "copy": ("Copy Markdown", "Copiar Markdown", "Copiar Markdown"),
+    "role_search": ("Find more roles", "Buscar mais cargos", "Buscar más puestos"),
+    "role_search_help": (
+        "Check four public feeds and suggest up to 20 roles based on your skills. Nothing is saved or sent to Gemini.",
+        "Consulte quatro feeds públicos e veja até 20 cargos sugeridos pelas suas competências. "
+        "Nada é salvo ou enviado ao Gemini.",
+        "Consulta cuatro feeds públicos y recibe hasta 20 sugerencias según tus habilidades. "
+        "No se guarda ni se envía nada a Gemini.",
+    ),
+    "role_search_busy": (
+        "Checking public feeds…", "Consultando feeds públicos…", "Consultando feeds públicos…",
+    ),
+    "role_search_ready": (
+        "Select roles to add.",
+        "Selecione os cargos que deseja adicionar.",
+        "Selecciona los puestos que quieras añadir.",
+    ),
+    "role_search_empty": (
+        "No new roles in this preview.",
+        "Nenhum cargo novo nesta prévia.",
+        "No hay puestos nuevos en esta vista previa.",
+    ),
+    "role_search_error": (
+        "Could not complete the preview.",
+        "Não foi possível concluir a prévia.",
+        "No se pudo completar la vista previa.",
+    ),
+    "role_search_add": ("Add selected roles", "Adicionar selecionados", "Añadir selección"),
+    "role_search_added": ("Role list updated.", "Lista de cargos atualizada.", "Lista de puestos actualizada."),
+    "role_search_partial": (
+        "Some sources were limited or unavailable. These results are not exhaustive.",
+        "Algumas fontes foram limitadas ou indisponíveis. Esta prévia não cobre todas as vagas.",
+        "Algunas fuentes tuvieron límites o no estaban disponibles. Los resultados no son exhaustivos.",
+    ),
+    "role_search_gaps": ("Experience gaps:", "Lacunas de experiência:", "Brechas de experiencia:"),
     "roles_placeholder": (
         "e.g., Senior Support Engineer, Software Engineer",
         "Ex.: engenheiro sênior de suporte, engenheiro de software",
         "P. ej., ingeniero sénior de soporte, ingeniero de software",
     ),
     "salary_usd": (
-        "Min. monthly salary (USD, 0 = any)",
-        "Salário mensal mínimo (USD, 0 = sem mínimo)",
-        "Sueldo mensual mínimo (USD, 0 = sin mínimo)",
+        "Desired monthly salary (USD; informational)",
+        "Salário mensal desejado (USD; informativo)",
+        "Sueldo mensual deseado (USD; informativo)",
     ),
     "salary_brl": (
-        "Min. monthly salary (BRL, 0 = any)",
-        "Salário mensal mínimo (BRL, 0 = sem mínimo)",
-        "Sueldo mensual mínimo (BRL, 0 = sin mínimo)",
+        "Desired monthly salary (BRL; informational)",
+        "Salário mensal desejado (BRL; informativo)",
+        "Sueldo mensual deseado (BRL; informativo)",
     ),
     "min_fit": (
         "Minimum radar match score (%, default 40)",

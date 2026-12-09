@@ -8,6 +8,31 @@ from test_web_stage1 import HOST, TOKEN, make_handler, read_response
 
 
 class WebRobustnessTests(unittest.TestCase):
+    def test_role_discovery_sends_only_settings_to_the_worker(self):
+        handler = multipart("/discover-roles", fields=(
+            ("titles", "Support Engineer"), ("geo", "Brazil"), ("gemini_key", "fixture-only"),
+        ), files=(("cv_file", "resume.txt", b"3 years of Jira support."),))
+        result = {"suggestions": [], "sources": [{"name": "Fixture", "jobs": 1, "status": "partial"}]}
+        with (
+            patch.object(web_setup, "_read_saved_profile", return_value={}),
+            patch.object(web_setup.subprocess, "run") as worker,
+            patch.object(web_setup.SetupHandler, "_save") as save,
+        ):
+            worker.return_value.returncode = 0
+            worker.return_value.stdout = json.dumps(result).encode()
+            handler.do_POST()
+        save.assert_not_called()
+        status, _, body = read_response(handler)
+        self.assertEqual((status, json.loads(body)), (200, result))
+        options = worker.call_args.kwargs
+        payload = json.loads(options["input"])
+        self.assertEqual(payload["experience_years"].get("jira"), 3)
+        self.assertEqual(payload["target_titles"], ["Support Engineer"])
+        self.assertNotIn(b"fixture-only", options["input"])
+        self.assertNotIn(b"3 years of Jira support", options["input"])
+        self.assertEqual(options["env"], {})
+        self.assertFalse(handler.server.role_search_lock.locked())
+
     def test_main_binds_loopback_and_closes_on_interrupt(self):
         with (
             patch.object(web_setup, "SetupServer") as server_class,

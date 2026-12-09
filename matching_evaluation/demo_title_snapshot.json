@@ -1,0 +1,29 @@
+{
+  "captured_at": "2026-12-09T12:00:00Z",
+  "postings": [
+    {
+      "company": "Example Co",
+      "title": "Financial Analyst",
+      "location": "Remote - Brazil",
+      "url": "https://example.test/jobs/101",
+      "description": "Remote. Requirements: SQL and financial forecasting.",
+      "published_dt": "2026-12-08T12:00:00Z"
+    },
+    {
+      "company": "Example Co",
+      "title": "Solutions Support Engineer",
+      "location": "Remote - Brazil",
+      "url": "https://example.test/jobs/102",
+      "description": "Remote. Requirements: Jira and Linux support.",
+      "published_dt": "2026-12-08T12:00:00Z"
+    },
+    {
+      "company": "Example Co",
+      "title": "Solutions Support Engineer",
+      "location": "Remote - US only",
+      "url": "https://example.test/jobs/103",
+      "description": "Remote. Requirements: Jira and Linux support.",
+      "published_dt": null
+    }
+  ]
+}

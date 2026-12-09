@@ -98,6 +98,12 @@ The Workday collector checks the verified Kyndryl and Palo Alto Networks boards.
 
 The weekly audit also lists postings that were rejected only by title scope and whose descriptions explicitly identify a target role. These postings are for manual review: they are not scored or sent as alerts.
 
+### Preview additional roles before saving
+
+On Step 2 of the web wizard, select **Find more roles** to check Himalayas, Jobicy, Remotive, and We Work Remotely with the existing listing limits. The preview shows up to 20 roles based on skills in job requirements and responsibilities. Select the roles you want and choose **Add selected roles**. This preserves existing titles and does not limit the final list to three. The preview does not publish your profile, send alerts, or send your résumé or credentials to a provider. Partial or unavailable sources are flagged.
+
+Desired salary is informational: a posting can still pass if its pay is below your preference or is not disclosed. The alerts compare supported monthly estimates with your preference using the top of an advertised range, not a guaranteed offer. Salary does not change fit or ranking.
+
 ## Updating
 
 Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. [v3.0.0 was published on 2026-12-08 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.0.0). Use the [tagged README](https://github.com/alexandrepezzini/ai-job-radar-template/blob/v3.0.0/README.md) for that release; this README also describes post-tag changes listed under Unreleased in the [changelog](CHANGELOG.md).
