@@ -696,10 +696,10 @@ def run_weekly_audit() -> None:
                             DescriptionRoleCandidate(company, title, location, evidence["role"], url),
                         )
                     if other_gates_pass and has_skill_evidence:
-                        item = SkillCandidate(company, title, location, url, matched, gaps, required_matches)
-                        index = bisect_right(skill_candidates, item.rank(), key=SkillCandidate.rank)
+                        candidate = SkillCandidate(company, title, location, url, matched, gaps, required_matches)
+                        index = bisect_right(skill_candidates, candidate.rank(), key=SkillCandidate.rank)
                         if index < SKILL_CANDIDATE_LIMIT:
-                            skill_candidates.insert(index, item)
+                            skill_candidates.insert(index, candidate)
                             del skill_candidates[SKILL_CANDIDATE_LIMIT:]
             if outside_title_scope or any(k in title.lower() for k in cfg.TITLE_KEYWORDS):
                 overlap = mv.compute_lexical_overlap(resume_text, mv.lexical_posting_text(title, description))
