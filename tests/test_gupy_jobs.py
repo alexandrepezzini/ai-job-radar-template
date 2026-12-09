@@ -21,8 +21,9 @@ def response(body="", status=200):
     return result
 
 
-def next_page(*rows, extra=""):
-    payload = json.dumps({"props": {"pageProps": {"jobs": rows}}}).replace("<", r"\u003c")
+def next_page(*rows, extra="", pagination=None):
+    page_props = {"initialJobList": {"data": rows, "pagination": pagination}}
+    payload = json.dumps({"props": {"pageProps": page_props}}).replace("<", r"\u003c")
     return response(f'<script type="application/json" id="__NEXT_DATA__">{payload}</script>{extra}')
 
 
@@ -80,6 +81,76 @@ class GupyJobsTests(unittest.TestCase):
         url = urlsplit(get.call_args.args[0])
         self.assertEqual((url.scheme, url.netloc, url.path), ("https", "portal.gupy.io", "/vagas"))
         self.assertEqual(parse_qs(url.query), {"searchTerm": ["suporte técnico"], "workplaceType": ["remote"]})
+
+    def test_paginated_listings_deduplicate_and_stop_at_exhaustion(self):
+        first = next_page(posting(1), pagination={"total": 24, "limit": 12, "offset": 0})
+        second = next_page(
+            posting(1, jobUrl=f"{TENANT}/job/1/?ref=x", description="Filled from page two"),
+            posting(2, description="On page two"), pagination={"total": 24, "limit": 12, "offset": 12},
+        )
+        with patch.object(jm, "safe_get", side_effect=[first, second]) as get:
+            jobs = jm.fetch_gupy("suporte técnico")
+        self.assertEqual(jobs.errors, 0)
+        self.assertEqual([j["url"] for j in jobs], [f"{TENANT}/job/1", f"{TENANT}/job/2"])
+        self.assertEqual([j["description"] for j in jobs], ["Filled from page two", "On page two"])
+        expected = {"searchTerm": ["suporte técnico"], "workplaceType": ["remote"]}
+        self.assertEqual([parse_qs(urlsplit(c.args[0]).query) for c in get.call_args_list], [
+            expected, {**expected, "page": ["2"]},
+        ])
+        for call in get.call_args_list:
+            self.assertEqual(call.kwargs, {"headers": {"Accept": "text/html"}, "ats": "gupy", "same_origin": True})
+
+    def test_pagination_stops_when_page_has_no_new_canonical_urls(self):
+        first = next_page(posting(1, description="First"), pagination={"total": 100, "limit": 12, "offset": 0})
+        for cards in ((), (posting(1, jobUrl=f"{TENANT}/job/1/?ref=repeat"),)):
+            with self.subTest(cards=cards):
+                second = next_page(*cards, pagination={"total": 100, "limit": 12, "offset": 12})
+                with patch.object(jm, "safe_get", side_effect=[first, second]) as get:
+                    jobs = jm.fetch_gupy("support")
+                self.assertEqual(get.call_count, 2)
+                self.assertEqual([j["url"] for j in jobs], [f"{TENANT}/job/1"])
+
+    def test_invalid_pagination_never_schedules_followup(self):
+        first = next_page(posting(1, description="First"), pagination={"total": 100, "limit": 12, "offset": 0})
+        valid = {"total": 100, "limit": 12, "offset": 12}
+        invalid_cases = (None, {}, *(
+            {**valid, key: value} for key, value in (
+                ("total", "100"), ("limit", True), ("limit", 0), ("limit", 6), ("offset", -1), ("offset", 0),
+            )
+        ))
+        for metadata in invalid_cases:
+            with self.subTest(metadata=metadata):
+                second = next_page(posting(2, description="Second"), pagination=metadata)
+                with patch.object(jm, "safe_get", side_effect=[first, second]) as get:
+                    jobs = jm.fetch_gupy("support")
+                self.assertEqual(get.call_count, 2)
+                self.assertEqual([j["url"] for j in jobs], [f"{TENANT}/job/1", f"{TENANT}/job/2"])
+
+    def test_page_failure_keeps_prior_jobs_and_stops_paging_that_query(self):
+        first = next_page(posting(1, description="First"), pagination={"total": 100, "limit": 12, "offset": 0})
+        other = next_page(posting(2, description="Other query"))
+        with patch.object(jm, "safe_get", side_effect=[first, response(status=503), other]) as get:
+            jobs = jm.fetch_gupy(("support", "suporte"))
+        self.assertEqual(jobs.errors, 1)
+        self.assertEqual(len(jobs), 2)
+        requested_pages = [parse_qs(urlsplit(c.args[0]).query).get("page") for c in get.call_args_list]
+        self.assertEqual(requested_pages, [None, ["2"], None])
+
+    def test_page_query_and_shared_detail_budgets_are_bounded(self):
+        queries = tuple(f"role {i}" for i in range(10))
+        listings = [
+            next_page(*(posting(q * 100 + p * 25 + i) for i in range(25)),
+                      pagination={"total": 100, "limit": 25, "offset": p * 25})
+            for q in range(8) for p in range(3)
+        ]
+        with patch.object(jm, "safe_get", side_effect=[*listings, *[response(status=404)] * 12]) as get:
+            jobs = jm.fetch_gupy(queries)
+        self.assertEqual(len(jobs), 480)
+        self.assertEqual(jobs.errors, 12)
+        self.assertEqual(get.call_count, 36)
+        self.assertEqual([parse_qs(urlsplit(c.args[0]).query).get("page") for c in get.call_args_list[:24]],
+                         [None, ["2"], ["3"]] * 8)
+        self.assertEqual([c.args[0] for c in get.call_args_list[24:]], [f"{TENANT}/job/{i}" for i in range(12)])
 
     def test_all_listings_are_read_before_details_and_duplicates_fetched_once(self):
         listings = [next_page(posting(1), posting(2), extra=anchor(3)), next_page(

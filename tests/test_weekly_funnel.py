@@ -272,7 +272,7 @@ class WeeklyFunnelTests(unittest.TestCase):
         self.assertTrue(all(row.endswith("| N/A |") for row in rows))
 
     def test_ranked_samples_keep_at_most_ten_and_preserve_ties(self):
-        sample = []
+        sample: list[audit.NearMiss] = []
         for index, fit in enumerate([8.0] * 11 + [12.0]):
             audit._keep_best(sample, audit.NearMiss("Example", str(index), "Remote", "fixture", "", 25.0, fit))
         self.assertEqual([item.title for item in sample], ["11", *(str(index) for index in range(9))])

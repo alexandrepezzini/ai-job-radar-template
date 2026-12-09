@@ -72,6 +72,8 @@ To include public LinkedIn post links for manual review in the weekly audit, set
 
 Gupy uses up to eight role-derived queries in English and Portuguese. It prefers structured posting descriptions and bounds fallback detail requests across all queries. We Work Remotely reads up to 25 items each from the Customer Support, DevOps/Sysadmin, and All Programming feeds. Neither source assumes that a remote job is open worldwide.
 
+Gupy reads up to three listing pages per query when the portal provides valid pagination metadata. Himalayas and Jobicy follow up to three cursor pages; Jobicy keeps its LATAM filter. SmartRecruiters reads up to three offset pages per company. Workday reads up to three pages for each of the first 12 distinct search terms per company. Workflow logs include page counts, returned postings, and a pagination stop reason. These limits prevent a single source from dominating the scan.
+
 The Workday collector checks the verified Kyndryl and Palo Alto Networks boards. The previous ServiceNow board returned HTTP 422 and is disabled until a replacement is verified. Workday logs distinguish HTTP errors, request failures, and unexpected posting payloads from successful empty searches.
 
 The weekly audit also lists postings that were rejected only by title scope and whose descriptions explicitly identify a target role. These postings are for manual review: they are not scored or sent as alerts.
