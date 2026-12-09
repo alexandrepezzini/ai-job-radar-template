@@ -86,13 +86,14 @@ def safe_reply(tok: str, cid: str, text: str) -> bool:
             timeout=12,
             allow_redirects=False,
         )
-        if response.status_code == 200 and response.json().get("ok") is True:
-            return True
-    except Exception:  # noqa: S110
-        # The warning below intentionally omits token-bearing URLs and response bodies.
-        pass
-    logger.warning("Telegram reply was not delivered")
-    return False
+        data = response.json() if response.status_code == 200 else None
+        delivered = isinstance(data, dict) and data.get("ok") is True
+    except Exception:
+        # A reply failure must not stop the batch. Never log the exception or response body.
+        delivered = False
+    if not delivered:
+        logger.warning("Telegram reply was not delivered")
+    return delivered
 
 
 def telegram_get(tok: str, method: str, params: dict) -> object:

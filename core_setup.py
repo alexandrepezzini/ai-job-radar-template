@@ -2,7 +2,9 @@ import base64
 import json
 import os
 import re
-import subprocess
+import shutil
+# Subprocess is needed for isolated PDF parsing and a local, read-only Git query.
+import subprocess  # nosec B404
 import sys
 from datetime import date
 from typing import Literal, NotRequired, TypedDict
@@ -323,9 +325,13 @@ def is_safe_public_host(hostname: str) -> bool:
 def get_github_repo() -> str:
     """Read only the origin URL; never invoke a credential helper."""
     try:
+        git = shutil.which("git")
+        if git is None or not os.path.isabs(git):
+            return ""
+        # Execute the resolved absolute path with fixed arguments and no shell.
         remote = (
-            subprocess.check_output(
-                ["git", "remote", "get-url", "origin"],  # noqa: S607
+            subprocess.check_output(  # noqa: S603  # nosec B603
+                [git, "remote", "get-url", "origin"],
                 stderr=subprocess.DEVNULL,
                 timeout=5,
             )
@@ -419,9 +425,9 @@ def _provisioning_session() -> requests.Session:
     return session
 
 
-def verify_private_repo_guard(token: str = "") -> bool:
+def verify_private_repo_guard(token: str | None = None) -> bool:
     """Verify a private origin using only the explicitly supplied fine-grained token."""
-    if _valid_provisioning_token(token):
+    if token is not None and _valid_provisioning_token(token):
         with _provisioning_session() as session:
             if _github_repo_is_private(get_github_repo(), token, session):
                 return True

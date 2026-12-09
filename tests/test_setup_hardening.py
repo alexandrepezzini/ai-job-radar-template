@@ -1,5 +1,7 @@
 import base64
 import io
+import os
+import shutil
 import subprocess
 import unittest
 from contextlib import ExitStack
@@ -25,9 +27,11 @@ def response(status, data=None):
 
 
 class ProvisioningTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         stack = ExitStack()
         self.addCleanup(stack.close)
+        self.git_executable = os.path.abspath("git-fixture")
+        stack.enter_context(patch.object(shutil, "which", return_value=self.git_executable))
         self.git = stack.enter_context(
             patch.object(core_setup.subprocess, "check_output", return_value=f"git@github.com:{REPO}.git\n".encode())
         )
@@ -58,7 +62,9 @@ class ProvisioningTests(unittest.TestCase):
         self.put.assert_not_called()
         self.post.assert_not_called()
         self.assertEqual(core_setup.get_github_repo(), REPO)
-        self.git.assert_called_once_with(["git", "remote", "get-url", "origin"], stderr=subprocess.DEVNULL, timeout=5)
+        self.git.assert_called_once_with(
+            [self.git_executable, "remote", "get-url", "origin"], stderr=subprocess.DEVNULL, timeout=5
+        )
 
     def test_unverified_origin_never_reaches_secret_or_dispatch_endpoint(self):
         for result in (response(200, {"private": False}), response(404), response(302), requests.Timeout()):

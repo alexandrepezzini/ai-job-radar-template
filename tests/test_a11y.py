@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -15,8 +14,8 @@ AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class WizardAccessibilityTests(unittest.TestCase):
-    def test_wizard_steps_and_locales(self):
-        from playwright.sync_api import sync_playwright
+    def test_wizard_steps_and_locales(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
 
         self.assertTrue(AXE_PATH.is_file(), f"Missing verified axe-core asset: {AXE_PATH}")
         axe_digest = hashlib.sha256(AXE_PATH.read_bytes()).hexdigest()
@@ -24,7 +23,6 @@ class WizardAccessibilityTests(unittest.TestCase):
         locales = {"en-US": "en", "pt-BR": "pt-BR", "es-MX": "es-MX"}
         with (
             SetupServer(("127.0.0.1", 0)) as server,
-            tempfile.TemporaryDirectory(prefix="tmp_rovo_a11y_", dir=Path.cwd()) as temp,
             patch("web_setup._read_saved_profile", return_value={}),
             sync_playwright() as playwright,
         ):
@@ -34,7 +32,7 @@ class WizardAccessibilityTests(unittest.TestCase):
                 origin = f"http://127.0.0.1:{server.server_port}"
                 browser = playwright.chromium.launch()
                 try:
-                    page = browser.new_page()
+                    page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
                     page.route("**/*", lambda route: (
                         route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
                     ))
@@ -58,9 +56,9 @@ class WizardAccessibilityTests(unittest.TestCase):
                             document.head.append(script);
                         });
                     }""", {"url": axe_url, "nonce": nonce})
-                    fixture = Path(temp) / "fixture.pdf"
-                    fixture.write_bytes(b"%PDF-1.4\n%%EOF\n")
-                    page.locator("#cv_file").set_input_files(fixture)
+                    page.locator("#cv_file").set_input_files({
+                        "name": "fixture.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n",
+                    })
                     fixture_value = "synthetic-gemini-value"
                     page.locator("details", has=page.locator("#quick_gemini_key")).locator("summary").click()
                     page.locator("#quick_gemini_key").fill(fixture_value)
@@ -70,6 +68,12 @@ class WizardAccessibilityTests(unittest.TestCase):
                         for step in (1, 2, 3):
                             with self.subTest(locale=locale, step=step):
                                 page.locator(f"#step-{step}").wait_for(state="visible", timeout=5000)
+                                if step > 1:
+                                    expect(page.locator(f"#leg-{step}")).to_be_focused()
+                                self.assertTrue(page.evaluate(
+                                    """() => window.innerWidth === 375 &&
+                                        document.documentElement.scrollWidth <= window.innerWidth"""
+                                ), "Expected no horizontal overflow at 375px")
                                 violations = page.evaluate("""async () => (await axe.run({runOnly: {
                                     type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
                                 }})).violations.filter(v => ['serious', 'critical'].includes(v.impact))

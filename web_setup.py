@@ -4,7 +4,8 @@ import html
 import webbrowser
 import hmac
 import secrets
-import subprocess
+# The role preview uses a fixed Python worker command with isolated environment and a timeout.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 from email import policy
@@ -733,11 +734,11 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
         aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
 <section id="role-search-results" hidden>
   <p class="hint" id="role-search-sources"></p>
-  <p class="hint" id="role-search-partial" {copy_attrs('role_search_partial')} hidden></p>
+  <p class="hint" id="role-search-partial" hidden {copy_attrs('role_search_partial')}></p>
   <div id="role-search-list"></div>
   <button type="button" class="sec" id="btn-role-select-all" aria-controls="role-search-list"
-          {copy_attrs('role_search_select_all')} hidden></button>
-  <button type="button" id="btn-role-add" {copy_attrs('role_search_add')} hidden></button>
+          hidden {copy_attrs('role_search_select_all')}></button>
+  <button type="button" id="btn-role-add" hidden {copy_attrs('role_search_add')}></button>
 </section>
 <div id="linkedin-alert" hidden>
   <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
@@ -758,7 +759,7 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <label for="gemini_key" id="lbl-gem" {copy_attrs('gem')}</label>
 <span class="hint" id="h-gem" {copy_attrs('h_gem')}</span>
 <input id="gemini_key" name="gemini_key" type="password" data-placeholder="key_placeholder" placeholder="{text('key_placeholder')}" spellcheck="false" aria-describedby="h-gem gemini-key-carried" autocomplete="off">
-<p class="hint" id="gemini-key-carried" {copy_attrs('gemini_key_carried')} hidden></p>
+<p class="hint" id="gemini-key-carried" hidden {copy_attrs('gemini_key_carried')}></p>
 <label for="github_pat" id="lbl-pat" {copy_attrs('pat_label')}</label>
 <span class="hint" id="h-pat" {copy_attrs('pat_hint')}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">

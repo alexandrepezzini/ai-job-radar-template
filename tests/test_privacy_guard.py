@@ -1,5 +1,6 @@
 import io
 import os
+import shutil
 import subprocess
 import unittest
 from contextlib import redirect_stderr
@@ -89,6 +90,20 @@ class PrivacyGuardTests(unittest.TestCase):
             core_setup.enforce_private_actions_guard()
         get.assert_not_called()
 
+    def test_setup_rejects_missing_or_relative_git_without_running_it(self) -> None:
+        for executable in (None, "local-bin/git"):
+            with (
+                self.subTest(executable=executable),
+                patch.object(shutil, "which", return_value=executable),
+                patch.object(core_setup.subprocess, "check_output", return_value=f"git@github.com:{REPO}.git".encode())
+                as git,
+                patch.object(requests.Session, "get") as get,
+                redirect_stderr(io.StringIO()),
+            ):
+                self.assertFalse(core_setup.verify_private_repo_guard(PAT))
+                git.assert_not_called()
+                get.assert_not_called()
+
     def test_setup_fails_without_origin_and_localizes_explanation(self):
         with (
             patch.dict(os.environ, {"LANG": "pt_BR.UTF-8"}, clear=True),
@@ -105,14 +120,17 @@ class PrivacyGuardTests(unittest.TestCase):
         for origin in (f"https://github.com/{REPO}.git", f"git@github.com:{REPO}.git", f"ssh://git@github.com/{REPO}"):
             with (
                 self.subTest(origin=origin),
+                patch.object(shutil, "which", return_value=os.path.abspath("git-fixture")) as which,
                 patch.object(core_setup.subprocess, "check_output", return_value=origin.encode()) as git,
                 patch.object(requests.Session, "get", return_value=response(200, {
                     "private": True, "full_name": REPO,
                 })) as get,
             ):
                 self.assertTrue(core_setup.verify_private_repo_guard(PAT))
+                which.assert_called_once_with("git")
                 git.assert_called_once_with(
-                    ["git", "remote", "get-url", "origin"], stderr=subprocess.DEVNULL, timeout=5
+                    [os.path.abspath("git-fixture"), "remote", "get-url", "origin"],
+                    stderr=subprocess.DEVNULL, timeout=5,
                 )
                 get.assert_called_once_with(
                     f"https://api.github.com/repos/{REPO}",
@@ -129,6 +147,7 @@ class PrivacyGuardTests(unittest.TestCase):
             redirect_stderr(io.StringIO()),
         ):
             self.assertFalse(core_setup.verify_private_repo_guard())
+            self.assertFalse(core_setup.verify_private_repo_guard(None))
             self.assertFalse(core_setup.verify_private_repo_guard(TOKEN))
         git.assert_not_called()
         get.assert_not_called()
