@@ -1,6 +1,6 @@
 # AI Job Radar offline matching pilot
 
-Keep the current scoring method unless a blind holdout evaluation shows that the alternative ranks alerts better. The fit score helps prioritize jobs. It does not predict whether an applicant tracking system will approve an application. This kit does not change production, collect jobs, send alerts, or use personal résumés.
+Keep the current scoring method unless a blind holdout evaluation shows that the alternative ranks alerts better. The fit score helps prioritize jobs. It does not predict whether an applicant tracking system will approve an application. The ranking pilot runs offline without modifying production or sending alerts. The optional title-snapshot exporter is the only command below that makes listing requests.
 
 ## Replay title scope on a fixed snapshot
 
@@ -18,6 +18,24 @@ This separate, read-only CLI uses the current production filters, scoring, and p
 The proposed titles file is a JSON list or an object containing `target_titles`. The snapshot contains an ISO `captured_at` timestamp with a time zone and `postings` objects in collector format, with `published_dt` stored as an ISO timestamp or `null`. The profile loader uses `sanitized_resume.md` next to the profile if present. Keep real inputs and output outside the public repository. An aggregate audit report is not a snapshot.
 
 The output lists postings that started or stopped receiving a score and the reason each was excluded in the other run. It isolates the title filter, not changes to upstream searches that also use the title list. The synthetic demo cannot measure gain on live data.
+
+### Capture and review a live sample locally
+
+From the repository root, with the project environment active, choose a private output directory outside the checkout. The capture is optional and makes network requests to the built-in public boards and feeds only. It does not use your résumé or profile values in listing requests. LinkedIn, Gupy, and Workday are excluded; their absence and any partial collection are not evidence of an empty catalog. Existing request and pagination limits still apply.
+
+```bash
+umask 077
+python -B -m matching_evaluation.export_title_snapshot \
+  --capture --profile /private/path/user_profile.json --output /private/path/snapshot.json
+python -B -m matching_evaluation.replay_titles \
+  --snapshot /private/path/snapshot.json --profile /private/path/user_profile.json \
+  --proposed-titles /private/path/proposed_titles.json \
+  --blind-review /private/path/review.csv > /private/path/report.json
+```
+
+Use new output filenames. The exporter and blind review sheet refuse to overwrite existing files; shell redirection for the technical report does not. The snapshot includes the capture time and per-source coverage, and does not update runtime state or send alerts. Keep all real inputs and outputs local.
+
+Give reviewers only `review.csv`, not `report.json`. The sheet mixes all newly scored postings with a reproducible sample of other postings below the threshold and does not show scores, score bands, or group membership. Inspect the postings and freeze one label per `posting_key` before opening the technical report. If fewer controls are available than the sampling quotas, the sheet contains fewer rows. This capture is not a full monitor run and does not measure changes to upstream searches.
 
 ## Run the demo
 

@@ -3,6 +3,8 @@ import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import config as cfg
@@ -143,6 +145,44 @@ class RolePreviewTests(unittest.TestCase):
                 self.assertTrue(stderr.getvalue())
                 self.assertNotIn("DO_NOT_ECHO", stderr.getvalue())
         self.collect.assert_not_called()
+
+
+class RegionEligibilityParityTests(unittest.TestCase):
+    def test_preview_matches_loaded_profile_region_eligibility(self):
+        # Canada is neither a default remote location nor in a region alias group.
+        profile = {**PROFILE, "target_region": "Canada"}
+        rows = [
+            job("Canadian Client Specialist", location="Remote - Canada only"),
+            job("Global Client Specialist", location="Remote - Worldwide"),
+            job("US Client Specialist", location="Remote - Worldwide (US only)"),
+        ]
+        expected = [rows[0]["title"], rows[1]["title"]]
+        with (
+            patch.object(preview, "collect_public_jobs", return_value=(rows, [])),
+            patch.object(monitor, "safe_get", side_effect=AssertionError("offline only")),
+            patch.object(cfg, "load_runtime_profile", side_effect=AssertionError("preview must not load a profile")),
+        ):
+            suggestions = preview.preview_roles(profile, now=NOW)["suggestions"]
+        preview_titles = [row["title"] for row in suggestions]
+
+        with (
+            TemporaryDirectory(prefix="tmp_rovodev_profile_", dir=Path(__file__).resolve().parents[1]) as root,
+            patch.dict(vars(cfg)),
+            patch.object(cfg, "load_registry", return_value={}),
+        ):
+            profile_path = Path(root) / "user_profile.json"
+            profile_path.write_text(json.dumps(profile), encoding="utf-8")
+            loaded = cfg.load_runtime_profile(str(profile_path))
+            # Keep the postings identical and bypass only target-title scope in the production filter.
+            production_titles = [
+                row["title"] for row in rows if monitor.passes_mandatory_filters(
+                    row["title"], row["location"], row["description"],
+                    target_region=loaded.get("target_region"), now=NOW, skip_role_scope=True,
+                )[0]
+            ]
+
+        self.assertCountEqual(production_titles, expected)
+        self.assertCountEqual(preview_titles, production_titles)
 
 
 class PublicCollectionTests(unittest.TestCase):

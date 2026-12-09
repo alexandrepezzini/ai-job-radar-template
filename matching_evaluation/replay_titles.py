@@ -1,9 +1,12 @@
 """Compare title lists offline using one frozen set of collected postings."""
 
 import argparse
+import csv
 import json
+import re
 from collections import Counter
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -39,8 +42,62 @@ def read_snapshot(path: Path) -> tuple[datetime, list[dict]]:
     return now, jobs
 
 
+_REVIEW_COLUMNS = ("posting_key", "company", "title", "location", "url", "label", "reason")
+_FORMULA_PREFIX = re.compile(r"^[\s\ufeff]*[=+@\-＝＋＠－\t\r\n]")
+
+
+def _spreadsheet_text(value: str) -> str:
+    # CSV quoting preserves cell boundaries but does not stop formula evaluation.
+    return "'" + value if _FORMULA_PREFIX.match(value) else value
+
+
+def _review_order(key: str, purpose: str) -> tuple[bytes, str]:
+    return sha256(f"title-review-v1:{purpose}:{key}".encode()).digest(), key
+
+
+def _export_blind_review(
+    path: Path, baseline: dict[str, monitor.PostingAssessment], proposed: dict[str, monitor.PostingAssessment],
+    threshold: float,
+) -> dict[str, list[str]]:
+    selected: dict[str, monitor.PostingAssessment] = {}
+    near: dict[str, monitor.PostingAssessment] = {}
+    low: dict[str, monitor.PostingAssessment] = {}
+    for key, current in proposed.items():
+        previous = baseline[key]
+        if current.fit is not None and previous.fit is None:
+            selected[key] = current
+            continue
+        if previous.fit is None:
+            continue
+        # When both runs score different copies, exclude a control that reaches
+        # the cutoff in either run. Use the higher-scoring assessment for metadata.
+        previous_score = previous.fit["fit_percent"]
+        if current.fit is not None and current.fit["fit_percent"] >= previous_score:
+            item, score = current, current.fit["fit_percent"]
+        else:
+            item, score = previous, previous_score
+        if score < threshold:
+            (near if score >= 25 else low)[key] = item
+
+    membership: dict[str, list[str]] = {}
+    for name, candidates, limit in (("25_to_threshold", near, 15), ("under_25", low, 10)):
+        sampled = sorted(candidates, key=lambda key: _review_order(key, "sample"))[:limit]
+        selected.update((key, candidates[key]) for key in sampled)
+        membership[name] = sorted(sampled)
+
+    with path.open("x", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(_REVIEW_COLUMNS)
+        for key in sorted(selected, key=lambda key: _review_order(key, "shuffle")):
+            item = selected[key]
+            text = map(_spreadsheet_text, (item.company, item.title, item.location, item.url))
+            writer.writerow((key, *text, "", ""))
+    return membership
+
+
 def compare_titles(
     jobs: list[dict], proposed: list[str], *, target_region: str | None, now: datetime,
+    blind_review: Path | None = None,
 ) -> dict[str, Any]:
     baseline = cfg.TITLE_KEYWORDS
     proposed = list(dict.fromkeys(title.strip().lower() for title in proposed if title.strip()))
@@ -73,10 +130,15 @@ def compare_titles(
             for key, item in runs[after].items() if item.fit is not None and runs[before][key].fit is None
         ]
 
-    return {
+    result = {
         "captured_at": now.isoformat(), "snapshot_postings": len(jobs), "threshold": cfg.MIN_FIT_PERCENT,
         **metrics, "newly_scored": changes("baseline", "proposed"), "no_longer_scored": changes("proposed", "baseline"),
     }
+    if blind_review is not None:
+        result["blind_review_sample"] = _export_blind_review(
+            blind_review, runs["baseline"], runs["proposed"], cfg.MIN_FIT_PERCENT,
+        )
+    return result
 
 
 def main() -> None:
@@ -84,6 +146,10 @@ def main() -> None:
     parser.add_argument("--snapshot", type=Path, required=True)
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--proposed-titles", type=Path, required=True)
+    parser.add_argument(
+        "--blind-review", type=Path, metavar="CSV",
+        help="write a new blinded review CSV with all newly scored postings and a sample below the fit threshold",
+    )
     args = parser.parse_args()
     try:
         if not args.profile.is_file():
@@ -91,7 +157,9 @@ def main() -> None:
         now, jobs = read_snapshot(args.snapshot)
         proposed = read_titles(args.proposed_titles)
         profile = cfg.load_runtime_profile(str(args.profile))
-        result = compare_titles(jobs, proposed, target_region=profile.get("target_region"), now=now)
+        result = compare_titles(
+            jobs, proposed, target_region=profile.get("target_region"), now=now, blind_review=args.blind_review,
+        )
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2, ensure_ascii=False))
