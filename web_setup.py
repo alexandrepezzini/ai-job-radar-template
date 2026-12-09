@@ -4,7 +4,8 @@ import html
 import webbrowser
 import hmac
 import secrets
-import subprocess
+# The role preview uses a fixed Python worker command with isolated environment and a timeout.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 from email import policy
@@ -668,9 +669,11 @@ input,select,textarea{{width:100%;min-height:24px;padding:10px;margin-top:6px;bo
 :focus-visible{{outline:3px solid #2563eb;outline-offset:2px}}[aria-invalid=true]{{border-color:#b91c1c}}
 .nav{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:22px}}
 button,a.sec{{min-height:24px;min-width:24px;padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font:600 1rem system-ui;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec,a.sec{{background:#e2e8f0;color:var(--text)}}
+button,a.sec{{box-sizing:border-box;max-inline-size:100%;overflow-wrap:anywhere;white-space:normal}}
 a.sec{{display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none}}#linkedin-alert{{margin-top:10px}}
 .linkedin-roles{{margin-block:2px 1em;padding-inline-start:1.5em;overflow-wrap:anywhere}}
 .check{{display:flex;gap:8px;align-items:flex-start;min-height:24px;cursor:pointer}}.check input{{width:24px;height:24px;margin:0;flex:none}}
+.check>span{{min-inline-size:0;overflow-wrap:anywhere}}
 .warn{{background:#fef3c7;border-left:4px solid #b45309;padding:10px 12px;border-radius:6px;font-size:.9rem;margin-bottom:14px}}.ok-box{{background:#dcfce7;border-left:4px solid #15803d;padding:10px 12px;border-radius:6px;font-size:.88rem;margin-bottom:10px}}
 .status{{font-weight:600;color:var(--navy)}}.error{{font-weight:600;color:#b91c1c}}.status:not(:empty),.error:not(:empty){{margin-bottom:12px}}
 details{{margin-top:14px;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#f1f5f9}}summary{{min-height:24px;font-weight:700;color:var(--navy);cursor:pointer}}
@@ -733,11 +736,11 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
         aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
 <section id="role-search-results" hidden>
   <p class="hint" id="role-search-sources"></p>
-  <p class="hint" id="role-search-partial" {copy_attrs('role_search_partial')} hidden></p>
+  <p class="hint" id="role-search-partial" hidden {copy_attrs('role_search_partial')}></p>
   <div id="role-search-list"></div>
   <button type="button" class="sec" id="btn-role-select-all" aria-controls="role-search-list"
-          {copy_attrs('role_search_select_all')} hidden></button>
-  <button type="button" id="btn-role-add" {copy_attrs('role_search_add')} hidden></button>
+          hidden {copy_attrs('role_search_select_all')}></button>
+  <button type="button" id="btn-role-add" hidden {copy_attrs('role_search_add')}></button>
 </section>
 <div id="linkedin-alert" hidden>
   <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
@@ -758,7 +761,7 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <label for="gemini_key" id="lbl-gem" {copy_attrs('gem')}</label>
 <span class="hint" id="h-gem" {copy_attrs('h_gem')}</span>
 <input id="gemini_key" name="gemini_key" type="password" data-placeholder="key_placeholder" placeholder="{text('key_placeholder')}" spellcheck="false" aria-describedby="h-gem gemini-key-carried" autocomplete="off">
-<p class="hint" id="gemini-key-carried" {copy_attrs('gemini_key_carried')} hidden></p>
+<p class="hint" id="gemini-key-carried" hidden {copy_attrs('gemini_key_carried')}></p>
 <label for="github_pat" id="lbl-pat" {copy_attrs('pat_label')}</label>
 <span class="hint" id="h-pat" {copy_attrs('pat_hint')}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">

@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -15,8 +14,8 @@ AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class WizardAccessibilityTests(unittest.TestCase):
-    def test_wizard_steps_and_locales(self):
-        from playwright.sync_api import sync_playwright
+    def test_wizard_steps_and_locales(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
 
         self.assertTrue(AXE_PATH.is_file(), f"Missing verified axe-core asset: {AXE_PATH}")
         axe_digest = hashlib.sha256(AXE_PATH.read_bytes()).hexdigest()
@@ -24,7 +23,6 @@ class WizardAccessibilityTests(unittest.TestCase):
         locales = {"en-US": "en", "pt-BR": "pt-BR", "es-MX": "es-MX"}
         with (
             SetupServer(("127.0.0.1", 0)) as server,
-            tempfile.TemporaryDirectory(prefix="tmp_rovo_a11y_", dir=Path.cwd()) as temp,
             patch("web_setup._read_saved_profile", return_value={}),
             sync_playwright() as playwright,
         ):
@@ -34,7 +32,7 @@ class WizardAccessibilityTests(unittest.TestCase):
                 origin = f"http://127.0.0.1:{server.server_port}"
                 browser = playwright.chromium.launch()
                 try:
-                    page = browser.new_page()
+                    page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
                     page.route("**/*", lambda route: (
                         route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
                     ))
@@ -58,9 +56,9 @@ class WizardAccessibilityTests(unittest.TestCase):
                             document.head.append(script);
                         });
                     }""", {"url": axe_url, "nonce": nonce})
-                    fixture = Path(temp) / "fixture.pdf"
-                    fixture.write_bytes(b"%PDF-1.4\n%%EOF\n")
-                    page.locator("#cv_file").set_input_files(fixture)
+                    page.locator("#cv_file").set_input_files({
+                        "name": "fixture.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n",
+                    })
                     fixture_value = "synthetic-gemini-value"
                     page.locator("details", has=page.locator("#quick_gemini_key")).locator("summary").click()
                     page.locator("#quick_gemini_key").fill(fixture_value)
@@ -70,6 +68,52 @@ class WizardAccessibilityTests(unittest.TestCase):
                         for step in (1, 2, 3):
                             with self.subTest(locale=locale, step=step):
                                 page.locator(f"#step-{step}").wait_for(state="visible", timeout=5000)
+                                if step > 1:
+                                    expect(page.locator(f"#leg-{step}")).to_be_focused()
+                                widths = page.evaluate("""() => ({
+                                    viewport: window.innerWidth,
+                                    document: document.documentElement.scrollWidth,
+                                    overflowing: Array.from(document.body.querySelectorAll('*')).filter(node => {
+                                        const rect = node.getBoundingClientRect();
+                                        const right = rect.left + Math.max(rect.width, node.scrollWidth);
+                                        return rect.width > 0 && right > window.innerWidth + 1;
+                                    }).slice(0, 20).map(node => node.id || `${node.tagName}.${node.className}`)
+                                })""")
+                                self.assertEqual(widths["viewport"], 375)
+                                self.assertLessEqual(widths["document"], widths["viewport"], widths)
+                                if step == 3:
+                                    # Stress the translated button independently of platform font metrics.
+                                    publication = page.locator("#btn-publication-target")
+                                    fits = publication.evaluate("""button => {
+                                        const previous = button.textContent;
+                                        button.textContent = 'PublicationDestinationVerification'.repeat(3);
+                                        try {
+                                            return button.offsetWidth <= button.parentElement.clientWidth &&
+                                                button.scrollWidth <= button.clientWidth;
+                                        } finally {
+                                            button.textContent = previous;
+                                        }
+                                    }""")
+                                    self.assertTrue(fits, "Publication control must fit with wider font metrics")
+                                    draft_option = page.locator("#optimize-on-save-option span")
+                                    draft_widths = draft_option.evaluate("""label => {
+                                        const previous = label.textContent;
+                                        label.textContent = 'optimized_resume_suggestion.md'.repeat(3);
+                                        try {
+                                            return {
+                                                labelRight: label.getBoundingClientRect().right,
+                                                rowRight: label.parentElement.getBoundingClientRect().right,
+                                                content: label.scrollWidth,
+                                                box: label.clientWidth,
+                                            };
+                                        } finally {
+                                            label.textContent = previous;
+                                        }
+                                    }""")
+                                    self.assertLessEqual(
+                                        draft_widths["labelRight"], draft_widths["rowRight"], draft_widths,
+                                    )
+                                    self.assertLessEqual(draft_widths["content"], draft_widths["box"], draft_widths)
                                 violations = page.evaluate("""async () => (await axe.run({runOnly: {
                                     type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
                                 }})).violations.filter(v => ['serious', 'critical'].includes(v.impact))

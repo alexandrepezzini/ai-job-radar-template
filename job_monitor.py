@@ -4,7 +4,7 @@ import sys
 import json
 import time
 import math
-import random
+from random import SystemRandom
 import hashlib
 import logging
 import threading
@@ -77,6 +77,7 @@ _DOMAIN_LOCKS: dict[str, LockType] = {}
 _DOMAIN_LAST_CALL: dict[str, float] = {}
 _GLOBAL_LOCK = threading.Lock()
 RATE_LIMIT_STATS: Counter[str] = Counter()
+_JITTER = SystemRandom()  # Timing only, never used for security decisions.
 
 
 def safe_get(
@@ -106,8 +107,7 @@ def safe_get(
     for attempt in range(attempts):
         with lock:
             now = time.monotonic()
-            # Throttle jitter is not security-sensitive.
-            wait = random.uniform(min_d, max_d) - (now - _DOMAIN_LAST_CALL.get(host, 0.0))  # noqa: S311
+            wait = _JITTER.uniform(min_d, max_d) - (now - _DOMAIN_LAST_CALL.get(host, 0.0))
             if wait > 0:
                 time.sleep(wait)
             _DOMAIN_LAST_CALL[host] = time.monotonic()
@@ -124,7 +124,7 @@ def safe_get(
                 with _GLOBAL_LOCK:
                     RATE_LIMIT_STATS[f"{host}:{r.status_code}"] += 1
                 # Preserve the existing rate-limit backoff for retries, including LinkedIn.
-                backoff = min(30.0, backoff + random.uniform(1.5, 3.5))  # noqa: S311
+                backoff = min(30.0, backoff + _JITTER.uniform(1.5, 3.5))
                 if attempt + 1 < attempts:
                     logger.warning("[RATE LIMIT %s] %s: waiting %.1fs", r.status_code, host, backoff)
                 elif return_rate_limit_response:
