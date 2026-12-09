@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import date
 from typing import Literal, NotRequired, TypedDict
 from urllib.parse import quote
 
@@ -788,14 +789,114 @@ _EXPERIENCE_SEGMENTS = re.compile(r"[\r\n•●▪◦·]+|(?<=[.!?])\s+")
 _EXPERIENCE_YEARS = re.compile(r"(?<![\w.,])([0-9]{1,2})\+?\s*(?:years?|anos?|años?)\b", re.I)
 
 
-def infer_experience_and_skills(clean_text: str) -> dict[str, int]:
-    """Record mentioned skills; zero means no specific duration was found."""
+_MONTHS = {
+    name: month
+    for month, names in enumerate((
+        "jan january janeiro ene enero", "feb february fev fevereiro febrero",
+        "mar march março marco marzo", "apr april abr abril", "may mai maio mayo",
+        "jun june junho junio", "jul july julho julio", "aug august ago agosto",
+        "sep sept september set setembro septiembre setiembre", "oct october out outubro octubre",
+        "nov november novembro noviembre", "dec december dez dezembro dic diciembre",
+    ), 1)
+    for name in names.split()
+}
+_YEAR = r"(?:19|20)\d{2}"
+_MONTH_NAME = "(?:" + "|".join(_MONTHS) + ")"
+_JOB_DATE = rf"(?:{_MONTH_NAME}\.?\s+(?:de\s+)?{_YEAR}|(?:0?[1-9]|1[0-2])/{_YEAR}|{_YEAR})"
+_JOB_PERIOD = re.compile(
+    rf"(?<!\w)(?P<start>{_JOB_DATE})\s*(?:[-–—]|\b(?:to|a|até|hasta)\b)\s*"
+    rf"(?P<end>{_JOB_DATE}|present|current|now|atual(?:mente)?|presente|(?:la\s+)?actualidad|hoje|today)(?!\w)", re.I,
+)
+_WORK_HEADING = re.compile(
+    r"(?:work experience|professional experience|experience|employment history|career history|"
+    r"experi[eê]ncia(?:s)?(?: profissiona(?:l|is))?|hist[oó]rico profissional|"
+    r"experiencia(?: laboral| profesional)?|historial laboral)", re.I,
+)
+_OTHER_HEADING = re.compile(
+    r"(?:education|educa[cç][aã]o|educaci[oó]n|forma[cç][aã]o(?: acad[eê]mica)?|formaci[oó]n(?: acad[eé]mica)?|"
+    r"(?:technical |core )?skills|(?:habilidades|compet[eê]ncias)(?: t[eé]cnicas)?|competencias|"
+    r"certifications|certifica[cç][oõ]es|certificaciones|projects|projetos|proyectos|"
+    r"growth(?: &amp; achievements| & achievements)?|summary|resumo|resumen|languages|idiomas|interests)", re.I,
+)
+_ROLE_HEADER = re.compile(
+    r"\b(?:engineer|analyst|manager|developer|specialist|consultant|architect|"
+    r"engenheir[oa]|analista|gerente|desenvolvedor[a]?|especialista|consultor[a]?|"
+    r"ingenier[oa]|desarrollador[a]?)\b", re.I,
+)
+
+
+def _job_month(value: str) -> tuple[int, bool]:
+    year = int(value[-4:])
+    prefix = value[:-4].strip().lower().removesuffix(" de").strip().rstrip("./")
+    month = int(prefix) if prefix.isdecimal() else _MONTHS.get(prefix, 1)
+    return year * 12 + month - 1, bool(prefix)
+
+
+def _employment_skill_months(text: str, today: date) -> dict[str, int]:
+    periods: dict[str, list[tuple[int, int]]] = {}
+    current: tuple[int, int] | None = None
+    in_work_section = False
+    allow_inline_roles = True
+    now = today.year * 12 + today.month - 1
+    for raw in text.splitlines():
+        line = raw.strip()
+        heading = line.strip("#* :")
+        if _WORK_HEADING.fullmatch(heading):
+            current, in_work_section, allow_inline_roles = None, True, True
+            continue
+        if _OTHER_HEADING.fullmatch(heading.split(":", 1)[0].strip()):
+            current, in_work_section, allow_inline_roles = None, False, False
+            continue
+        bullet = re.match(r"(?:[-*•●▪◦·]\s+|\d+[.)]\s+)", line)
+        period = _JOB_PERIOD.search(heading) if not bullet else None
+        if period:
+            current = None
+            prefix = heading[:period.start()].strip(" ,|:-–—(")
+            suffix = heading[period.end():].strip(" ,|:-–—)")
+            if suffix or not (in_work_section or (allow_inline_roles and _ROLE_HEADER.search(prefix))):
+                continue
+            start, precise_start = _job_month(period["start"])
+            end_text = period["end"]
+            if end_text[-1].isdigit():
+                end, _ = _job_month(end_text)
+            else:
+                end = now if precise_start else today.year * 12
+            if start < end <= now:
+                current = (start, end)
+            continue
+        if not line:
+            continue
+        if line.startswith("#") or (
+            not bullet and not line.endswith((".", "!", "?")) and len(line.split()) <= 8
+            and _ROLE_HEADER.search(line)
+        ):
+            current = None
+        if current is not None:
+            for skill, pattern in _SKILL_PATTERNS.items():
+                if pattern.search(line):
+                    periods.setdefault(skill, []).append(current)
+
+    totals = {}
+    for skill, ranges in periods.items():
+        total, previous_end = 0, 0
+        for start, end in sorted(ranges):
+            total += max(0, end - max(start, previous_end))
+            previous_end = max(previous_end, end)
+        totals[skill] = total
+    return totals
+
+
+def infer_experience_and_skills(clean_text: str, *, today: date | None = None) -> dict[str, int]:
+    """Use explicit skill durations or infer whole years from dated employment blocks."""
     found: dict[str, int] = {}
     for segment in _EXPERIENCE_SEGMENTS.split(clean_text):
         years = max((int(n) for n in _EXPERIENCE_YEARS.findall(segment) if 1 <= int(n) <= 35), default=0)
         for skill, pattern in _SKILL_PATTERNS.items():
             if pattern.search(segment):
                 found[skill] = max(years, found.get(skill, 0))
+    for skill, months in _employment_skill_months(clean_text, today or date.today()).items():
+        if not found.get(skill):
+            found[skill] = min(months // 12, 35)
     return found
 
 

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from datetime import date
 from unittest.mock import patch
 
 import core_setup
@@ -25,6 +26,40 @@ class ResumeProfileTests(unittest.TestCase):
             "logs": 2, "observability": 2, "atlassian": 0, "ssl": 0, "cloud": 6, "kubernetes": 0,
         })
         self.assertEqual(core_setup.infer_experience_and_skills("Unrelated material"), {})
+
+    def test_infers_skills_for_current_role_in_english_portuguese_and_spanish(self):
+        samples = (
+            "Work Experience\nSupport Engineer | Dec 2023 - Present\n- Supported Jira and Confluence.",
+            "Experiência profissional\nEngenheira de Suporte\nDez. de 2023 até atualmente\n• Suporte a Jira.",
+            "Experiencia laboral\nIngeniera de soporte\n12/2023 hasta la actualidad\n- Soporte de Jira.",
+        )
+        for resume in samples:
+            with self.subTest(resume=resume):
+                self.assertEqual(core_setup.infer_experience_and_skills(resume, today=date(2026, 12, 9))["jira"], 3)
+
+    def test_counts_only_role_skills_and_prefers_explicit_duration(self):
+        skills = core_setup.infer_experience_and_skills(
+            "## Work Experience\nEngineer | Jan 2020 - Jan 2023\n- Supported Jira and Python.\n"
+            "Engineer | Jan 2022 - Jan 2025\n- Supported Jira with Docker (1 year).\n"
+            "- Supported Kubernetes.\n\n## Skills\nTerraform\n"
+            "## Education\n2020 - 2025\nSQL\n## Growth\nEngineer | 2020 - 2025\n- Git.\n",
+            today=date(2026, 12, 9),
+        )
+        self.assertEqual(skills["python"], 3)
+        self.assertEqual(skills["docker"], 1)
+        self.assertEqual(skills["kubernetes"], 3)
+        for skill in ("terraform", "sql", "git"):
+            self.assertEqual(skills[skill], 0)
+
+    def test_merges_same_skill_intervals_without_double_counting(self):
+        skills = core_setup.infer_experience_and_skills(
+            "Engineer | Jan 2020 - Jan 2023\n- Supported Jira.\n"
+            "Engineer | Jan 2022 - Jan 2025\n- Supported Jira.\n"
+            "Support Specialist\n- Used Python.\n",
+            today=date(2026, 12, 9),
+        )
+        self.assertEqual(skills["jira"], 5)
+        self.assertEqual(skills["python"], 0)
 
     def test_runtime_profile_reloads_without_inheriting_other_profiles(self):
         spec = importlib.util.spec_from_file_location(

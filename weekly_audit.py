@@ -410,6 +410,48 @@ class DescriptionRoleCandidate(NamedTuple):
     url: str
 
 
+class SkillCandidate(NamedTuple):
+    company: str
+    title: str
+    location: str
+    url: str
+    matched: tuple[str, ...]
+    duration_gaps: tuple[str, ...]
+    required_matches: int
+
+    def rank(self) -> tuple[int, int, int]:
+        return (-self.required_matches, -len(self.matched), len(self.duration_gaps))
+
+
+SKILL_CANDIDATE_LIMIT = 10
+_SKILL_CANDIDATE_MIN_MATCHES = 2
+
+
+def _profile_skill_patterns() -> list[tuple[str, int, list[re.Pattern[str]]]]:
+    aliases = cfg.skill_alias_index()
+    experience = cfg.canonical_experience(cfg.USER_EXPERIENCE_YEARS, aliases)
+    return [(skill, years, mv._skill_patterns(skill, aliases)) for skill, years in sorted(experience.items()) if skill]
+
+
+def _skill_evidence(
+    description: str, skills: list[tuple[str, int, list[re.Pattern[str]]]],
+) -> tuple[tuple[str, ...], tuple[str, ...], int]:
+    sections, _ = mv._split_job_sections(description)
+    required, duties = ("\n".join(sections[section]) for section in ("required", "responsibilities"))
+    matched, gaps = [], []
+    required_matches = 0
+    for skill, years, patterns in skills:
+        in_requirements = any(pattern.search(required) for pattern in patterns)
+        if not in_requirements and not any(pattern.search(duties) for pattern in patterns):
+            continue
+        if not (mv._meets_experience(required, patterns, years) and mv._meets_experience(duties, patterns, years)):
+            gaps.append(skill)
+            continue
+        required_matches += int(in_requirements)
+        matched.append(skill)
+    return tuple(matched), tuple(gaps), required_matches
+
+
 DESCRIPTION_ROLE_LIMIT = 10
 _DESCRIPTION_ROLE_MAX_CHARS = 16_000
 _ROLE_INTRO = (
@@ -484,6 +526,23 @@ def _description_role_table(items: list[DescriptionRoleCandidate]) -> list[str]:
         *(
             "| " + " | ".join((
                 *map(_table_cell, (item.company, item.title, item.location, item.evidence)), _posting_link(item.url),
+            )) + " |"
+            for item in items
+        ),
+    ]
+
+
+def _skill_candidate_table(items: list[SkillCandidate]) -> list[str]:
+    if not items:
+        return ["- None"]
+    return [
+        "| Company | Listed role | Location | Matching skills | Duration gaps | Link |",
+        "| --- | --- | --- | --- | --- | --- |",
+        *(
+            "| " + " | ".join((
+                *map(_table_cell, (item.company, item.title, item.location, ", ".join(item.matched),
+                                   ", ".join(item.duration_gaps) or "None detected")),
+                _posting_link(item.url),
             )) + " |"
             for item in items
         ),
@@ -589,6 +648,8 @@ def run_weekly_audit() -> None:
     low_fit_misses: list[NearMiss] = []
     description_candidates: list[DescriptionRoleCandidate] = []
     description_role_pattern = _description_role_pattern()
+    skill_candidates: list[SkillCandidate] = []
+    profile_skill_patterns = _profile_skill_patterns()
     target_region = profile.get("target_region")
     best_fit: float | None = None
     seen_round: set[str] = set()
@@ -615,19 +676,31 @@ def run_weekly_audit() -> None:
         if not ok:
             reasons[info if info.startswith("Blocked:") else info.partition(":")[0]] += 1
             outside_title_scope = info == "Outside target role scope"
-            if (
-                outside_title_scope and description_role_pattern
-                and len(description_candidates) < DESCRIPTION_ROLE_LIMIT
-            ):
+            check_role = description_role_pattern is not None and len(description_candidates) < DESCRIPTION_ROLE_LIMIT
+            check_skills = len(profile_skill_patterns) >= _SKILL_CANDIDATE_MIN_MATCHES
+            if outside_title_scope and (check_role or check_skills):
                 description_text = mv.clean_description(description[:_DESCRIPTION_ROLE_MAX_CHARS])
-                if evidence := description_role_pattern.search(description_text):
+                evidence = None
+                if check_role and description_role_pattern is not None:
+                    evidence = description_role_pattern.search(description_text)
+                matched, gaps, required_matches = (
+                    _skill_evidence(description_text, profile_skill_patterns) if check_skills else ((), (), 0)
+                )
+                has_skill_evidence = len(matched) >= _SKILL_CANDIDATE_MIN_MATCHES
+                if evidence or has_skill_evidence:
                     other_gates_pass, _ = mv.passes_mandatory_filters(
                         title, location, description, target_region=target_region, now=run_time, skip_role_scope=True,
                     )
-                    if other_gates_pass:
+                    if other_gates_pass and evidence:
                         description_candidates.append(
                             DescriptionRoleCandidate(company, title, location, evidence["role"], url),
                         )
+                    if other_gates_pass and has_skill_evidence:
+                        candidate = SkillCandidate(company, title, location, url, matched, gaps, required_matches)
+                        index = bisect_right(skill_candidates, candidate.rank(), key=SkillCandidate.rank)
+                        if index < SKILL_CANDIDATE_LIMIT:
+                            skill_candidates.insert(index, candidate)
+                            del skill_candidates[SKILL_CANDIDATE_LIMIT:]
             if outside_title_scope or any(k in title.lower() for k in cfg.TITLE_KEYWORDS):
                 overlap = mv.compute_lexical_overlap(resume_text, mv.lexical_posting_text(title, description))
                 if overlap >= FILTER_NEAR_MISS_MIN_OVERLAP:
@@ -717,6 +790,13 @@ def run_weekly_audit() -> None:
         "They passed the other mandatory checks but remain excluded by title scope and are not eligible for alerts.",
         "",
         *_description_role_table(description_candidates),
+        "\n### Jobs suggested by matching skills (manual review only)",
+        f"Showing up to {SKILL_CANDIDATE_LIMIT} postings outside the configured title scope with at least "
+        f"{_SKILL_CANDIDATE_MIN_MATCHES} matching skills in requirements or responsibilities. "
+        "Other mandatory filters still apply. These are not scored or sent as alerts. "
+        "Duration gaps identify mentioned profile skills that did not meet an explicit minimum.",
+        "",
+        *_skill_candidate_table(skill_candidates),
     ]
     if os.environ.get("LINKEDIN_POST_LEADS") == "1":
         leads = linkedin_post_leads()

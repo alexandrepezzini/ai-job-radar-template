@@ -252,6 +252,37 @@ class WeeklyFunnelTests(unittest.TestCase):
             for private_text in ("Description-based role candidates", matching["title"], "Technical Support Engineer"):
                 self.assertNotIn(private_text, outbound)
 
+    def test_suggests_untracked_title_by_skills_without_relaxing_other_filters(self):
+        evidence = "<h2>Requirements</h2><p>Jira. 5+ years of Terraform.</p><h2>Responsibilities</h2><p>Use k8s.</p>"
+        matching = job("Client Solutions Specialist", description=evidence)
+        failures = [
+            job("Company text only", description="About Us: Jira and Kubernetes.\nRequirements: Payroll."),
+            job("Preferred only", description="Requirements: Jira.\nNice to have: Kubernetes."),
+            job("Repeated alias", description="Requirements: Kubernetes and k8s."),
+            job("Wrong geography", description=evidence, location="Remote - US only"),
+            job("Blocked intern", description=evidence),
+            job("Expired opportunity", description=evidence, published_dt=datetime.now(UTC) - timedelta(days=9)),
+        ]
+        self.collect.return_value = ([matching, *failures], {})
+        with (
+            patch.multiple(
+                audit.cfg, USER_EXPERIENCE_YEARS={"jira": 3, "k8s": 2, "terraform": 1},
+                EXCLUDE_TITLE_KEYWORDS=["intern"],
+            ),
+            patch.object(audit.mv, "compute_lexical_overlap", return_value=0.0),
+            patch.object(audit.mv, "evaluate_job_fit") as fit,
+        ):
+            audit.run_weekly_audit()
+        fit.assert_not_called()
+        report = REPORT.read_text(encoding="utf-8")
+        section = report.split("### Jobs suggested by matching skills", 1)[1].split("## Notification Status", 1)[0]
+        self.assertIn("| Client Solutions Specialist | Remote - India only | jira, kubernetes | terraform |", section)
+        self.assertNotIn("| terraform,", section)
+        self.assertIn("Passed mandatory filters: 0", report)
+        for rejected in failures:
+            self.assertNotIn(rejected["title"], section)
+        self.assertNotIn(matching["title"], self.gemini.call_args.args[0])
+
     def test_description_candidates_are_bounded_and_keep_encounter_order(self):
         limit = audit.DESCRIPTION_ROLE_LIMIT
         self.collect.return_value = ([
