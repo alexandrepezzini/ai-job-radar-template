@@ -573,12 +573,14 @@ _SECTION_HEADINGS = {
         "deseable", "requisitos deseables", "requisitos preferidos", "cualificaciones deseables",
         "calificaciones preferidas", "se valorará", "será um diferencial",
     ),
-    "ignored": (
+    "responsibilities": (
         "responsibilities", "key responsibilities", "job responsibilities", "duties",
         "what you'll do", "what you will do",
         "responsabilidades", "principais responsabilidades", "atribuições", "atividades",
         "responsabilidades e atribuições", "o que você vai fazer", "o que você fará", "qué harás", "lo que harás",
         "funciones", "responsabilidades principales", "responsabilidades del puesto",
+    ),
+    "ignored": (
         "about us", "about the company", "about the team", "who we are",
         "benefits", "perks", "what we offer", "compensation and benefits", "benefits and perks",
         "sobre nós", "sobre a empresa", "quem somos", "benefícios", "o que oferecemos",
@@ -598,8 +600,8 @@ _SECTION_HEADING = re.compile(
 _LEGACY_PREFERRED = re.compile(r"nice to have|preferred qualifications|bonus points|diferenciais", re.I)
 
 
-def _job_skill_sections(title: str, description: str) -> tuple[str, str]:
-    sections: dict[str, list[str]] = {key: [] for key in ("intro", "required", "preferred", "ignored")}
+def _split_job_sections(description: str) -> tuple[dict[str, list[str]], set[str]]:
+    sections: dict[str, list[str]] = {key: [] for key in _SECTION_HEADINGS}
     active = "intro"
     found = set()
     for raw_line in description.splitlines():
@@ -614,6 +616,11 @@ def _job_skill_sections(title: str, description: str) -> tuple[str, str]:
                 sections[active].append(content.strip())
         else:
             sections[active].append(line)
+    return sections, found
+
+
+def _job_skill_sections(title: str, description: str) -> tuple[str, str]:
+    sections, found = _split_job_sections(description)
     if not found:
         text = f"{title}\n{description}"
         preferred = _LEGACY_PREFERRED.search(text)
