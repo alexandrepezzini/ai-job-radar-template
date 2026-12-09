@@ -204,13 +204,39 @@ async function runOptimizeOnly(){
     fd.append('gemini_key',key.value.trim());
     fd.append('gemini_opt_in','1');
     consent.checked=false;
+    fd.append('progress_stream','1');
     const res=await setupPost('/optimize-resume-only',fd);
-    const data=await responseData(res);
-    if(!res.ok){showError('request_failed',{text:data.error||data.message});return;}
+    let data;
+    if(res.headers.get('Content-Type')?.includes('application/x-ndjson')&&res.body){
+      const reader=res.body.getReader(), decoder=new TextDecoder();
+      let pending='';
+      while(true){
+        const {done,value}=await reader.read();
+        pending+=decoder.decode(value,{stream:!done});
+        const lines=pending.split('\n');
+        pending=lines.pop();
+        for(const line of lines){
+          const event=JSON.parse(line);
+          if(['gemini_retrying','gemini_fallback','gemini_model_not_found'].includes(event.progress)){
+            announce(event.progress);
+          }
+          else if(typeof event.ok==='boolean')data=event;
+        }
+        if(done)break;
+      }
+      if(!data)throw new Error('Missing generation result');
+    }else{
+      data=await responseData(res);
+    }
+    if(!res.ok||data.ok===false){showError('request_failed',{text:data.error||data.message});return;}
     if(typeof data.content==='string'&&data.content){
       byId('opt-preview-text').value=data.content;
       byId('btn-adopt').hidden=false;
       byId('opt-preview-box').hidden=false;
+      const optimizeOnSave=byId('optimize_resume');
+      optimizeOnSave.checked=false;
+      optimizeOnSave.disabled=true;
+      byId('optimize-on-save-option').hidden=true;
     }
     announce('draft_ready',data.message);
   }catch{showError('request_failed');}
@@ -632,7 +658,10 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <label class="check" for="run_now"><input id="run_now" type="checkbox" name="run_now" value="1" aria-describedby="h-run" disabled><span id="lbl-run" {copy_attrs('pat_run_web')}</span></label>
 <span class="hint" id="h-run" {copy_attrs('publication_run_warning')}></span>
 </div>
-<label class="check" for="optimize_resume"><input id="optimize_resume" type="checkbox" name="optimize_resume" value="1"><span {copy_attrs('optimize_on_save')}</span></label>
+<label class="check" id="optimize-on-save-option" for="optimize_resume">
+  <input id="optimize_resume" type="checkbox" name="optimize_resume" value="1">
+  <span {copy_attrs('optimize_on_save')}</span>
+</label>
 <div class="nav"><button type="button" class="sec" id="btn-p2" {copy_attrs('prev')}</button><button type="submit" id="btn-save" {copy_attrs('save')}</button></div></fieldset>
 </form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2></section>
 <footer><span id="ui-credits" {copy_attrs('credits')}</span> (<a href="{cc_url}" target="_blank" rel="noopener" {copy_attrs('license')}</a>)</footer></main>{js_ready}</body></html>"""  # noqa: S608  # nosec B608
@@ -888,9 +917,24 @@ class SetupHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._json_error(400, WIZARD_UI_STRINGS[self.request_locale]["upload_failed"])
             return
+        stream = fields.get("progress_stream") == "1"
+
+        def send_event(event: dict) -> None:
+            if not self._response_started:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Content-Language", self.request_locale)
+                self.send_header("Connection", "close")
+                self.end_headers()
+            self.wfile.write((json.dumps(event) + "\n").encode())
+            self.wfile.flush()
+
+        def progress(name: str) -> None:
+            send_event({"progress": name})
+
         ok_opt, detail_opt, content_opt = generate_ats_resume_suggestion(
             fields.get("gemini_key", ""), profile_text=full_txt, gemini_opt_in=True, save_draft=False,
-            locale=self.request_locale,
+            locale=self.request_locale, on_progress=progress if stream else None,
         )
         if ok_opt:
             with server.mutation_lock:
@@ -898,9 +942,15 @@ class SetupHandler(BaseHTTPRequestHandler):
                 if not superseded:
                     server.optimized_preview = content_opt
             if superseded:
-                self._json_error(409, strings["no_preview"])
+                if stream and self._response_started:
+                    send_event({"ok": False, "error": strings["no_preview"]})
+                else:
+                    self._json_error(409, strings["no_preview"])
                 return
-        self._json_response(200 if ok_opt else 400, {"message": detail_opt, "content": content_opt})
+        if stream and self._response_started:
+            send_event({"ok": ok_opt, "message": detail_opt, "content": content_opt})
+        else:
+            self._json_response(200 if ok_opt else 400, {"message": detail_opt, "content": content_opt})
 
     def _save(self, server, fields, files):
         gemini_opt_in = fields.get(GEMINI_OPT_IN_FIELD) == "1"
