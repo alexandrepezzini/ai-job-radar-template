@@ -33,10 +33,16 @@ jobs:
       - run: mypy .
       - run: bandit -c pyproject.toml -r .
       - run: pip-audit --disable-pip --no-deps --require-hashes -r requirements.lock
+      # Hosted Ubuntu runners can create a network namespace with sudo. Drop
+      # back to the runner user before testing, and fail if isolation is unavailable.
       - name: Test the offline matching evaluator
-        run: python -B -m unittest discover -s matching_evaluation -v
-      - name: Run unit tests with coverage
-        run: coverage run --source=. --omit='tests/*' -m unittest discover -s tests -v
+        run: >-
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" --
+          "$(command -v python)" -B -m unittest discover -s matching_evaluation -v
+      - name: Run offline unit tests with coverage
+        run: >-
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" --
+          "$(command -v python)" -m coverage run --source=. --omit='tests/*' -m unittest discover -s tests -v
       - name: Report coverage
         run: coverage report --fail-under=53
 
