@@ -143,9 +143,9 @@ class WebStage1Tests(unittest.TestCase):
         with patch.object(web_setup.os.path, "exists", return_value=False):
             body = web_setup.render_html(TOKEN, "test-nonce", "pt-BR")
         search = body.index('id="btn-role-search"')
-        results = body.index('<section id="role-search-results" hidden>')
+        results = body.index('<details id="role-search-results" hidden>')
         add = body.index('id="btn-role-add"')
-        end = body.index('</section>', results)
+        end = body.index('</details>', results)
         shortcut = body.index('<div id="linkedin-alert" hidden>')
         next_step = body.index('id="btn-n3"')
         self.assertEqual([search, results, add, end, shortcut, next_step],

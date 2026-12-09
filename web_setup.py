@@ -318,6 +318,8 @@ async function searchMoreRoles(){
   if(byId('senior_only').checked)fd.append('senior_only','1');
   const panel=byId('role-search-results'), list=byId('role-search-list');
   panel.hidden=true;
+  panel.open=false;
+  byId('role-search-confirmation').hidden=true;
   list.replaceChildren();
   startOperation(byId('btn-role-search'),'role_search_busy');
   try{
@@ -343,6 +345,7 @@ async function searchMoreRoles(){
     byId('btn-role-select-all').hidden=!hasSuggestions;
     byId('btn-role-add').hidden=!hasSuggestions;
     panel.hidden=false;
+    panel.open=true;
     announce(hasSuggestions?'role_search_ready':'role_search_empty');
   }catch{showError('role_search_error');}
   finally{endOperation();}
@@ -356,16 +359,29 @@ function selectAllRoles(){
 }
 function addSelectedRoles(){
   if(operation)return;
+  const selected=byId('role-search-list').querySelectorAll('input:checked');
+  const confirmation=byId('role-search-confirmation');
+  confirmation.hidden=true;
+  if(!selected.length){announce('role_search_select_required');return;}
   const input=byId('titles'), titles=new Map();
-  for(const value of [...input.value.split(','),...Array.from(
-    byId('role-search-list').querySelectorAll('input:checked'),box=>box.value,
-  )]){
-    const title=value.trim().replace(/\s+/g,' '), key=title.toLowerCase();
+  const cleanTitle=value=>value.trim().replace(/\s+/g,' ');
+  for(const value of input.value.split(',')){
+    const title=cleanTitle(value), key=title.toLowerCase();
     if(title&&!titles.has(key))titles.set(key,title);
   }
+  const initialSize=titles.size;
+  for(const box of selected){
+    const title=cleanTitle(box.value), key=title.toLowerCase();
+    if(title&&!titles.has(key))titles.set(key,title);
+    box.checked=false;
+  }
+  if(titles.size===initialSize){announce('role_search_already_added');return;}
   input.value=Array.from(titles.values()).join(', ');
   updateLinkedInAlertLinks();
-  announce('role_search_added');
+  byId('role-search-results').open=false;
+  announce(null);
+  confirmation.hidden=false;
+  confirmation.focus();
 }
 function updateLinkedInAlertLinks(){
   const titles=new Map();
@@ -676,6 +692,8 @@ a.sec{{display:inline-flex;align-items:center;box-sizing:border-box;text-decorat
 .check>span{{min-inline-size:0;overflow-wrap:anywhere}}
 .warn{{background:#fef3c7;border-left:4px solid #b45309;padding:10px 12px;border-radius:6px;font-size:.9rem;margin-bottom:14px}}.ok-box{{background:#dcfce7;border-left:4px solid #15803d;padding:10px 12px;border-radius:6px;font-size:.88rem;margin-bottom:10px}}
 .status{{font-weight:600;color:var(--navy)}}.error{{font-weight:600;color:#b91c1c}}.status:not(:empty),.error:not(:empty){{margin-bottom:12px}}
+.role-confirmation{{margin:12px 0 0;padding:10px 12px;border:1px solid #376454;border-radius:8px;
+background:#ecfdf5;color:#14532d;font-weight:600;overflow-wrap:anywhere}}
 details{{margin-top:14px;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#f1f5f9}}summary{{min-height:24px;font-weight:700;color:var(--navy);cursor:pointer}}
 .grid2{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:10px}}footer{{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:.82rem;color:var(--muted);text-align:center}}
 footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}}</style></head>
@@ -734,14 +752,17 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <p class="hint" id="role-search-help" {copy_attrs('role_search_help')}></p>
 <button type="button" class="sec" id="btn-role-search"
         aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
-<section id="role-search-results" hidden>
+<p id="role-search-confirmation" class="role-confirmation" tabindex="-1"
+   hidden {copy_attrs('role_search_added')}></p>
+<details id="role-search-results" hidden>
+  <summary {copy_attrs('role_search_results')}></summary>
   <p class="hint" id="role-search-sources"></p>
   <p class="hint" id="role-search-partial" hidden {copy_attrs('role_search_partial')}></p>
   <div id="role-search-list"></div>
   <button type="button" class="sec" id="btn-role-select-all" aria-controls="role-search-list"
           hidden {copy_attrs('role_search_select_all')}></button>
   <button type="button" id="btn-role-add" hidden {copy_attrs('role_search_add')}></button>
-</section>
+</details>
 <div id="linkedin-alert" hidden>
   <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
      aria-describedby="linkedin-alert-hint linkedin-alert-roles-label linkedin-alert-roles"
