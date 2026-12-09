@@ -21,7 +21,7 @@ def job(title, *, location="Remote - India only", **fields):
         "description": "SQL troubleshooting",
         "location": location,
         "source": "Remotive (USD)",
-        "url": "https://example.test/role",
+        "url": f"https://example.test/jobs/{title.lower().replace(' ', '-')}",
         **fields,
     }
 
@@ -153,6 +153,30 @@ class WeeklyFunnelTests(unittest.TestCase):
             "| Lever | 0 | 0 | 0 | 0 | 0 |",
             "| Unknown source | 1 | 1 | 1 | 0 | 0 |",
             "Best fit after mandatory filters: 40.0%",
+        ):
+            self.assertIn(line, report)
+
+    def test_same_title_requisitions_survive_and_best_copy_counts_in_funnel(self):
+        url = "https://example.test/jobs?req=101"
+        jobs = [
+            job("Support Engineer", url=url, source="Thin", published_dt=datetime.now(UTC) - timedelta(days=9)),
+            job("Support Engineer", url=url + "&utm_source=feed", source="Thin", description="Thin"),
+            job("Support Engineer", url="https://example.test/jobs?req=102", description="Separate requisition"),
+            job("Support Engineer", url=url, description="Detailed SQL support responsibilities"),
+        ]
+        self.collect.return_value = (jobs, {})
+        with (
+            patch.object(audit.mv, "get_full_resume_text", return_value="fixture resume"),
+            patch.object(audit.mv, "evaluate_job_fit", side_effect=lambda title, description, **kwargs: {
+                "fit_percent": 20 if description == "Thin" else 80, "tfidf_percent": 35,
+            }),
+        ):
+            audit.run_weekly_audit()
+        report = REPORT.read_text(encoding="utf-8")
+        for line in (
+            "Unique complete postings: 2 (2 duplicates, 0 incomplete excluded)",
+            "Passed age filter (7 days): 2", "Passed mandatory filters: 2", "Met fit threshold (40%): 2",
+            "| Thin | 2 | 0 | 0 | 0 | 0 |", "| Remotive (USD) | 2 | 2 | 2 | 2 | 2 |",
         ):
             self.assertIn(line, report)
 

@@ -22,14 +22,18 @@ class MatchingStage5Tests(unittest.TestCase):
         first_seen = datetime(2026, 1, 1, tzinfo=UTC)
         company, title = "Mesa Corp", "Platform Engineer"
         old = jm.compute_legacy_job_hash(company, title)
-        new = jm.compute_job_hash(company, title)
-        self.assertNotEqual(old, new)
+        historic = jm.compute_job_hash(company, title)
+        new = jm.compute_posting_hash({"company": company, "title": title, "url": "https://example.test/123"})
+        self.assertEqual(len({old, historic, new}), 3)
         record = {"company": company, "title": title, "first_seen": first_seen.isoformat()}
-        seen = retain_seen_jobs({old: record}, first_seen + timedelta(days=90))
-        self.assertTrue(jm.was_job_seen(seen, company, title, job_hash=new))
-        self.assertEqual(seen, {old: record})
-        self.assertFalse(jm.was_job_seen(retain_seen_jobs(seen, first_seen + timedelta(days=91)), company, title))
-        self.assertTrue(jm.was_job_seen({new: record}, company, title))
+        for key in (old, historic):
+            with self.subTest(key=key):
+                seen = retain_seen_jobs({key: record}, first_seen + timedelta(days=90))
+                self.assertTrue(jm.was_job_seen(seen, company, title, job_hash=new))
+                self.assertEqual(seen, {key: record})
+                expired = retain_seen_jobs(seen, first_seen + timedelta(days=91))
+                self.assertFalse(jm.was_job_seen(expired, company, title, job_hash=new))
+        self.assertTrue(jm.was_job_seen({new: record}, company, title, job_hash=new))
 
     def test_skill_token_and_phrase_boundaries(self):
         cases = (

@@ -111,6 +111,7 @@ def extract_jsonld_jobs(company: str, url: str) -> list[dict[str, Any]]:
             if item.get("jobLocationType") == "TELECOMMUTE":
                 loc_str = f"Remote - {loc_str}".strip(" -")
             job_url = item.get("url")
+            specific_url = job_url.strip() if isinstance(job_url, str) else ""
             description = item.get("description")
             if not isinstance(description, str):
                 description = ""
@@ -120,7 +121,8 @@ def extract_jsonld_jobs(company: str, url: str) -> list[dict[str, Any]]:
                 "company": company,
                 "title": title,
                 "location": loc_str or "Career Page",
-                "url": job_url if isinstance(job_url, str) and job_url else url,
+                "url": specific_url or url,
+                "generic_url": not specific_url or specific_url == url,
                 "description": mv.clean_description(description),
                 "discovery_links": hrefs,
                 "published_dt": None,
@@ -652,28 +654,21 @@ def run_weekly_audit() -> None:
     profile_skill_patterns = _profile_skill_patterns()
     target_region = profile.get("target_region")
     best_fit: float | None = None
-    seen_round: set[str] = set()
-    malformed = duplicates = 0
     for j in raw_jobs:
-        source = sources[mv._source_text(j.get("source")).strip() or "Unknown source"]
-        source.fetched += 1
-        company, title, url = (mv._source_text(j.get(key)).strip() for key in ("company", "title", "url"))
-        if not company or not title or not url:
-            malformed += 1
-            continue
-        job_hash = mv.compute_job_hash(company, title)
-        if job_hash in seen_round:
-            duplicates += 1
-            continue
-        seen_round.add(job_hash)
+        sources[mv._source_text(j.get("source")).strip() or "Unknown source"].fetched += 1
+    postings, duplicates, malformed = mv.assess_unique_postings(
+        raw_jobs, resume_text=resume_text, target_region=target_region, now=run_time,
+    )
+    for posting in postings.values():
+        source = sources[mv._source_text(posting.job.get("source")).strip() or "Unknown source"]
         source.unique += 1
-        if not mv.is_within_max_age(j.get("published_dt")):
+        if not posting.recent:
             reasons[f"Listing older than {age_limit}"] += 1
             continue
         source.recent += 1
-        location, description = (mv._source_text(j.get(key)) for key in ("location", "description"))
-        ok, info = mv.passes_mandatory_filters(title, location, description, target_region=target_region, now=run_time)
-        if not ok:
+        company, title, url = posting.company, posting.title, posting.url
+        location, description, info, fit = posting.location, posting.description, posting.info, posting.fit
+        if fit is None:
             reasons[info if info.startswith("Blocked:") else info.partition(":")[0]] += 1
             outside_title_scope = info == "Outside target role scope"
             check_role = description_role_pattern is not None and len(description_candidates) < DESCRIPTION_ROLE_LIMIT
@@ -708,7 +703,6 @@ def run_weekly_audit() -> None:
                     _keep_best(sample, NearMiss(company, title, location, info, url, overlap * 100))
             continue
         source.mandatory += 1
-        fit = mv.evaluate_job_fit(title, description, resume_text=resume_text)
         fit_percent = fit["fit_percent"]
         if best_fit is None or fit_percent > best_fit:
             best_fit = fit_percent
@@ -728,7 +722,7 @@ def run_weekly_audit() -> None:
     auto_added = auto_register_verified_boards(new_boards)
     funnel = [
         f"Fetched postings: {len(raw_jobs)}",
-        f"Unique complete postings: {len(seen_round)} ({duplicates} duplicates, {malformed} incomplete excluded)",
+        f"Unique complete postings: {len(postings)} ({duplicates} duplicates, {malformed} incomplete excluded)",
         f"Passed age filter ({age_limit}): {passed_age}",
         f"Passed mandatory filters: {passed_filters}",
         f"Met fit threshold ({min_fit}%): {met_fit}",
