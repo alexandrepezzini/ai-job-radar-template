@@ -26,6 +26,8 @@ from core_setup import (
     WIZARD_DEFAULT_OFFSETS,
     utc_offset_label,
     parse_linkedin_connections_csv,
+    get_private_publication_target,
+    sanitize_pii,
     verify_private_repo_guard,
     update_schedule_cron,
     toggle_audit_schedule,
@@ -74,6 +76,7 @@ class SetupServer(ThreadingHTTPServer):
         self.optimized_preview = ""
         self.preview_generation = 0
         self.mutation_lock = Lock()
+        self.publication_target: tuple[str, str, str] | None = None
         super().__init__(server_address, SetupHandler)
 
     def handle_error(self, request, client_address):
@@ -291,6 +294,44 @@ function toggleChannel(){
   byId('cred_id').autocomplete=em?'username':'current-password';
   byId('cred_secret').autocomplete=em?'current-password':'off';
 }
+function resetPublication(){
+  byId('publication-details').hidden=true;
+  for(const id of ['publication_repo','publication_branch'])byId(id).value='';
+  for(const id of ['publish_profile','run_now']){
+    byId(id).checked=false;
+    byId(id).disabled=true;
+  }
+}
+function renderPublicationTarget(){
+  byId('publication-destination').textContent=format('publication_destination',{
+    repo:byId('publication_repo').value, branch:byId('publication_branch').value
+  });
+}
+async function lookupPublicationTarget(){
+  if(operation)return;
+  resetPublication();
+  const pat=byId('github_pat');
+  const token=pat.value.trim();
+  if(!token){showError('publication_token_required',{field:pat});return;}
+  startOperation(byId('btn-publication-target'),'publication_checking');
+  try{
+    const fd=new FormData();
+    fd.append('github_pat',token);
+    fd.append('lang',langSelect.value);
+    const res=await setupPost('/publication-target',fd);
+    const data=await responseData(res);
+    if(pat.value.trim()!==token){announce(null);return;}
+    if(!res.ok){showError('publication_unverified',{text:data.error,field:pat});return;}
+    byId('publication_repo').value=data.repo;
+    byId('publication_branch').value=data.branch;
+    renderPublicationTarget();
+    byId('publication-details').hidden=false;
+    byId('publish_profile').disabled=false;
+    byId('publish_profile').focus();
+    announce(null);
+  }catch{showError('publication_unverified',{field:pat});}
+  finally{endOperation();}
+}
 async function onSaveSubmit(event){
   event.preventDefault();
   if(operation)return;
@@ -301,6 +342,7 @@ async function onSaveSubmit(event){
   try{
     const formData=new FormData(form);
     byId('github_pat').value='';
+    resetPublication();
     const res=await setupPost('/',formData);
     const data=await responseData(res);
     if(!res.ok){showError('setup_save_failed',{text:data.error});return;}
@@ -328,7 +370,14 @@ async function onSaveSubmit(event){
   }catch{showError('setup_save_failed');}
   finally{endOperation();}
 }
-langSelect.addEventListener('change',()=>setLang(langSelect.value));
+langSelect.addEventListener('change',()=>{setLang(langSelect.value);renderPublicationTarget();});
+byId('github_pat').addEventListener('input',resetPublication);
+byId('btn-publication-target').addEventListener('click',lookupPublicationTarget);
+byId('publish_profile').addEventListener('change',event=>{
+  const run=byId('run_now');
+  run.disabled=!event.currentTarget.checked;
+  if(run.disabled)run.checked=false;
+});
 byId('utc_offset').addEventListener('change',event=>{
   event.currentTarget.dataset.edited='true';
   updateScheduleLabels(langSelect.value);
@@ -421,7 +470,6 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
             **copy,
             "html_lang": HTML_LANG[lang],
             "default_offset": WIZARD_DEFAULT_OFFSETS[lang],
-            **{key: PROVISIONING_STRINGS[lang][key] for key in ("pat_label", "pat_hint", "pat_run_warning")},
         }
         for lang, copy in WIZARD_UI_STRINGS.items()
     }
@@ -495,7 +543,7 @@ details{{margin-top:14px;border:1px solid #cbd5e1;border-radius:8px;padding:10px
 footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}}</style></head>
 <body><main class="card"><div style="display:flex;justify-content:flex-end;margin-bottom:8px">
 <select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language" style="width:auto;padding:4px 8px;font-size:.85rem">{lang_options}</select></div>
-<h1 id="ui-title" {copy_attrs('title')}</h1><div class="warn" role="note" id="ui-warn" {copy_attrs('warn')}</div>
+<h1 id="ui-title" {copy_attrs('title')}</h1><div class="warn" role="note" id="ui-warn" {copy_attrs('profile_privacy')}</div>
 <div id="progress"><div class="prog-meta"><span id="step-label">{step_text}</span><span id="pct-label">{pct_text}</span></div>
 <div class="prog-wrap" role="progressbar" id="pbar" aria-label="{text('progress')}" data-aria-label="progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33" aria-valuetext="{step_text}, {pct_text}"><div class="prog-bar" id="pfill"></div></div></div>
 <div id="live-msg" class="status" role="status"></div><div id="error-msg" class="error" role="alert"></div>
@@ -559,8 +607,17 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <label for="github_pat" id="lbl-pat" {copy_attrs('pat_label')}</label>
 <span class="hint" id="h-pat" {copy_attrs('pat_hint')}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">
-<label class="check" for="run_now"><input id="run_now" type="checkbox" name="run_now" value="1" aria-describedby="h-run"><span id="lbl-run" {copy_attrs('pat_run_web')}</span></label>
-<span class="hint" id="h-run" data-i18n="pat_run_warning">{html.escape(PROVISIONING_STRINGS[locale]['pat_run_warning'])}</span>
+<p class="hint" id="publication-help" {copy_attrs('publication_help')}></p>
+<button type="button" class="sec" id="btn-publication-target" aria-describedby="publication-help" {copy_attrs('publication_lookup')}></button>
+<div id="publication-details" hidden>
+<p id="publication-destination"></p>
+<input type="hidden" id="publication_repo" name="publication_repo">
+<input type="hidden" id="publication_branch" name="publication_branch">
+<p class="hint" id="publication-warning" {copy_attrs('publication_warning')}></p>
+<label class="check" for="publish_profile"><input id="publish_profile" type="checkbox" name="publish_profile" value="1" aria-describedby="publication-destination publication-warning" disabled><span {copy_attrs('publication_confirm')}</span></label>
+<label class="check" for="run_now"><input id="run_now" type="checkbox" name="run_now" value="1" aria-describedby="h-run" disabled><span id="lbl-run" {copy_attrs('pat_run_web')}</span></label>
+<span class="hint" id="h-run" {copy_attrs('publication_run_warning')}></span>
+</div>
 <label class="check" for="optimize_resume"><input id="optimize_resume" type="checkbox" name="optimize_resume" value="1"><span {copy_attrs('optimize_on_save')}</span></label>
 <div class="nav"><button type="button" class="sec" id="btn-p2" {copy_attrs('prev')}</button><button type="submit" id="btn-save" {copy_attrs('save')}</button></div></fieldset>
 </form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2></section>
@@ -686,12 +743,15 @@ class SetupHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._run_request(self._post, as_json=True)
 
+    _publication_fields = frozenset({"github_pat", "publish_profile", "publication_repo", "publication_branch", "run_now"})
+
     def _post(self):
         if not _authorized(self):
             self._deny(as_json=True)
             return
         ui = WIZARD_UI_STRINGS[self.request_locale]
-        if self.path not in ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-resume"):
+        lookup = self.path == "/publication-target"
+        if not lookup and self.path not in ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-resume"):
             self._json_error(404, ui["missing_page"])
             return
         lengths = self.headers.get_all("Content-Length", [])
@@ -701,8 +761,8 @@ class SetupHandler(BaseHTTPRequestHandler):
             self._json_error(400, ui["request_failed"])
             return
         digits = header.lstrip("0") or "0"
-        if len(digits) > 8 or int(digits) > 16 * 1024 * 1024:
-            self._json_error(413, f'{ui["upload_failed"]} (16 MB)')
+        if len(digits) > 8 or int(digits) > (4096 if lookup else 16 * 1024 * 1024):
+            self._json_error(413, ui["request_failed"] if lookup else f'{ui["upload_failed"]} (16 MB)')
             return
         content_len = int(digits)
         raw_b = self.rfile.read(content_len)
@@ -719,6 +779,12 @@ class SetupHandler(BaseHTTPRequestHandler):
                 name, fname = part.get_param("name", header="content-disposition"), part.get_filename()
                 if not isinstance(name, str) or not name:
                     continue
+                if lookup and (fname or name not in ("github_pat", "lang")):
+                    self._json_error(400, ui["request_failed"])
+                    return
+                if name in self._publication_fields and (fname or name in fields):
+                    self._json_error(400, ui["request_failed"])
+                    return
                 if fname:
                     files[name] = (_upload_payload(part), fname)
                 elif name in (GEMINI_OPT_IN_FIELD, "lang") and name in fields:
@@ -727,12 +793,14 @@ class SetupHandler(BaseHTTPRequestHandler):
                     content = part.get_content()
                     if isinstance(content, str):
                         fields[name] = content.strip()
-        self.request_locale = (
-            self._supported_locale(fields.get("lang"))
-            or self._supported_locale(_read_saved_profile().get("language"))
-            or self.request_locale
-        )
+        self.request_locale = self._supported_locale(fields.get("lang")) or self.request_locale
         server = cast(SetupServer, self.server)
+        if lookup:
+            with server.mutation_lock:
+                self._publication_target(server, fields.get("github_pat", ""))
+            return
+        if not self._supported_locale(fields.get("lang")):
+            self.request_locale = self._supported_locale(_read_saved_profile().get("language")) or self.request_locale
         if self.path == "/apply-optimized-resume":
             with server.mutation_lock:
                 self._apply_preview(server)
@@ -743,6 +811,20 @@ class SetupHandler(BaseHTTPRequestHandler):
         else:
             with server.mutation_lock:
                 self._save(server, fields, files)
+
+    @staticmethod
+    def _publication_binding(server: SetupServer, token: str) -> str:
+        return hmac.digest(server.setup_token.encode(), token.encode(), "sha256").hex()
+
+    def _publication_target(self, server: SetupServer, token: str):
+        server.publication_target = None
+        target = get_private_publication_target(token) if token else None
+        if target is None:
+            self._json_error(403, WIZARD_UI_STRINGS[self.request_locale]["publication_unverified"])
+            return
+        repo, branch = target
+        server.publication_target = (repo, branch, self._publication_binding(server, token))
+        self._json_response(200, {"repo": repo, "branch": branch})
 
     def _apply_preview(self, server):
         strings = optimizer_strings(self.request_locale)
@@ -811,7 +893,17 @@ class SetupHandler(BaseHTTPRequestHandler):
         locale = self.request_locale
         gh_text = PROVISIONING_STRINGS[locale]
         token = fields.pop("github_pat", "")
-        if token and not verify_private_repo_guard(token):
+        publish = fields.get("publish_profile") == "1"
+        run_now = fields.get("run_now") == "1"
+        ui = WIZARD_UI_STRINGS[locale]
+        if publish:
+            repo, branch = fields.get("publication_repo", ""), fields.get("publication_branch", "")
+            expected = getattr(server, "publication_target", None)
+            if not (token and expected and (repo, branch) == expected[:2]
+                    and hmac.compare_digest(self._publication_binding(server, token), expected[2])):
+                self._json_error(409, ui["publication_unverified"])
+                return
+        elif token and not verify_private_repo_guard(token):
             self._json_error(403, gh_text["pat_denied"])
             return
 
@@ -884,9 +976,21 @@ class SetupHandler(BaseHTTPRequestHandler):
             "network_connections": net_conns,
             "language": locale,
         }
-        if "cv_file" in files or "growth_file" in files:
+        profile_json = json.dumps(profile_payload, indent=2)
+        publication = None
+        if publish:
+            # Re-sanitize existing local résumé content too; never use the optimizer draft here.
+            full = sanitize_pii(full)
+            if not full.strip():
+                self._json_error(400, ui["resume_required"])
+                return
+            publication = (repo, branch, profile_json, full.rstrip("\n") + "\n")
+            server.publication_target = None
+        if publication is not None:
+            write_resume_text(Path("sanitized_resume.md"), publication[3])
+        elif "cv_file" in files or "growth_file" in files:
             write_resume_text(Path("sanitized_resume.md"), full + "\n")
-        write_resume_text(Path("user_profile.json"), json.dumps(profile_payload, indent=2))
+        write_resume_text(Path("user_profile.json"), profile_json)
         server.preview_generation += 1
         server.optimized_preview = ""
         update_schedule_cron(freq)
@@ -894,7 +998,7 @@ class SetupHandler(BaseHTTPRequestHandler):
         ok_msg = test_email(cid, csec.replace(" ", "")) if ch == "email" else test_telegram(cid, csec)
 
         wfs = []
-        if fields.get("run_now") == "1":
+        if publication is not None and run_now:
             wfs = ["job_monitor.yml", "weekly_audit.yml"] if gemini_opt_in else ["job_monitor.yml"]
         opt_msg = ""
         if fields.get("optimize_resume") == "1":
@@ -906,9 +1010,11 @@ class SetupHandler(BaseHTTPRequestHandler):
 
         msg_sec = gh_text["pat_manual"]
         if token:
-            result = push_secrets_and_trigger(sec, wfs, token=token)
+            result = (push_secrets_and_trigger(sec, wfs, token=token, publication=publication)
+                      if publication is not None else push_secrets_and_trigger(sec, [], token=token))
             msg_sec = " ".join(provisioning_messages(locale, result))
-        ui = WIZARD_UI_STRINGS[locale]
+        if run_now and publication is None:
+            msg_sec += " " + ui["publication_run_skipped"]
         details = [ui["notification_result"].format(result=ui["notification_success" if ok_msg else "notification_failure"])]
         if opt_msg:
             details.append(ui["draft_result"].format(result=opt_msg))

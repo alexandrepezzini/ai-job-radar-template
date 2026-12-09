@@ -1,9 +1,12 @@
+import base64
+import json
 import os
 import re
-import base64
 import subprocess
 import sys
-from typing import TypedDict
+from typing import Literal, NotRequired, TypedDict
+from urllib.parse import quote
+
 import requests
 from nacl import encoding, public
 
@@ -423,6 +426,22 @@ def verify_private_repo_guard(token: str = "") -> bool:
     return False
 
 
+def _publication_branch(metadata: dict) -> str | None:
+    branch = _default_branch(metadata)
+    return branch if branch is not None and len(branch.encode("utf-8")) <= 1024 else None
+
+
+def get_private_publication_target(token: str) -> tuple[str, str] | None:
+    """Return the verified private origin and default branch for explicit confirmation."""
+    if not _valid_provisioning_token(token):
+        return None
+    with _provisioning_session() as session:
+        repo = get_github_repo()
+        metadata = _private_github_repository(repo, token, session)
+        branch = _publication_branch(metadata) if metadata is not None else None
+        return (repo, branch) if branch is not None else None
+
+
 SCHEDULE_CRONS = {"1x": "17 12 * * *", "2x": "17 12,22 * * *", "weekly": "17 12 * * 1"}
 WIZARD_UTC_OFFSETS = (-8, -6, -5, -4, -3, 0, 1, 2, 5.5, 9)
 WIZARD_DEFAULT_OFFSETS = {"en-US": -5, "pt-BR": -3, "es-MX": -6}
@@ -507,6 +526,94 @@ class SecretsResult(TypedDict):
     failed_secrets: dict[str, str]
     triggered: list[str]
     failed_workflows: list[str]
+    publication_status: NotRequired[Literal["published", "failed"]]
+
+
+_PROFILE_PUBLICATION_MAX_BYTES = 256 * 1024  # Per file, before JSON request encoding.
+_GIT_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def _reject_non_json_constant(value: str) -> None:
+    raise ValueError("Invalid JSON constant")
+
+
+def _valid_publication_content(profile_json: str, resume_text: str) -> bool:
+    try:
+        for content in (profile_json, resume_text):
+            if (
+                not isinstance(content, str)
+                or len(content) > _PROFILE_PUBLICATION_MAX_BYTES
+                or not content.strip()
+                or "\0" in content
+                or len(content.encode("utf-8")) > _PROFILE_PUBLICATION_MAX_BYTES
+            ):
+                return False
+        return isinstance(json.loads(profile_json, parse_constant=_reject_non_json_constant), dict)
+    except (ValueError, RecursionError):
+        return False
+
+
+def _git_sha(data: object) -> str | None:
+    sha = data.get("sha") if isinstance(data, dict) else None
+    return sha if isinstance(sha, str) and _GIT_SHA.fullmatch(sha) else None
+
+
+def _publish_private_profile(
+    session: requests.Session, repo: str, token: str, branch: str, profile_json: str, resume_text: str,
+) -> bool:
+    """Publish both files in one commit on a previously verified default branch."""
+    base = f"{GITHUB_API}/repos/{repo}/git"
+    branch_path = quote(branch, safe="/")
+    ref_url = f"{base}/ref/heads/{branch_path}"
+    options = {"headers": _github_headers(token), "timeout": 10, "allow_redirects": False}
+
+    def read_head() -> str | None:
+        response = session.get(ref_url, **options)
+        if response.status_code != 200:
+            return None
+        data = response.json()
+        if not isinstance(data, dict) or data.get("ref") != f"refs/heads/{branch}":
+            return None
+        target = data.get("object")
+        return _git_sha(target) if isinstance(target, dict) and target.get("type") == "commit" else None
+
+    try:
+        head = read_head()
+        if head is None:
+            return False
+        response = session.get(f"{base}/commits/{head}", **options)
+        if response.status_code != 200:
+            return False
+        data = response.json()
+        if _git_sha(data) != head:
+            return False
+        base_tree = _git_sha(data.get("tree"))
+        if base_tree is None:
+            return False
+
+        # GitHub creates the two blobs from inline content. Leaving other paths
+        # out of this tree update preserves them in the base tree.
+        entries = [
+            {"path": path, "mode": "100644", "type": "blob", "content": content}
+            for path, content in (("user_profile.json", profile_json), ("sanitized_resume.md", resume_text))
+        ]
+        response = session.post(f"{base}/trees", json={"base_tree": base_tree, "tree": entries}, **options)
+        tree = _git_sha(response.json()) if response.status_code == 201 else None
+        if tree is None:
+            return False
+        response = session.post(
+            f"{base}/commits",
+            json={"message": "Publish Job Radar profile", "tree": tree, "parents": [head]},
+            **options,
+        )
+        commit = _git_sha(response.json()) if response.status_code == 201 else None
+        if commit is None:
+            return False
+        response = session.patch(f"{base}/refs/heads/{branch_path}", json={"sha": commit, "force": False}, **options)
+        return response.status_code == 200 and read_head() == commit
+    except (requests.RequestException, ValueError, RecursionError):
+        # Never log or surface request data, response bodies, or server error strings.
+        return False
 
 
 _PROVISIONABLE_SECRETS = frozenset({
@@ -543,16 +650,24 @@ def dispatch_private_github_workflow(repo: str, token: str, workflow: str) -> bo
 
 
 def push_secrets_and_trigger(
-    secrets_dict: dict[str, str], trigger_wfs: list[str] | None = None, *, token: str = ""
+    secrets_dict: dict[str, str],
+    trigger_wfs: list[str] | None = None,
+    *,
+    token: str = "",
+    publication: tuple[str, str, str, str] | None = None,
 ) -> SecretsResult:
+    """Save secrets, then publish the confirmed profile if requested, then dispatch."""
     res: SecretsResult = {"secrets_saved": False, "failed_secrets": {}, "triggered": [], "failed_workflows": []}
+    if publication is not None:
+        res["publication_status"] = "failed"
+        res["failed_workflows"] = list(trigger_wfs or [])
     if not secrets_dict:
         return res
     if not _valid_provisioning_token(token):
         res["failed_secrets"].update(dict.fromkeys(secrets_dict, "repository_not_verified"))
         return res
     with _provisioning_session() as session:
-        return _provision(session, get_github_repo(), token, secrets_dict, trigger_wfs or [], res)
+        return _provision(session, get_github_repo(), token, secrets_dict, trigger_wfs or [], res, publication)
 
 
 def _provision(
@@ -562,12 +677,22 @@ def _provision(
     secrets_dict: dict[str, str],
     trigger_wfs: list[str],
     res: SecretsResult,
+    publication: tuple[str, str, str, str] | None,
 ) -> SecretsResult:
     failures = res["failed_secrets"]
     metadata = _private_github_repository(repo, token, session)
     if metadata is None:
         failures.update(dict.fromkeys(secrets_dict, "repository_not_verified"))
         return res
+    branch = _publication_branch(metadata) if publication is not None else _default_branch(metadata)
+    if publication is not None:
+        confirmed_repo, confirmed_branch, profile_json, resume_text = publication
+        if branch is None or branch != confirmed_branch or repo.lower() != confirmed_repo.lower():
+            failures.update(dict.fromkeys(secrets_dict, "repository_not_verified"))
+            return res
+        if not _valid_publication_content(profile_json, resume_text):
+            failures.update(dict.fromkeys(secrets_dict, "invalid_publication"))
+            return res
     base = f"{GITHUB_API}/repos/{repo}/actions"
     headers = _github_headers(token)
     try:
@@ -603,7 +728,12 @@ def _provision(
     if failures:
         return res
     res["secrets_saved"] = True
-    branch = _default_branch(metadata)
+    if publication is not None:
+        _, _, profile_json, resume_text = publication
+        if branch is None or not _publish_private_profile(session, repo, token, branch, profile_json, resume_text):
+            return res
+        res["publication_status"] = "published"
+        res["failed_workflows"].clear()
     for workflow in trigger_wfs:
         if branch is not None and _dispatch_github_workflow(session, repo, token, workflow, branch):
             res["triggered"].append(workflow)

@@ -23,6 +23,68 @@ _COPY = {
     "notification_failure": ("Failed", "Falhou", "Fallida"),
     "draft_result": ("Résumé draft: {result}", "Rascunho do currículo: {result}", "Borrador del currículum: {result}"),
     "github_result": ("GitHub status: {result}", "Status do GitHub: {result}", "Estado de GitHub: {result}"),
+    "profile_privacy": (
+        "The wizard redacts common personal details locally. This is not anonymization. Publish only to a private "
+        "repository and review the separate Gemini consent before enabling AI features.",
+        "O assistente remove dados pessoais comuns localmente. Isso não é anonimização. Publique apenas em um "
+        "repositório privado e revise o consentimento separado do Gemini antes de ativar recursos de IA.",
+        "El asistente elimina datos personales comunes de forma local. Esto no es anonimización. Publica solo en "
+        "un repositorio privado y revisa el consentimiento de Gemini antes de activar las funciones de IA.",
+    ),
+    "publication_help": (
+        "Optional: verify the private destination to publish when you save. Grant Contents: Read and write only "
+        "if publishing. With a token but without confirmation, the wizard only configures GitHub secrets.",
+        "Opcional: verifique o destino privado para publicar ao salvar. Conceda Contents: Read and write apenas "
+        "se for publicar. Com token, mas sem confirmação, o assistente só configura os segredos do GitHub.",
+        "Opcional: verifica el destino privado para publicar al guardar. Otorga Contents: Read and write solo "
+        "si vas a publicar. Con un token pero sin confirmación, el asistente solo configura secretos de GitHub.",
+    ),
+    "publication_lookup": (
+        "Verify private publication destination", "Verificar destino privado da publicação",
+        "Verificar destino privado de publicación",
+    ),
+    "publication_checking": ("Verifying destination…", "Verificando destino…", "Verificando destino…"),
+    "publication_token_required": (
+        "Enter a fine-grained GitHub token to verify the destination.",
+        "Informe um token granular do GitHub para verificar o destino.",
+        "Ingresa un token de GitHub con permisos específicos para verificar el destino.",
+    ),
+    "publication_unverified": (
+        "Could not confirm this private GitHub destination. Verify the destination again before publishing.",
+        "Não foi possível confirmar esse destino privado no GitHub. Verifique o destino novamente antes de publicar.",
+        "No se pudo confirmar este destino privado en GitHub. Verifica el destino otra vez antes de publicar.",
+    ),
+    "publication_destination": (
+        "Private repository: {repo}. Default branch: {branch}.",
+        "Repositório privado: {repo}. Branch padrão: {branch}.",
+        "Repositorio privado: {repo}. Rama predeterminada: {branch}.",
+    ),
+    "publication_warning": (
+        "Only user_profile.json (including saved preferences and company counts) and sanitized_resume.md are "
+        "committed. Sanitized text can still contain personal information. Files remain in Git history after "
+        "deletion. Raw uploads, optimizer drafts and credentials are not committed by the wizard.",
+        "Só user_profile.json (com preferências salvas e contagens por empresa) e sanitized_resume.md entram no "
+        "commit. O texto sanitizado ainda pode conter dados pessoais. Os arquivos permanecem no histórico do "
+        "Git após a exclusão. O assistente não inclui uploads originais, rascunhos do otimizador ou credenciais.",
+        "Solo se incluyen en el commit user_profile.json (con preferencias y conteos por empresa) y "
+        "sanitized_resume.md. El texto sanitizado aún puede contener datos personales. Los archivos permanecen "
+        "en el historial de Git tras borrarlos. No se incluyen archivos originales, borradores ni credenciales.",
+    ),
+    "publication_confirm": (
+        "Publish my profile to this repository and branch when I save",
+        "Publicar meu perfil neste repositório e nesta branch ao salvar",
+        "Publicar mi perfil en este repositorio y esta rama al guardar",
+    ),
+    "publication_run_warning": (
+        "Run workflows only after the profile is published successfully to this destination.",
+        "Os fluxos só serão executados se o perfil for publicado com sucesso nesse destino.",
+        "Los flujos solo se ejecutarán si el perfil se publica correctamente en este destino.",
+    ),
+    "publication_run_skipped": (
+        "No workflows dispatched because profile publication was not confirmed.",
+        "Nenhum fluxo foi disparado porque a publicação do perfil não foi confirmada.",
+        "No se inició ningún flujo porque no se confirmó la publicación del perfil.",
+    ),
     "document_title": ("AI Job Radar", "AI Job Radar", "AI Job Radar"),
     "progress": ("Setup progress", "Progresso da configuração", "Progreso de la configuración"),
     "prior_resume": (

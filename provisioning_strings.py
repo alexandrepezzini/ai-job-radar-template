@@ -76,11 +76,31 @@ PROVISIONING_STRINGS = {
 }
 
 
+_PUBLICATION_RESULTS = {
+    "en-US": {
+        "published": "Profile files published to the confirmed private repository and branch.",
+        "failed": "Profile publication was not confirmed. No workflows dispatched.",
+    },
+    "pt-BR": {
+        "published": "Arquivos do perfil publicados no repositório privado e na branch confirmados.",
+        "failed": "A publicação do perfil não foi confirmada. Nenhum fluxo foi disparado.",
+    },
+    "es-MX": {
+        "published": "Archivos del perfil publicados en el repositorio privado y la rama confirmados.",
+        "failed": "No se confirmó la publicación del perfil. No se inició ningún flujo.",
+    },
+}
+
+
 def provisioning_messages(locale: str, result: SecretsResult) -> list[str]:
     copy = PROVISIONING_STRINGS[locale]
+    messages = [copy["pat_saved"]] if result["secrets_saved"] else [
+        copy["pat_failed"].format(names=", ".join(result["failed_secrets"]))
+    ]
+    if status := result.get("publication_status"):
+        messages.append(_PUBLICATION_RESULTS[locale][status])
     if not result["secrets_saved"]:
-        return [copy["pat_failed"].format(names=", ".join(result["failed_secrets"]))]
-    messages = [copy["pat_saved"]]
+        return messages
     if result["triggered"]:
         messages.append(copy["pat_triggered"].format(names=", ".join(result["triggered"])))
     if result["failed_workflows"]:

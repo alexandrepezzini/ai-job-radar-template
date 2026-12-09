@@ -16,7 +16,7 @@ import web_setup
 TOKEN = "test-setup-token"
 HOST = "127.0.0.1:8765"
 ORIGIN = f"http://{HOST}"
-POST_PATHS = ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-resume")
+POST_PATHS = ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-resume", "/publication-target")
 
 
 def make_handler(path, headers=(), body=b""):
@@ -118,18 +118,21 @@ class WebStage1Tests(unittest.TestCase):
                     for key in ("pat_label", "pat_hint"):
                         self.assertIn(f'"{key}": {json.dumps(translation[key])}', body)
 
-    def test_run_now_explains_remote_profile_in_each_locale(self):
-        for locale, copy in web_setup.PROVISIONING_STRINGS.items():
+    def test_publication_requires_opt_in_and_explains_risks_in_each_locale(self):
+        for locale, copy in web_setup.WIZARD_UI_STRINGS.items():
             with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):
                 body = web_setup.render_html(TOKEN, "test-nonce", locale)
                 checkbox = re.search(r'<input id="run_now"[^>]+>', body)
                 if checkbox is None:
                     self.fail("Expected the run-now checkbox")
                 self.assertIn('aria-describedby="h-run"', checkbox[0])
+                self.assertIn("disabled", checkbox[0])
                 self.assertNotIn("checked", checkbox[0])
-                warning = web_setup.html.escape(copy["pat_run_warning"])
-                self.assertIn(f'data-i18n="pat_run_warning">{warning}</span>', body)
-                self.assertIn(f'"pat_run_warning": {json.dumps(copy["pat_run_warning"])}', body)
+                self.assertRegex(body, r'<input id="publish_profile"[^>]+disabled>')
+                for key in ("publication_help", "publication_warning", "publication_run_warning"):
+                    self.assertIn(f'data-i18n="{key}">{web_setup.html.escape(copy[key])}', body)
+                    self.assertIn(f'"{key}": {json.dumps(copy[key])}', body)
+                self.assertIn("Contents: Read and write", copy["publication_help"])
 
     def test_all_posts_require_token_before_reading_body(self):
         with (
@@ -190,9 +193,8 @@ class WebStage1Tests(unittest.TestCase):
 
     def test_same_origin_save_only_provisions_with_an_explicit_pat(self):
         pat = "github_pat_mock_fixture"
-        workflows = ["job_monitor.yml", "weekly_audit.yml"]
         secrets = {"TELEGRAM_TOKEN": "mock-bot", "TELEGRAM_CHAT_ID": "123", "GEMINI_API_KEY": "mock-key"}
-        result = {"secrets_saved": True, "failed_secrets": {}, "triggered": workflows, "failed_workflows": []}
+        result = {"secrets_saved": True, "failed_secrets": {}, "triggered": [], "failed_workflows": []}
         for token in ("", pat):
             with self.subTest(provisioning=bool(token)), ExitStack() as stack:
                 fields = {
@@ -241,8 +243,8 @@ class WebStage1Tests(unittest.TestCase):
                 handler.rfile.read.assert_called_once_with(len(body))
                 if token:
                     verify.assert_called_once_with(pat)
-                    push.assert_called_once_with(secrets, workflows, token=pat)
-                    self.assertIn("Workflows dispatched: job_monitor.yml, weekly_audit.yml.", text)
+                    push.assert_called_once_with(secrets, [], token=pat)
+                    self.assertIn("No workflows dispatched because profile publication was not confirmed.", text)
                 else:
                     verify.assert_not_called()
                     push.assert_not_called()
