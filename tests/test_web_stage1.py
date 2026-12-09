@@ -132,7 +132,11 @@ class WebStage1Tests(unittest.TestCase):
                     self.assertIn('rel="noopener noreferrer"', link[0])
                     self.assertNotIn("href=", link[0])
                     self.assertIn(f'id="linkedin-alert{suffix}" hidden', body)
-                for key in ("linkedin_alert_hint", "linkedin_alert_link"):
+                    self.assertIn(f'id="linkedin-alert-roles-label{suffix}"', body)
+                    self.assertIn(
+                        f'id="linkedin-alert-roles{suffix}" aria-labelledby="linkedin-alert-roles-label{suffix}"', body
+                    )
+                for key in ("linkedin_alert_hint", "linkedin_alert_link", "linkedin_alert_roles_label"):
                     self.assertIn(f'data-i18n="{key}">{web_setup.html.escape(copy[key])}', body)
 
     def test_linkedin_shortcut_follows_role_results(self):

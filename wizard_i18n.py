@@ -233,6 +233,11 @@ _COPY = {
     "linkedin_alert_link": (
         "Open job search on LinkedIn", "Abrir busca de vagas no LinkedIn", "Abrir búsqueda de vacantes en LinkedIn",
     ),
+    "linkedin_alert_roles_label": (
+        "Job titles used in the LinkedIn search:",
+        "Cargos usados na busca do LinkedIn:",
+        "Puestos usados en la búsqueda de LinkedIn:",
+    ),
     "linkedin_alert_hint": (
         "This button opens a LinkedIn search with up to five roles and your region. It does not create an alert. "
         "On LinkedIn, check the filters, turn on Set alert, and enable email notifications. "
