@@ -35,7 +35,8 @@ def sanitize_pii(text: str) -> str:
         "contact", "top skills", "languages", "certifications", "summary", "experience", "education",
         "contato", "principais competencias", "idiomas", "certificacoes", "resumo", "experiencia",
         "formacao academica", "contacto", "aptitudes principales", "certificaciones", "extracto", "educacion",
-        "curriculum vitae", "resume", "professional profile", "sobre mi", "sobre mim", "about me",
+        "curriculum vitae", "resume", "professional profile", "sanitized professional profile",
+        "sobre mi", "sobre mim", "about me",
     }
     non_name_words = set((
         "skills technical support project management data analytics analysis security cloud machine learning engineer "
@@ -63,6 +64,7 @@ def sanitize_pii(text: str) -> str:
         lower_words = [word.casefold() for word in words]
         if (
             not 2 <= len(words) <= 4
+            or _is_work_heading(line)
             or " ".join(lower_words).rstrip(".") in headings
             or all(word.rstrip(".") in non_names for word in lower_words)
             or not all(re.fullmatch(letter_word, word) for word in words)
@@ -531,6 +533,43 @@ class SecretsResult(TypedDict):
 
 
 _PROFILE_PUBLICATION_MAX_BYTES = 256 * 1024  # Per file, before JSON request encoding.
+
+
+def _check_saved_resume_size(size: int) -> None:
+    if size > _PROFILE_PUBLICATION_MAX_BYTES:
+        raise ValueError(f"Saved résumé exceeds the {_PROFILE_PUBLICATION_MAX_BYTES // 1024} KiB limit.")
+
+
+def read_saved_resume(path: str) -> str:
+    """Read a complete UTF-8 résumé within the publication byte limit; never return a prefix."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(_PROFILE_PUBLICATION_MAX_BYTES + 1)
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        raise ValueError("Could not read the saved résumé.") from None
+    _check_saved_resume_size(len(data))
+    try:
+        text = data.decode("utf-8")
+    except UnicodeError:
+        raise ValueError("Saved résumé must be valid UTF-8 text.") from None
+    if "\0" in text:
+        raise ValueError("Saved résumé must not contain NUL characters.")
+    return text
+
+
+def validate_saved_resume(text: str) -> None:
+    """Check the exact résumé payload before replacing the local file."""
+    _check_saved_resume_size(len(text))  # Avoid encoding already oversized text.
+    if "\0" in text:
+        raise ValueError("Saved résumé must not contain NUL characters.")
+    try:
+        _check_saved_resume_size(len(text.encode("utf-8")))
+    except UnicodeError:
+        raise ValueError("Saved résumé must be valid UTF-8 text.") from None
+
+
 _GIT_SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -825,6 +864,10 @@ _ROLE_HEADER = re.compile(
 )
 
 
+def _is_work_heading(line: str) -> bool:
+    return _WORK_HEADING.fullmatch(line.strip("#* :")) is not None
+
+
 def _job_month(value: str) -> tuple[int, bool]:
     year = int(value[-4:])
     prefix = value[:-4].strip().lower().removesuffix(" de").strip().rstrip("./")
@@ -841,7 +884,7 @@ def _employment_skill_months(text: str, today: date) -> dict[str, int]:
     for raw in text.splitlines():
         line = raw.strip()
         heading = line.strip("#* :")
-        if _WORK_HEADING.fullmatch(heading):
+        if _is_work_heading(line):
             current, in_work_section, allow_inline_roles = None, True, True
             continue
         if _OTHER_HEADING.fullmatch(heading.split(":", 1)[0].strip()):

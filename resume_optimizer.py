@@ -161,7 +161,7 @@ def write_resume_text(path: Path, text: str) -> None:
     """Atomically replace a résumé file, leaving the previous file intact on a write failure."""
     temp = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False) as handle:
             temp = Path(handle.name)
             handle.write(text)
         os.replace(temp, path)

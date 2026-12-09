@@ -1,6 +1,20 @@
 # Changelog
 
-## v3.0.0 (unreleased)
+## Unreleased
+
+These changes are not part of the `v3.0.0` tag.
+
+- [#9](https://github.com/alexandrepezzini/ai-job-radar-template/pull/9), [#10](https://github.com/alexandrepezzini/ai-job-radar-template/pull/10), [#11](https://github.com/alexandrepezzini/ai-job-radar-template/pull/11): Added the offline pilot labeling rubric, reviewer and collection templates, ranking sensitivity diagnostics, and sheet preflight validation. These do not change production matching.
+- [#12](https://github.com/alexandrepezzini/ai-job-radar-template/pull/12): Prioritized current Gemini structured-output models and added fallback to another advertised model after an HTTP 404.
+- [#13](https://github.com/alexandrepezzini/ai-job-radar-template/pull/13), [#14](https://github.com/alexandrepezzini/ai-job-radar-template/pull/14): Clarified fine-grained token permissions and added optional web-only publication of the two reviewed profile files to the verified private default branch.
+- [#15](https://github.com/alexandrepezzini/ai-job-radar-template/pull/15): Expanded job-source coverage and bounded pagination, and added audit diagnostics and optional LinkedIn post leads for manual review.
+- [#16](https://github.com/alexandrepezzini/ai-job-radar-template/pull/16): Carried the Gemini preview key into final setup without carrying over consent.
+- [#17](https://github.com/alexandrepezzini/ai-job-radar-template/pull/17): Added skill duration inference from dated employment and manual-review audit tables for postings surfaced by description or skill evidence.
+- Wizard integrity: Preserve employment headings during redaction so dated experience can be recognized, and avoid silently truncating the combined résumé and Growth document to 60,000 characters when reusing the local sanitized file.
+
+## v3.0.0 (published 2026-12-08 UTC)
+
+[GitHub release](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.0.0) · [Tagged README](https://github.com/alexandrepezzini/ai-job-radar-template/blob/v3.0.0/README.md)
 
 ### Breaking changes and migration
 
