@@ -17,8 +17,8 @@ You need Python 3.12 or later, Git, a GitHub account, and a **private** reposito
    python web_setup.py
    ```
    On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. For terminal setup, use `python setup_wizard.py` instead of `python web_setup.py`.
-2. Open the private setup URL printed in your terminal. Upload a résumé PDF and, optionally, a Growth or achievements document. Choose your role, region, work hours, and notification channel, then select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
-3. Review `sanitized_resume.md` and `user_profile.json` locally before publishing. To publish from the web wizard, supply a fine-grained token, verify the private repository and default branch, confirm publication, then save. The wizard commits only those two files, together. If you skip publication, review and publish them yourself before running Actions. Review and apply workflow schedule changes separately; the wizard never publishes workflow files.
+2. **Save locally first.** Open the private setup URL printed in your terminal. Upload a résumé PDF and, optionally, a Growth or achievements document. Choose your role, region, work hours, and notification channel. Leave the GitHub token blank and select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
+3. **Review, then publish.** Inspect `sanitized_resume.md` and `user_profile.json` locally. Redaction can miss details, so do not publish either file if it contains information you want to keep out of Git. For optional web publication, reopen setup, keep the reviewed settings without reuploading, and re-enter your notification credentials and fine-grained GitHub token. Verify the private repository and default branch shown, confirm publication, and select **Save & Test** again. The web wizard commits only those two files, together. If you change the profile inputs, save locally and review the new output before publishing. Alternatively, publish the reviewed files manually. The CLI can provision secrets but cannot publish profile files; neither wizard publishes workflow YAML.
 4. Close the local wizard when finished. Do not share the setup URL or its token.
 
 ### Upload limits
@@ -27,6 +27,14 @@ You need Python 3.12 or later, Git, a GitHub account, and a **private** reposito
 - Optional Growth or achievements document: up to 5 MiB, with a 40-page limit for PDF. Markdown (`.md`) and plain text (`.txt`) are also accepted for Growth.
 - PDF extraction is capped at 512 KiB of UTF-8 text per PDF before sanitization. Each new résumé or Growth document contributes up to 60,000 characters of sanitized text.
 - The full web request is limited to 16 MiB, including all files, fields, and multipart overhead. The optional LinkedIn `Connections.csv` has its own 10 MiB file limit, but still counts toward that web request limit.
+
+The combined saved `sanitized_resume.md` must be valid UTF-8 and no larger than 256 KiB. If it exceeds that limit, the wizard rejects the save instead of silently publishing a truncated copy.
+
+### Updating skill experience from your résumé
+
+If you set up your profile before employment-based inference was added, rerun the updated wizard and reupload your original résumé PDF (and the original Growth document, if used). Saving without a new upload can keep the previously saved `experience_years` values. Uploading the original also lets the updated redaction preserve employment headings that may have been lost in the previously sanitized file. Review the regenerated `experience_years` before publishing both files again.
+
+For recognized skills, an explicit duration such as `Python (3 years)` takes precedence. Otherwise, the wizard estimates whole years for skills mentioned under recognizable dated jobs. It counts overlapping job periods only once per skill. A skill mention without a usable duration can remain in the profile with zero years; that records a known skill, not evidence that it meets a posting's minimum. Use clear employment headings and month/year ranges where possible, and treat inferred years as estimates.
 
 ### Run a workflow manually
 
@@ -50,9 +58,17 @@ To provision manually, leave the token blank and add the credentials under **Set
 
 ## Schedule and GitHub Actions minutes
 
-The default schedule runs the monitor daily, the audit weekly, and Telegram polling hourly. On a private GitHub Free repository, the included allowance is normally **2,000 Actions minutes per month**, shared at the account level. A billable job is rounded up to a whole minute. In a 30-day month, the default schedules represent about **754 to 755 one-minute jobs** (720 polling, 30 monitor, and 4 to 5 audit), before any longer runs, CI, or manual dispatches. Check your [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) for current allowances and actual usage.
+The checked-in defaults run the monitor daily, the audit weekly, and Telegram polling hourly. On a private GitHub Free repository, the included allowance is normally **2,000 Actions minutes per month**, shared at the account level. A billable job is rounded up to a whole minute. In a 30-day month, with all default schedules active, that is about **754 to 755 one-minute jobs** (720 polling, 30 monitor, and 4 to 5 audit), before any longer runs, CI, or manual dispatches. Check your [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) for current allowances and actual usage.
 
-`/schedule` prints the cron line to apply manually; it does not edit workflow YAML. `/settings` shows non-secret preferences, and `/help` shows commands and examples. The weekly audit proposes roles; approve selected suggestions with `/accept_roles 1` (or `/accept_roles 1 3`), or discard the batch with `/reject_roles`. The radar match score estimates how closely a job posting matches your profile. It is not a score from an employer's applicant tracking system (ATS). Referral counts only break ties; they don't increase the radar score.
+With Gemini off, setup comments out the stock weekly cron in the local `.github/workflows/weekly_audit.yml`. This does not disable a cron already committed to GitHub. Review the local workflow diff and apply any intended change separately on the private repository's default branch. Manual dispatch remains available, and the audit can still produce its report without Gemini. Review any customized cron independently.
+
+`/schedule` prints the cron line to apply manually; it does not edit workflow YAML. `/settings` shows non-secret preferences, and `/help` shows commands and examples. The radar match score estimates how closely a job posting matches your profile. It is not a score from an employer's applicant tracking system (ATS). Referral counts only break ties; they don't increase the radar score.
+
+### Weekly audit suggestions
+
+The full `weekly_audit_report.md` is committed to the private repository by the workflow when persistence succeeds. Git history can retain older reports, including posting links and profile-derived skill matches or gaps. Telegram, if configured, receives a summary, not the full report.
+
+The report can suggest jobs outside your title scope for manual review when a description identifies a configured target role or at least two profile skills match requirements or responsibilities. The postings must pass the other mandatory filters. The report can show explicit duration gaps; it does not score these suggestions as eligible matches, send them as job alerts, or change your filters. These tables do not require Gemini. Separately, with Gemini enabled and configured, the audit can queue role suggestions. Approve selected suggestions with `/accept_roles 1` (or `/accept_roles 1 3`), or discard the batch with `/reject_roles`.
 
 ## Where your data goes
 
@@ -80,13 +96,15 @@ The weekly audit also lists postings that were rejected only by title scope and 
 
 ## Updating
 
-Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. Review the [changelog](CHANGELOG.md), update your private copy manually, and copy workflow files and matching scripts together. Preserve any customized cron values and run tests before enabling the updated workflows.
+Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. [v3.0.0 was published on 2026-12-08 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.0.0). Use the [tagged README](https://github.com/alexandrepezzini/ai-job-radar-template/blob/v3.0.0/README.md) for that release; this README also describes post-tag changes listed under Unreleased in the [changelog](CHANGELOG.md).
+
+Update your private copy manually and copy workflow files and matching scripts together. Preserve any customized cron values and run tests before enabling the updated workflows.
 
 ## Uninstall and delete data
 
 Disable workflows, delete the private repository if it is no longer needed, and remove local clones, raw uploads, and generated files you no longer want. Revoke the fine-grained GitHub token; remove Actions secrets, delete or revoke the Telegram bot via BotFather, revoke the Gmail App Password and create a replacement only if needed, and revoke any Gemini key no longer in use. Delete chat messages and emails separately if appropriate.
 
-Deleting `sanitized_resume.md` from the latest commit does not erase prior versions. If keeping the repository, follow GitHub's [guide to removing sensitive data with git-filter-repo](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository). History rewriting does not erase copies held in other clones, forks, or backups. Rotate exposed credentials first.
+Deleting `user_profile.json`, `sanitized_resume.md`, or `weekly_audit_report.md` from the latest commit does not erase prior versions. If keeping the repository, follow GitHub's [guide to removing sensitive data with git-filter-repo](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository). History rewriting does not erase copies held in other clones, forks, or backups. Rotate exposed credentials first.
 
 ## Offline matching evaluation
 

@@ -161,7 +161,7 @@ class PdfDefenseTests(unittest.TestCase):
             for pages in page_counts:
                 with (
                     self.subTest(field=field, pages=pages),
-                    patch.object(web_setup.os.path, "exists", return_value=False),
+                    patch.object(web_setup, "read_saved_resume", return_value=""),
                 ):
                     upload = {field: (pdf(pages), "same-name.pdf")}
                     if pages > expected_limit:

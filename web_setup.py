@@ -27,7 +27,9 @@ from core_setup import (
     utc_offset_label,
     parse_linkedin_connections_csv,
     get_private_publication_target,
+    read_saved_resume,
     sanitize_pii,
+    validate_saved_resume,
     verify_private_repo_guard,
     update_schedule_cron,
     toggle_audit_schedule,
@@ -432,11 +434,8 @@ def _read_profile_uploads(files: dict) -> str:
         text = "# Sanitized Professional Profile\n\n" + validate_and_extract_upload(
             *files["cv_file"], max_chars=RESUME_MAX_CHARS,
         )
-    elif os.path.exists("sanitized_resume.md"):
-        with open("sanitized_resume.md", encoding="utf-8") as f:
-            text = f.read(RESUME_MAX_CHARS)
     else:
-        text = ""
+        text = read_saved_resume("sanitized_resume.md")
     if "growth_file" in files:
         growth = validate_and_extract_upload(*files["growth_file"], max_chars=RESUME_MAX_CHARS, growth=True)
         text += "\n\n## Growth\n" + growth
@@ -999,12 +998,17 @@ class SetupHandler(BaseHTTPRequestHandler):
             if not full.strip():
                 self._json_error(400, ui["resume_required"])
                 return
-            publication = (repo, branch, profile_json, full.rstrip("\n") + "\n")
-            server.publication_target = None
-        if publication is not None:
-            write_resume_text(Path("sanitized_resume.md"), publication[3])
-        elif "cv_file" in files or "growth_file" in files:
-            write_resume_text(Path("sanitized_resume.md"), full + "\n")
+        if publish or "cv_file" in files or "growth_file" in files:
+            resume_text = full.rstrip("\n") + "\n" if publish else full + "\n"
+            try:
+                validate_saved_resume(resume_text)
+            except ValueError:
+                self._json_error(400, ui["upload_failed"])
+                return
+            if publish:
+                publication = (repo, branch, profile_json, resume_text)
+                server.publication_target = None
+            write_resume_text(Path("sanitized_resume.md"), resume_text)
         write_resume_text(Path("user_profile.json"), profile_json)
         server.preview_generation += 1
         server.optimized_preview = ""

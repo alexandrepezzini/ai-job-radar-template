@@ -10,6 +10,7 @@ from core_setup import (
     MAX_UPLOAD_BYTES,
     RESUME_MAX_CHARS,
     validate_and_extract_upload,
+    validate_saved_resume,
     extract_recent_roles,
     infer_experience_and_skills,
     parse_utc_offset,
@@ -154,12 +155,14 @@ def run_wizard() -> None:
     try:
         full = read_and_sanitize_doc(input(f"1. {t['cv']}: "))
         gr = read_and_sanitize_doc(input(f"2. {t['gr']}: "), growth=True)
+        if gr:
+            full += "\n\n## Growth & Achievements\n" + gr
+        resume_text = "# Sanitized Professional Profile\n\n" + full + "\n"
+        validate_saved_resume(resume_text)
     except ValueError as err:
         raise SystemExit(str(err)) from None
-    if gr:
-        full += "\n\n## Growth & Achievements\n" + gr
-    with open("sanitized_resume.md", "w", encoding="utf-8") as f:
-        f.write("# Sanitized Professional Profile\n\n" + full + "\n")
+    with open("sanitized_resume.md", "w", encoding="utf-8", newline="\n") as f:
+        f.write(resume_text)
     preset_options = {str(i): preset for i, preset in enumerate(CAREER_PRESET_LABELS, 1)}
     choices = " | ".join(f"[{i}] {t[CAREER_PRESET_LABELS[preset]]}" for i, preset in preset_options.items())
     choice = input(f"3. {t['preset']} {choices}: ").strip()
