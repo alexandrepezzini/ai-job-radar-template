@@ -1462,16 +1462,19 @@ def fetch_weworkremotely() -> SourceJobs:
 
 
 _REMOTE_FEED_PAGE_CAP = 3
+_HIMALAYAS_PAGE_CAP = 5
 _REMOTE_FEED_CURSOR_LIMIT = 2048
 
 
-def _collect_remote_feed(provider, path, query, page_size, parse_job) -> SourceJobs:
+def _collect_remote_feed(
+    provider, path, query, page_size, parse_job, *, page_cap: int = _REMOTE_FEED_PAGE_CAP,
+) -> SourceJobs:
     out = SourceJobs()
     out.pages = 0  # Count valid page envelopes, even if a page is empty.
     out.pagination_stop = "page_cap"
     seen_cursors: set[str] = set()
     seen_jobs: set[tuple[str, str]] = set()
-    for _ in range(_REMOTE_FEED_PAGE_CAP):
+    for _ in range(page_cap):
         url = f"{PROTO}{ATS_API_HOSTS[provider]}{path}?{urllib.parse.urlencode(query)}"
         r = safe_get(url, ats=provider, allow_redirects=False, max_retries=1)
         if not out.ok(r):
@@ -1613,7 +1616,9 @@ def _himalayas_posting(row, out):
 
 def fetch_himalayas() -> SourceJobs:
     limit = 20
-    return _collect_remote_feed("himalayas", "/jobs/api", {"limit": limit}, limit, _himalayas_posting)
+    return _collect_remote_feed(
+        "himalayas", "/jobs/api", {"limit": limit}, limit, _himalayas_posting, page_cap=_HIMALAYAS_PAGE_CAP,
+    )
 
 
 _LINKEDIN_BATCH_LIMIT = 2
