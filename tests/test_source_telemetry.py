@@ -1,6 +1,6 @@
 import json
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from unittest.mock import patch
 
 import requests
@@ -17,7 +17,10 @@ def response(body: str = "", status: int = 200) -> requests.Response:
 
 
 def collect(
-    label: str, fetch: Callable[..., jm.SourceJobs], args: list[tuple], replies: list[requests.Response | None],
+    label: str,
+    fetch: Callable[..., jm.SourceJobs],
+    args: list[tuple],
+    replies: Sequence[requests.Response | None],
 ) -> tuple[list[dict], jm.SourceHealth]:
     with (
         patch.object(jm, "iter_source_tasks", return_value=[(label, fetch, item) for item in args]),
