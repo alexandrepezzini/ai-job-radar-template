@@ -2,7 +2,7 @@ import unittest
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-from matching_evaluation import replay_titles as replay
+import replay_titles as replay
 
 
 def posting(number: int, title: str, location: str = "Remote - Brazil") -> dict:
