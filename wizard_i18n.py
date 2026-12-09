@@ -202,7 +202,22 @@ _COPY = {
         "Se seleccionaron todos los puestos sugeridos.",
     ),
     "role_search_add": ("Add selected roles", "Adicionar selecionados", "Añadir selección"),
-    "role_search_added": ("Role list updated.", "Lista de cargos atualizada.", "Lista de puestos actualizada."),
+    "role_search_results": ("Suggested roles", "Cargos sugeridos", "Puestos sugeridos"),
+    "role_search_added": (
+        "Roles added to your target list.",
+        "Cargos adicionados à lista de cargos-alvo.",
+        "Puestos añadidos a la lista de puestos objetivo.",
+    ),
+    "role_search_select_required": (
+        "Select at least one role to add.",
+        "Selecione pelo menos um cargo para adicionar.",
+        "Selecciona al menos un puesto para añadir.",
+    ),
+    "role_search_already_added": (
+        "The selected roles are already in your target list.",
+        "Os cargos selecionados já estão na lista de cargos-alvo.",
+        "Los puestos seleccionados ya están en la lista de puestos objetivo.",
+    ),
     "role_search_partial": (
         "Some sources were limited or unavailable. These results are not exhaustive.",
         "Algumas fontes foram limitadas ou indisponíveis. Esta prévia não cobre todas as vagas.",
