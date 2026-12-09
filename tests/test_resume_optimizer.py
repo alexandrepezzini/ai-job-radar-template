@@ -53,10 +53,19 @@ class ResumeOptimizerTests(unittest.TestCase):
     def test_later_catalog_page_participates_in_preference_order(self):
         self.get.side_effect = [
             response({"models": [listed("gemini-a")], "nextPageToken": "opaque"}),
-            response({"models": [listed("gemini-2.5-flash")]}),
+            response({"models": [listed("gemini-3.5-flash-lite")]}),
         ]
-        self.assertEqual(optimizer.resolve_gemini_models("fake-key", optimizer.GEMINI_HOST)[0], "gemini-2.5-flash")
+        self.assertEqual(optimizer.resolve_gemini_models("fake-key", optimizer.GEMINI_HOST)[0], "gemini-3.5-flash-lite")
         self.assertEqual(self.get.call_args.kwargs["params"], {"pageToken": "opaque"})
+
+    def test_default_preferences_prioritize_current_advertised_models(self):
+        self.get.return_value = response({"models": [
+            listed("gemini-2.5-pro"), listed("gemini-3.6-flash"), listed("gemini-3.8-flash"),
+            listed("gemini-3.5-flash-lite"), listed("gemini-3.1-flash-lite", ["embedContent"]),
+        ]})
+        self.assertEqual(optimizer.resolve_gemini_models("fake-key", optimizer.GEMINI_HOST), [
+            "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-pro",
+        ])
 
     def test_listing_failure_does_not_send_profile_or_try_unlisted_models(self):
         self.get.side_effect = requests.Timeout("secret transport data")
@@ -83,6 +92,50 @@ class ResumeOptimizerTests(unittest.TestCase):
         self.assertEqual(settings["responseMimeType"], "application/json")
         self.assertEqual(settings["responseSchema"]["required"], ["resume", "keywords", "tips"])
         self.assertIn("[add metric]", request["contents"][0]["parts"][0]["text"])
+
+    def test_generation_uses_next_listed_model_after_404(self):
+        missing = response({"error": "private provider details"}, status=404)
+        self.post.side_effect = [missing, draft_response(json.dumps({
+            "resume": "Example résumé", "keywords": "Platform engineering", "tips": "Review the draft.",
+        }))]
+        with self.assertLogs(optimizer.logger) as logs:
+            ok, detail, draft = self.generate()
+        self.assertTrue(ok)
+        self.assertIn("gemini-z", detail)
+        self.assertEqual(optimizer.extract_resume_section(draft), "Example résumé")
+        self.assertEqual([call.args[0].rsplit("/", 1)[-1] for call in self.post.call_args_list], [
+            "gemini-a:generateContent", "gemini-z:generateContent",
+        ])
+        self.assertIn("gemini-a returned HTTP 404", " ".join(logs.output))
+        for private in ("fake-key", "private provider details", "Supported 5.5%"):
+            self.assertNotIn(private, " ".join(logs.output))
+        missing.json.assert_not_called()
+
+    def test_404_attempts_are_capped(self):
+        self.get.return_value = response({"models": [listed(f"gemini-{letter}") for letter in "abcd"]})
+        self.post.return_value = response(status=404)
+        with self.assertLogs(optimizer.logger):
+            self.assertEqual(self.generate(), (False, self.strings["models_unavailable"], ""))
+        self.assertEqual(self.post.call_count, 3)
+
+    def test_other_statuses_do_not_retry(self):
+        for status in (400, 401, 403, 429, 503):
+            with self.subTest(status=status), self.assertLogs(optimizer.logger):
+                self.post.reset_mock()
+                self.post.return_value = response(status=status)
+                self.assertEqual(self.generate(), (False, self.strings["request_status"].format(status=status), ""))
+                self.post.assert_called_once()
+
+    def test_404_retry_cannot_start_after_shared_deadline(self):
+        self.post.return_value = response(status=404)
+        with (
+            patch.object(optimizer, "resolve_gemini_models", return_value=["gemini-a", "gemini-z"]),
+            patch.object(optimizer, "monotonic", side_effect=[0, 60, 89, 90]),
+            self.assertLogs(optimizer.logger),
+        ):
+            self.assertEqual(self.generate(), (False, self.strings["request_failed"], ""))
+        self.post.assert_called_once()
+        self.assertEqual(self.post.call_args.kwargs["timeout"], 30)
 
     def test_malformed_ambiguous_or_truncated_output_fails_closed(self):
         for body, reason in (

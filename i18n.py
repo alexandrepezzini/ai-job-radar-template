@@ -15,6 +15,7 @@ RESUME_OPTIMIZER_STRINGS = {
         "listing_failed": "Could not list Gemini models. No draft was generated.",
         "request_failed": "The Gemini request failed. No draft was generated.",
         "request_status": "The Gemini request failed (HTTP {status}). No draft was generated.",
+        "models_unavailable": "The Gemini models tried were unavailable (HTTP 404). No draft was generated.",
         "invalid_response": "Gemini did not return a valid three-section draft.",
         "write_failed": "Could not save your résumé draft.",
         "generated": "Résumé draft generated with {model}. Review it before adopting it.",
@@ -37,6 +38,9 @@ RESUME_OPTIMIZER_STRINGS = {
         "listing_failed": "Não foi possível listar os modelos do Gemini. Nenhum rascunho foi gerado.",
         "request_failed": "A solicitação ao Gemini falhou. Nenhum rascunho foi gerado.",
         "request_status": "A solicitação ao Gemini falhou (HTTP {status}). Nenhum rascunho foi gerado.",
+        "models_unavailable": (
+            "Os modelos do Gemini consultados estavam indisponíveis (HTTP 404). Nenhum rascunho foi gerado."
+        ),
         "invalid_response": "O Gemini não retornou um rascunho válido com três seções.",
         "write_failed": "Não foi possível salvar o rascunho do currículo.",
         "generated": "Rascunho de currículo gerado com {model}. Revise-o antes de adotá-lo.",
@@ -59,6 +63,9 @@ RESUME_OPTIMIZER_STRINGS = {
         "listing_failed": "No se pudieron listar los modelos de Gemini. No se generó ningún borrador.",
         "request_failed": "La solicitud a Gemini falló. No se generó ningún borrador.",
         "request_status": "La solicitud a Gemini falló (HTTP {status}). No se generó ningún borrador.",
+        "models_unavailable": (
+            "Los modelos de Gemini que se probaron no estaban disponibles (HTTP 404). No se generó ningún borrador."
+        ),
         "invalid_response": "Gemini no devolvió un borrador válido con tres secciones.",
         "write_failed": "No se pudo guardar el borrador del currículum.",
         "generated": "Borrador de currículum generado con {model}. Revísalo antes de adoptarlo.",
