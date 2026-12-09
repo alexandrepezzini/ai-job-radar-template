@@ -70,12 +70,12 @@ class TitleReplayTests(unittest.TestCase):
             ) as assess,
         ):
             first, second = (Path(directory) / name for name in ("first.csv", "second.csv"))
-            args = {"target_region": "Brazil", "now": now}
-            result = replay.compare_titles(jobs, ["engineer", "shared"], blind_review=first, **args)
+            titles = ["engineer", "shared"]
+            result = replay.compare_titles(jobs, titles, target_region="Brazil", now=now, blind_review=first)
             self.assertEqual(assess.call_count, 2)
             membership = result.pop("blind_review_sample")
-            self.assertEqual(result, replay.compare_titles(jobs, ["engineer", "shared"], **args))
-            rerun = replay.compare_titles(jobs[::-1], ["engineer", "shared"], blind_review=second, **args)
+            self.assertEqual(result, replay.compare_titles(jobs, titles, target_region="Brazil", now=now))
+            rerun = replay.compare_titles(jobs[::-1], titles, target_region="Brazil", now=now, blind_review=second)
             self.assertEqual(membership, rerun["blind_review_sample"])
             self.assertEqual(first.read_bytes(), second.read_bytes())
             with first.open(encoding="utf-8", newline="") as handle:
