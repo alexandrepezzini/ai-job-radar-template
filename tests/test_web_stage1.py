@@ -135,6 +135,19 @@ class WebStage1Tests(unittest.TestCase):
                 for key in ("linkedin_alert_hint", "linkedin_alert_link"):
                     self.assertIn(f'data-i18n="{key}">{web_setup.html.escape(copy[key])}', body)
 
+    def test_linkedin_shortcut_follows_role_results(self):
+        with patch.object(web_setup.os.path, "exists", return_value=False):
+            body = web_setup.render_html(TOKEN, "test-nonce", "pt-BR")
+        search = body.index('id="btn-role-search"')
+        results = body.index('<section id="role-search-results" hidden>')
+        add = body.index('id="btn-role-add"')
+        end = body.index('</section>', results)
+        shortcut = body.index('<div id="linkedin-alert" hidden>')
+        next_step = body.index('id="btn-n3"')
+        self.assertEqual([search, results, add, end, shortcut, next_step],
+                         sorted({search, results, add, end, shortcut, next_step}))
+        self.assertIn('id="linkedin-alert-link" class="sec"', body)
+
     def test_publication_requires_opt_in_and_explains_risks_in_each_locale(self):
         for locale, copy in web_setup.WIZARD_UI_STRINGS.items():
             with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):

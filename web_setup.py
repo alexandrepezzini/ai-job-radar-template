@@ -724,12 +724,6 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <p class="hint" id="role-search-help" {copy_attrs('role_search_help')}></p>
 <button type="button" class="sec" id="btn-role-search"
         aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
-<div id="linkedin-alert" hidden>
-  <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
-     aria-describedby="linkedin-alert-hint linkedin-alert-roles" {copy_attrs('linkedin_alert_link')}></a>
-  <p class="hint" id="linkedin-alert-hint" {copy_attrs('linkedin_alert_hint')}></p>
-  <p class="hint" id="linkedin-alert-roles"></p>
-</div>
 <section id="role-search-results" hidden>
   <p class="hint" id="role-search-sources"></p>
   <p class="hint" id="role-search-partial" {copy_attrs('role_search_partial')} hidden></p>
@@ -738,6 +732,12 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
           {copy_attrs('role_search_select_all')} hidden></button>
   <button type="button" id="btn-role-add" {copy_attrs('role_search_add')} hidden></button>
 </section>
+<div id="linkedin-alert" hidden>
+  <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
+     aria-describedby="linkedin-alert-hint linkedin-alert-roles" {copy_attrs('linkedin_alert_link')}></a>
+  <p class="hint" id="linkedin-alert-hint" {copy_attrs('linkedin_alert_hint')}></p>
+  <p class="hint" id="linkedin-alert-roles"></p>
+</div>
 <div class="nav"><button type="button" class="sec" id="btn-p1" {copy_attrs('prev')}</button><button type="button" id="btn-n3" {copy_attrs('next3')}</button></div></fieldset>
 <fieldset id="step-3" hidden><legend id="leg-3" tabindex="-1" {copy_attrs('s3')}</legend>
 <label for="channel" id="lbl-chan" {copy_attrs('chan')}</label>
