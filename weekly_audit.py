@@ -5,10 +5,11 @@ import logging
 from itertools import islice
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypedDict
 from datetime import datetime, UTC
 from bisect import bisect_right
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from html import unescape
@@ -511,6 +512,52 @@ def _table_cell(text: str) -> str:
     return re.sub(r"[<>|\[\]`!\\*_]", lambda match: f"&#{ord(match[0])};", text)
 
 
+def _source_count_breakdown(value: object) -> str:
+    if not isinstance(value, Mapping):
+        return "Not reported"
+    counts = sorted((key, count) for key, count in value.items() if isinstance(key, str) and type(count) is int)
+    return ", ".join(f"{_table_cell(key)}: {count}" for key, count in counts) or "None recorded"
+
+
+def _source_health_table(health: Mapping[str, Mapping[str, object]]) -> list[str]:
+    rows = [
+        "",
+        "| Configured source | Postings | Recorded errors | Collection status | With description | "
+        "Title/location only | Missing description | Failure counts | Pagination stops |",
+        "| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | --- |",
+    ]
+    for label, metrics in sorted(health.items()):
+        status = metrics.get("collection_status")
+        if status not in ("complete", "partial", "unavailable"):
+            status = "Not reported"
+        descriptions = metrics.get("description_counts")
+        evidence = (
+            str(descriptions.get(key, 0)) if isinstance(descriptions, Mapping) else "Not reported"
+            for key in ("description", "title_location_only", "missing")
+        )
+        cells = (
+            _table_cell(label), str(metrics["jobs"]), str(metrics["errors"]), str(status), *evidence,
+            _source_count_breakdown(metrics.get("failure_counts")),
+            _source_count_breakdown(metrics.get("pagination_stops")),
+        )
+        rows.append("| " + " | ".join(cells) + " |")
+    rows += [
+        "",
+        "Collection status describes the bounded scan: `complete` means no problem or coverage limit was "
+        "recorded and can include zero postings; `partial` means a recorded problem or limit reduced coverage; "
+        "`unavailable` means no usable listing response was recorded despite an attempted collection.",
+        "",
+        "Description counts cover fetched postings before deduplication and filtering. `With description` "
+        "means the collector recorded description text, `Title/location only` means it recorded a listing "
+        "fallback instead, and `Missing description` means neither was recorded. These counts indicate the "
+        "text collected, not its quality, completeness, or suitability for matching.",
+        "",
+        "Failure and pagination counts summarize recorded events. A pagination stop can be normal; "
+        "`Not reported` means telemetry was not supplied, rather than zero.",
+    ]
+    return rows
+
+
 def _posting_link(raw_url: str) -> str:
     try:
         url, _, _ = https_target(raw_url)
@@ -613,6 +660,11 @@ def linkedin_post_leads() -> list[str]:
     return list(links)
 
 
+class _LegacySourceHealth(TypedDict):
+    jobs: int
+    errors: int
+
+
 def run_weekly_audit() -> None:
     enforce_private_actions_guard()
     profile = cfg.load_runtime_profile()
@@ -620,14 +672,16 @@ def run_weekly_audit() -> None:
     resume_text = mv.get_full_resume_text()
     age_days, min_fit = cfg.MAX_JOB_AGE_DAYS, cfg.MIN_FIT_PERCENT
     age_limit = f"{age_days} {'day' if age_days == 1 else 'days'}"
-    raw_jobs, health = mv.collect_sources(profile)
+    raw_jobs, collected_health = mv.collect_sources(profile)
+    health: dict[str, mv.SourceHealth | _LegacySourceHealth] = {**collected_health}
     with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as ex:
         direct_tasks = [
             ex.submit(extract_jsonld_jobs, cp.get("company", ""), cp.get("url", ""))
             for cp in getattr(cfg, "DIRECT_CAREER_URLS", [])
         ]
         if direct_tasks:
-            direct = health.setdefault("CareerPage (JSON-LD)", {"jobs": 0, "errors": 0})
+            legacy_counts: _LegacySourceHealth = {"jobs": 0, "errors": 0}
+            direct = health.setdefault("CareerPage (JSON-LD)", legacy_counts)
             for future in as_completed(direct_tasks):
                 try:
                     jobs = future.result()
@@ -733,9 +787,15 @@ def run_weekly_audit() -> None:
         "\n## Job Funnel",
         *(f"- {line}" for line in funnel),
         "\n## Source Health",
+    ]
+    health_start = len(md_lines)
+    md_lines.extend([
         "| Configured source | Postings | Recorded errors |",
         "| --- | ---: | ---: |",
         *(f"| {label} | {counts['jobs']} | {counts['errors']} |" for label, counts in sorted(health.items())),
+    ])
+    health_end = len(md_lines)
+    md_lines += [
         f"\n- **Recorded rate limits:** {dict(mv.RATE_LIMIT_STATS) if mv.RATE_LIMIT_STATS else 'None'}",
         "\n## Top Rejection Reasons",
         *([f"- **{reason}:** {count}" for reason, count in reasons.most_common(25)] or ["- None"]),
@@ -755,6 +815,7 @@ def run_weekly_audit() -> None:
 
     # Keep additional diagnostics in the report file, not in Gemini or Telegram payloads.
     proposals = _render_role_proposals(analyze_with_gemini("\n".join(md_lines) + "\n"), profile.get("language"))
+    md_lines[health_start:health_end] = _source_health_table(health)
     best_fit_label = "Not scored (no posting passed mandatory filters)" if best_fit is None else f"{best_fit:.1f}%"
     md_lines += [
         "\n## Per-Source Funnel",

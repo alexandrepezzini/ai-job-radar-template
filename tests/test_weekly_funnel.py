@@ -337,6 +337,43 @@ class WeeklyFunnelTests(unittest.TestCase):
         report = REPORT.read_text(encoding="utf-8")
         self.assertIn("Best fit after mandatory filters: Not scored (no posting passed mandatory filters)", report)
 
+    def test_source_health_reports_telemetry_and_preserves_legacy_totals(self):
+        self.collect.return_value = ([], {
+            "Complete": {
+                "jobs": 0, "errors": 0, "collection_status": "complete", "description_counts": {},
+                "failure_counts": {}, "pagination_stops": {"empty_page": 1},
+            },
+            "Partial": {
+                "jobs": 6, "errors": 3, "collection_status": "partial",
+                "description_counts": {"description": 3, "title_location_only": 2, "missing": 1},
+                "failure_counts": {"request": 2, "access": 1}, "pagination_stops": {"cap": 2, "empty": 1},
+            },
+            "Unavailable": {
+                "jobs": 0, "errors": 1, "collection_status": "unavailable", "description_counts": {},
+                "failure_counts": {"request": 1}, "pagination_stops": {},
+            },
+            "Legacy": {"jobs": 2, "errors": 0},
+        })
+        self.post.return_value = Mock(status_code=200, **{"json.return_value": {"ok": True}})
+        with patch.dict(os.environ, {"TELEGRAM_TOKEN": "fixture", "TELEGRAM_CHAT_ID": "1"}):
+            audit.run_weekly_audit()
+        report = REPORT.read_text(encoding="utf-8")
+        for row in (
+            "| Complete | 0 | 0 | complete | 0 | 0 | 0 | None recorded | empty&#95;page: 1 |",
+            "| Partial | 6 | 3 | partial | 3 | 2 | 1 | access: 1, request: 2 | cap: 2, empty: 1 |",
+            "| Unavailable | 0 | 1 | unavailable | 0 | 0 | 0 | request: 1 | None recorded |",
+            "| Legacy | 2 | 0 | Not reported | Not reported | Not reported | Not reported | "
+            "Not reported | Not reported |",
+        ):
+            self.assertIn(row, report)
+        telegram = self.post.call_args.kwargs["json"]["text"]
+        self.assertIn("Sources with no postings: Complete, Unavailable", telegram)
+        self.assertIn("Recorded source errors: 4", telegram)
+        self.assertNotIn("request: 2", telegram)
+        gemini = self.gemini.call_args.args[0]
+        self.assertIn("| Partial | 6 | 3 |\n", gemini)
+        self.assertNotIn("Collection status", gemini)
+
     def test_direct_career_failure_warns_and_other_jobs_are_kept(self):
         pages = [{"company": company, "url": "https://example.test"} for company in ("Broken", "Working")]
 
@@ -356,7 +393,11 @@ class WeeklyFunnelTests(unittest.TestCase):
         self.assertNotIn("exception payload", logs.output[0])
         report = REPORT.read_text(encoding="utf-8")
         self.assertIn("Fetched postings: 1", report)
-        self.assertIn("| CareerPage (JSON-LD) | 1 | 1 |", report)
+        self.assertIn(
+            "| CareerPage (JSON-LD) | 1 | 1 | Not reported | Not reported | Not reported | "
+            "Not reported | Not reported | Not reported |",
+            report,
+        )
         self.assertIn("| CareerPage (JSON-LD) | 1 | 1 | 1 | 1 | 0 |", report)
 
     def test_telegram_acknowledgment_is_separate_from_job_delivery(self):

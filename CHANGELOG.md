@@ -12,6 +12,7 @@ These changes are not part of the `v3.0.0` tag.
 - [#17](https://github.com/alexandrepezzini/ai-job-radar-template/pull/17): Added skill duration inference from dated employment and manual-review audit tables for postings surfaced by description or skill evidence.
 - Wizard integrity: Preserve employment headings during redaction so dated experience can be recognized, and avoid silently truncating the combined résumé and Growth document to 60,000 characters when reusing the local sanitized file.
 - Posting identity: Distinguish separate requisitions that share a company and title, and prefer the copy that makes it further through the scan when a posting is repeated. Retained title-only history still prevents repeat alerts until it expires, and may also suppress a new requisition with the same title during that window.
+- Source collection telemetry: Added weekly audit diagnostics for bounded collection status, description coverage, failure counts, and pagination stops. Request caps, scoring, and notification text are unchanged.
 
 ## v3.0.0 (published 2026-12-08 UTC)
 

@@ -10,9 +10,9 @@ import logging
 import threading
 import urllib.parse
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from functools import lru_cache
-from typing import TypeGuard
+from typing import Literal, NotRequired, TypedDict, TypeGuard
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import html as html_lib
 from _thread import LockType
@@ -759,38 +759,68 @@ def evaluate_job_fit(title: str, description: str | None, *, resume_text: str | 
     }
 
 
-class SourceJobs(list):
-    """List of postings with recoverable errors from requests or malformed data."""
+type DescriptionKind = Literal["description", "title_location_only", "missing"]
 
-    def __init__(self):
+
+class BoardFailure(TypedDict):
+    slug: str
+    status: str
+
+
+_BOARD_FAILURE_LIMIT = 10
+_INCOMPLETE_STOPS = frozenset({
+    "page_cap", "query_cap", "detail_cap", "result_cap", "repeated_page", "repeated_cursor", "no_total",
+})
+
+
+class SourceJobs(list[dict]):
+    """Postings plus telemetry that does not alter the job dictionaries."""
+
+    def __init__(self) -> None:
         super().__init__()
         self.errors = 0
         self.pages = 0
+        self.valid_listings = 0
         self.pagination_stop = ""
+        self.query_stops: dict[int, str] = {}  # One-based ordinals, not search terms.
+        self.pagination_stops: Counter[str] = Counter()
+        self.failure_counts: Counter[str] = Counter()
+        self.board_failures: list[BoardFailure] = []
+        self.description_kinds: dict[int, DescriptionKind] = {}  # Identity of an appended job.
+
+    def fail(self, reason: str) -> None:
+        self.errors += 1
+        self.failure_counts[reason] += 1
 
     def ok(self, response: requests.Response | None) -> TypeGuard[requests.Response]:
         if response is not None and response.status_code == 200:
             return True
-        self.errors += 1
+        self.fail("transport" if response is None else f"http_{response.status_code}")
         return False
 
-    def json_rows(self, response, key=None, *, skip=0):
+    def json_rows(
+        self, response: requests.Response | None, key: str | None = None, *, skip: int = 0,
+    ) -> Iterator[dict]:
         if not self.ok(response):
             return
         try:
             data = response.json()
         except (ValueError, RecursionError):
-            self.errors += 1
+            self.fail("invalid_payload")
             return
         rows = data.get(key) if isinstance(data, dict) and key is not None else data
         if not isinstance(rows, list) or (key is not None and not isinstance(data, dict)):
-            self.errors += 1
+            self.fail("invalid_payload")
             return
+        # A legitimately empty listing is evidence even when another task fails.
+        if len(rows) <= skip:
+            self.valid_listings += 1
         for row in rows[skip:]:
             if isinstance(row, dict):
+                self.valid_listings += 1
                 yield row
             else:
-                self.errors += 1
+                self.fail("invalid_payload")
 
 
 def _source_text(value, default=""):
@@ -863,7 +893,7 @@ def assess_unique_postings(
     return selected, duplicates, malformed
 
 
-def fetch_greenhouse(comp):
+def fetch_greenhouse(comp: str) -> SourceJobs:
     out = SourceJobs()
     r = safe_get(f"{PROTO}{ATS_API_HOSTS['greenhouse']}/v1/boards/{comp}/jobs?content=true", ats="greenhouse")
     for it in out.json_rows(r, "jobs"):
@@ -872,7 +902,7 @@ def fetch_greenhouse(comp):
             try:
                 dt = datetime.fromisoformat(_source_text(updated).replace("Z", "+00:00"))
             except ValueError:
-                out.errors += 1
+                out.fail("invalid_date")
         out.append({
             "source": "Greenhouse", "posting_board": comp.lower(), "posting_id": _posting_id(it.get("id")),
             "company": comp.capitalize(),
@@ -882,6 +912,9 @@ def fetch_greenhouse(comp):
             "description": clean_description(_source_text(it.get("content"))),
             "published_dt": dt,
         })
+    slug = comp.lower()
+    if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", slug):
+        out.board_failures.extend({"slug": slug, "status": status} for status in sorted(out.failure_counts))
     return out
 
 
@@ -938,7 +971,7 @@ def _collect_enterprise_pages(out, fetch_page, make_job, seen, *, row_key, total
         except (requests.RequestException, OSError) as exc:
             if workday_company is not None:
                 logger.warning("[Workday] %s request failed (%s)", workday_company, type(exc).__name__)
-            out.errors += 1
+            out.fail("transport")
             return "request_error"
         if not out.ok(r):
             if workday_company is not None and r is not None:
@@ -952,13 +985,16 @@ def _collect_enterprise_pages(out, fetch_page, make_job, seen, *, row_key, total
         errors_before = out.errors
         previous_count = len(query_seen)
         if not isinstance(rows, list):
-            out.errors += 1
+            out.fail("invalid_payload")
         else:
             out.pages += 1  # Count valid envelopes, including an empty results page.
+            if not rows:
+                out.valid_listings += 1
             for row in rows:
                 if not isinstance(row, dict):
-                    out.errors += 1
+                    out.fail("invalid_payload")
                     continue
+                out.valid_listings += 1
                 key, job = make_job(row)
                 query_seen.add(key)
                 if key not in seen:
@@ -1019,6 +1055,8 @@ def fetch_workday(ep, search_text: str | tuple[str, ...] = ""):
     normal_stops = ("", "total_reached", "empty_page", "no_total", "repeated_page", "page_cap")
     stop_priority = {reason: rank for rank, reason in enumerate(normal_stops)}
     stop = "page_cap" if len(queries) > _WORKDAY_COMPANY_SEARCH_CAP else ""
+    if stop:
+        out.pagination_stops["query_cap"] = 1
 
     def make_job(it):
         title = _source_text(it.get("title"))
@@ -1035,7 +1073,7 @@ def fetch_workday(ep, search_text: str | tuple[str, ...] = ""):
         }
 
     limit = 20
-    for query in queries[:_WORKDAY_COMPANY_SEARCH_CAP]:
+    for ordinal, query in enumerate(queries[:_WORKDAY_COMPANY_SEARCH_CAP], 1):
         def fetch_page(offset, search=query[:200]):
             return SESSION.post(
                 ep["url"],
@@ -1049,6 +1087,7 @@ def fetch_workday(ep, search_text: str | tuple[str, ...] = ""):
             out, fetch_page, make_job, seen, row_key="jobPostings", total_key="total", limit=limit,
             workday_company=ep["company"],
         )
+        out.query_stops[ordinal] = reason
         stop = max(stop, reason, key=lambda value: stop_priority.get(value, len(normal_stops)))
         if reason in {"http_401", "http_403", "http_429", "http_999"}:
             stop = reason
@@ -1219,12 +1258,14 @@ def _gupy_detail(soup: BeautifulSoup, url: str) -> dict:
 def fetch_gupy(q: str | tuple[str, ...]) -> SourceJobs:
     out = SourceJobs()
     queries = (q,) if isinstance(q, str) else q
-    queries = tuple(dict.fromkeys(term.strip() for term in queries if term.strip()))[:cfg.GUPY_QUERY_LIMIT]
+    queries = tuple(dict.fromkeys(term.strip() for term in queries if term.strip()))
+    if len(queries) > cfg.GUPY_QUERY_LIMIT:
+        out.pagination_stops["query_cap"] += 1
     cards: dict[str, dict] = {}
-    for term in queries:
+    for ordinal, term in enumerate(queries[:cfg.GUPY_QUERY_LIMIT], 1):
         seen_in_query: set[str] = set()
         expected_offset = 0
-        out.pagination_stop = "page_cap"
+        stop = "page_cap"
         for page in range(1, _GUPY_PAGES_PER_QUERY + 1):
             params = {"searchTerm": term, "workplaceType": "remote"}
             if page > 1:
@@ -1234,9 +1275,10 @@ def fetch_gupy(q: str | tuple[str, ...]) -> SourceJobs:
                 f"{PROTO}{_GUPY_PORTAL}/vagas?{query}", headers={"Accept": "text/html"}, ats="gupy", same_origin=True,
             )
             if not out.ok(r):
-                out.pagination_stop = "request_error" if r is None else f"http_{r.status_code}"
+                stop = "request_error" if r is None else f"http_{r.status_code}"
                 break
             out.pages += 1
+            out.valid_listings += 1
             html = r.text
             soup = BeautifulSoup(html, "html.parser")
             script = soup.find("script", id="__NEXT_DATA__")
@@ -1244,6 +1286,7 @@ def fetch_gupy(q: str | tuple[str, ...]) -> SourceJobs:
             seen_on_page: set[str] = set()
             for url, data in _gupy_listing(soup, html, payload):
                 if url not in seen_on_page and len(seen_on_page) >= _GUPY_RESULTS_PER_PAGE:
+                    out.pagination_stops["result_cap"] += 1
                     break
                 seen_on_page.add(url)
                 card = cards.setdefault(url, {})
@@ -1252,25 +1295,33 @@ def fetch_gupy(q: str | tuple[str, ...]) -> SourceJobs:
                         card[key] = value
             # Compare within this query: overlapping queries can find different jobs on later pages.
             if seen_on_page <= seen_in_query:
-                out.pagination_stop = "repeated_page" if seen_on_page else "empty_page"
+                stop = "repeated_page" if seen_on_page else "empty_page"
                 break
             seen_in_query.update(seen_on_page)
             next_offset = _gupy_next_offset(payload, page, expected_offset)
             if next_offset is None:
-                out.pagination_stop = "no_continuation"
+                stop = "no_continuation"
                 break
             expected_offset = next_offset
+        out.query_stops[ordinal] = stop
+    # Keep the single-query stop unchanged and prefer an incomplete stop for the legacy log.
+    out.pagination_stop = max(out.query_stops.values(), default="", key=lambda reason: (
+        reason.startswith("http_") or reason == "request_error", reason in _INCOMPLETE_STOPS,
+    ))
 
     detail_attempts = 0
     for url, card in cards.items():
-        if (not card.get("description") or not card.get("title")) and detail_attempts < _GUPY_DETAIL_LIMIT:
-            detail_attempts += 1
-            r = safe_get(url, timeout=10, ats="gupy", same_origin=True)
-            if out.ok(r):
-                detail = _gupy_detail(BeautifulSoup(r.text, "html.parser"), url)
-                for key, value in detail.items():
-                    if value and (not card.get(key) or (key == "mode" and value in {"Hybrid", "On-site"})):
-                        card[key] = value
+        if not card.get("description") or not card.get("title"):
+            if detail_attempts < _GUPY_DETAIL_LIMIT:
+                detail_attempts += 1
+                r = safe_get(url, timeout=10, ats="gupy", same_origin=True)
+                if out.ok(r):
+                    detail = _gupy_detail(BeautifulSoup(r.text, "html.parser"), url)
+                    for key, value in detail.items():
+                        if value and (not card.get(key) or (key == "mode" and value in {"Hybrid", "On-site"})):
+                            card[key] = value
+            else:
+                out.pagination_stops["detail_cap"] = 1
         if not card.get("title"):
             continue
         mode, region = card.get("mode", ""), card.get("region", "")
@@ -1302,7 +1353,6 @@ def fetch_remoteok():
 
 def fetch_weworkremotely() -> SourceJobs:
     from email.utils import parsedate_to_datetime
-    from itertools import islice
     from xml.etree import ElementTree  # nosec B405
 
     class RSSBuilder(ElementTree.TreeBuilder):
@@ -1326,24 +1376,30 @@ def fetch_weworkremotely() -> SourceJobs:
             parser = ElementTree.XMLParser(target=RSSBuilder())  # noqa: S314  # nosec B314
             root = ElementTree.fromstring(r.content, parser=parser)  # noqa: S314  # nosec B314
         except (ElementTree.ParseError, LookupError, ValueError):
-            out.errors += 1
+            out.fail("invalid_payload")
             continue
         channel = root.find("channel") if root.tag == "rss" else None
         if channel is None:
-            out.errors += 1
+            out.fail("invalid_payload")
             continue
-        for item in islice(channel.iterfind("item"), 25):
+        if channel.find("item") is None:
+            out.valid_listings += 1
+        for ordinal, item in enumerate(channel.iterfind("item")):
+            if ordinal == 25:
+                out.pagination_stops["result_cap"] += 1
+                break
             raw_title = item.findtext("title", "").strip()
             company, sep, title = raw_title.partition(":")
             title = title.strip() if sep else raw_title
             if not title:
-                out.errors += 1
+                out.fail("invalid_payload")
                 continue
             try:
                 url, _, _ = https_target(item.findtext("link", "").strip(), host.__eq__)
             except OutboundPolicyError:
-                out.errors += 1
+                out.fail("invalid_payload")
                 continue
+            out.valid_listings += 1
             # WWR posting paths identify jobs independently of the feed's tracking query.
             path = urllib.parse.urlsplit(url).path
             key = path.rstrip("/") if path.startswith("/remote-jobs/") else url
@@ -1352,7 +1408,7 @@ def fetch_weworkremotely() -> SourceJobs:
                 try:
                     published = parsedate_to_datetime(raw_date)
                 except (ValueError, OverflowError):
-                    out.errors += 1
+                    out.fail("invalid_date")
             region = item.findtext("region", "").strip()
             description = _parsed_description(BeautifulSoup(item.findtext("description", ""), "html.parser"))
             if key in by_url:
@@ -1406,9 +1462,12 @@ def _collect_remote_feed(provider, path, query, page_size, parse_job) -> SourceJ
             break
         out.pages += 1
         if not rows:
+            out.valid_listings += 1
             out.pagination_stop = "empty_page"
             break
 
+        if len(rows) > page_size:
+            out.pagination_stops["result_cap"] += 1
         previous_count = len(out)
         valid_rows = False
         for row in rows[:page_size]:
@@ -1568,6 +1627,8 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
     origin = f"{PROTO}{ATS_API_HOSTS['linkedin']}"
     guest = f"{origin}/jobs-guest/jobs/api"
     queries = (q,) if isinstance(q, str) else q[:_LINKEDIN_BATCH_LIMIT]
+    if not isinstance(q, str) and len(q) > _LINKEDIN_BATCH_LIMIT:
+        out.pagination_stops["query_cap"] = 1
     cards: dict[str, dict] = {}
     for keywords in queries:
         for start in (0, _LINKEDIN_PAGE_SIZE):
@@ -1578,17 +1639,28 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
                 f"{guest}/seeMoreJobPostings/search?{query}", ats="linkedin", allow_redirects=False, max_retries=1,
             )
             if r is not None and r.status_code == 204:
+                out.valid_listings += 1
+                out.pagination_stops["empty_page"] += 1
                 break  # No more results for this query.
             if not out.ok(r):
+                stop = "request_error" if r is None else f"http_{r.status_code}"
+                out.pagination_stops[stop] += 1
                 return out  # Preserve earlier cards; do not make more requests on a failed listing.
             listing = BeautifulSoup(r.text, "html.parser")
             listing_cards = listing.select("li:has(.base-search-card__title)", limit=_LINKEDIN_PAGE_SIZE)
             if not listing_cards:
                 if r.text.strip():
                     # A nonempty unexpected document may be a login or access challenge.
-                    out.errors += 1
+                    out.fail("invalid_payload")
+                    out.pagination_stops["invalid_page"] += 1
                     return out
+                out.valid_listings += 1
+                out.pagination_stops["empty_page"] += 1
                 break
+            out.valid_listings += 1
+            out.pages += 1
+            if start == _LINKEDIN_PAGE_SIZE:
+                out.pagination_stops["page_cap"] += 1
             for card in listing_cards:
                 title_node = card.select_one(".base-search-card__title")
                 company_node = card.select_one(".base-search-card__subtitle")
@@ -1628,10 +1700,12 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
                     "published_dt": published,
                 }
                 out.append(job)
+                out.description_kinds[id(job)] = "title_location_only"
 
     detail_attempts = 0
     for job_id, job in cards.items():
         if detail_attempts >= _LINKEDIN_DETAIL_LIMIT:
+            out.pagination_stops["detail_cap"] = 1
             break
         title_reason = cfg.title_rejection_reason(_source_text(job["title"]))
         if title_reason is not None or not is_within_max_age(job["published_dt"]):
@@ -1649,11 +1723,12 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
         detail = BeautifulSoup(r.text, "html.parser")
         description_node = detail.select_one(".show-more-less-html__markup")
         if description_node is None:
-            out.errors += 1
+            out.fail("invalid_payload")
             break  # An unexpected page could be an access challenge.
         description = _parsed_description(description_node)
         if description:
             job["description"] = description
+            out.description_kinds.pop(id(job), None)
     return out
 
 
@@ -1810,37 +1885,94 @@ def iter_source_tasks(prof):
         yield "LinkedIn", fetch_linkedin, (linkedin_query, prof.get("target_region") or "Brazil")
 
 
-def collect_sources(prof):
-    """Collect independent tasks, returning postings and per-source jobs/error counts."""
-    raw_jobs = []
-    health: dict[str, dict[str, int]] = {}
+class SourceHealth(TypedDict):
+    jobs: int
+    errors: int
+    collection_status: Literal["complete", "partial", "unavailable"]
+    description_counts: dict[str, int]
+    failure_counts: dict[str, int]
+    pagination_stops: dict[str, int]
+    board_failures: NotRequired[list[BoardFailure]]
+
+
+def _tally(counts: dict[str, int], reason: str, amount: int = 1) -> None:
+    if amount > 0:
+        counts[reason] = counts.get(reason, 0) + amount
+
+
+def collect_sources(prof: Mapping[str, object]) -> tuple[list[dict], dict[str, SourceHealth]]:
+    """Collect postings and report coverage independently of matching and alerts."""
+    raw_jobs: list[dict] = []
+    health: dict[str, SourceHealth] = {}
+    available: set[str] = set()
     with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as pool:
         futures = {}
         for label, fetch, args in iter_source_tasks(prof):
-            health.setdefault(label, {"jobs": 0, "errors": 0})
+            health.setdefault(label, {
+                "jobs": 0, "errors": 0, "collection_status": "complete",
+                "description_counts": {"description": 0, "title_location_only": 0, "missing": 0},
+                "failure_counts": {}, "pagination_stops": {},
+            })
             futures[pool.submit(fetch, *args)] = label
         for future in as_completed(futures):
             label = futures[future]
+            metrics = health[label]
             try:
                 jobs = future.result()
                 if not isinstance(jobs, list):
                     raise TypeError("Unexpected source result")
             except Exception as exc:
                 logger.warning("[SOURCE] %s failed (%s)", label, type(exc).__name__)
-                health[label]["errors"] += 1
+                metrics["errors"] += 1
+                _tally(metrics["failure_counts"], "task_error")
                 continue
             valid = [j for j in jobs if isinstance(j, dict)]
-            errors = len(jobs) - len(valid) + (jobs.errors if isinstance(jobs, SourceJobs) else 0)
-            if isinstance(jobs, SourceJobs) and jobs.pagination_stop:
-                logger.info(
-                    "[SOURCE] %s: %d listing pages, %d postings, pagination stopped: %s",
-                    label, jobs.pages, len(valid), jobs.pagination_stop,
-                )
+            errors = len(jobs) - len(valid)
+            _tally(metrics["failure_counts"], "invalid_payload", errors)
+            if valid or (not isinstance(jobs, SourceJobs) and not errors):
+                available.add(label)
+            if isinstance(jobs, SourceJobs):
+                if jobs.valid_listings:
+                    available.add(label)
+                errors += jobs.errors
+                for reason, count in jobs.failure_counts.items():
+                    _tally(metrics["failure_counts"], reason, count)
+                _tally(metrics["failure_counts"], "unknown", jobs.errors - sum(jobs.failure_counts.values()))
+                stops = jobs.pagination_stops.copy()
+                if jobs.query_stops:
+                    stops.update(jobs.query_stops.values())
+                elif jobs.pagination_stop and not stops[jobs.pagination_stop]:
+                    stops[jobs.pagination_stop] = 1
+                for reason, count in stops.items():
+                    _tally(metrics["pagination_stops"], reason, count)
+                if jobs.board_failures:
+                    metrics["board_failures"] = sorted(
+                        metrics.get("board_failures", []) + jobs.board_failures,
+                        key=lambda item: (item["slug"], item["status"]),
+                    )[:_BOARD_FAILURE_LIMIT]
+                if stops:
+                    logger.info("[SOURCE] %s: %d listing pages, %d postings, stops: %s",
+                                label, jobs.pages, len(valid), dict(sorted(stops.items())))
+            for job in valid:
+                kind: DescriptionKind = "missing"
+                if _source_text(job.get("description")).strip():
+                    if job.get("source") in ("Workday", "SmartRecruiters"):
+                        kind = "title_location_only"
+                    else:
+                        kind = jobs.description_kinds.get(id(job), "description") if isinstance(jobs, SourceJobs) else (
+                            "description"
+                        )
+                metrics["description_counts"][kind] += 1
             if errors:
                 logger.warning("[SOURCE] %s encountered %d errors", label, errors)
-            health[label]["errors"] += errors
-            health[label]["jobs"] += len(valid)
+            metrics["errors"] += errors
+            metrics["jobs"] += len(valid)
             raw_jobs.extend(valid)
+    for label, metrics in health.items():
+        if _INCOMPLETE_STOPS.intersection(metrics["pagination_stops"]):
+            metrics["collection_status"] = "partial"
+        elif metrics["errors"]:
+            metrics["collection_status"] = "partial" if label in available else "unavailable"
     return raw_jobs, health
 
 
@@ -1851,7 +1983,9 @@ def _update_source_health(seen, health):
         prior = previous.get(label, {})
         empty = metrics["jobs"] == 0
         current[label] = {
-            **metrics,
+            # Keep the persisted alert-state schema independent of audit telemetry.
+            "jobs": metrics["jobs"],
+            "errors": metrics["errors"],
             "zero_runs": prior.get("zero_runs", 0) + 1 if empty else 0,
             "warned": prior.get("warned", False) if empty else False,
         }

@@ -86,9 +86,13 @@ To include public LinkedIn post links for manual review in the weekly audit, set
 
 ### Job discovery coverage
 
-Gupy uses up to eight role-derived queries in English and Portuguese. It prefers structured posting descriptions and bounds fallback detail requests across all queries. We Work Remotely reads up to 25 items each from the Customer Support, DevOps/Sysadmin, and All Programming feeds. Neither source assumes that a remote job is open worldwide.
+Gupy uses up to eight role-derived queries in English and Portuguese, collects up to 20 listings per page, and prefers structured posting descriptions. It makes up to 12 fallback detail requests across all queries. We Work Remotely reads up to 25 items each from the Customer Support, DevOps/Sysadmin, and All Programming feeds. Neither source assumes that a remote job is open worldwide.
 
 Gupy reads up to three listing pages per query when the portal provides valid pagination metadata. Himalayas and Jobicy follow up to three cursor pages; Jobicy keeps its LATAM filter. SmartRecruiters reads up to three offset pages per company. Workday reads up to three pages for each of the first 12 distinct search terms per company. Workflow logs include page counts, returned postings, and a pagination stop reason. These limits prevent a single source from dominating the scan.
+
+The weekly audit's **Source Health** table shows postings and recorded errors alongside collection status, description coverage, failure categories, and pagination stop reasons. Collection status applies to the bounded scan: `complete` means no problem or coverage limit was recorded and can include zero postings; `partial` means a recorded problem or limit reduced coverage; `unavailable` means no usable listing response was recorded despite an attempted collection. A normal stop, such as a feed returning no more results, is not a failure. `Not reported` means the collector did not supply the metric, not that its count was zero.
+
+Description counts cover fetched postings before deduplication and filtering: `description` indicates collected description text, `title_location_only` indicates a listing fallback rather than a description, and `missing` indicates neither was recorded. These are indicators, not guarantees of text quality, complete market coverage, or job eligibility. Failure counts group recorded events, such as transport failures, HTTP errors, or invalid payloads. Pagination counts include normal endings and coverage limits. Telemetry does not change request caps, job scoring, or notifications.
 
 The Workday collector checks the verified Kyndryl and Palo Alto Networks boards. The previous ServiceNow board returned HTTP 422 and is disabled until a replacement is verified. Workday logs distinguish HTTP errors, request failures, and unexpected posting payloads from successful empty searches.
 
