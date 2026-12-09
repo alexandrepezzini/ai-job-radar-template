@@ -558,6 +558,12 @@ def _git_sha(data: object) -> str | None:
     return sha if isinstance(sha, str) and _GIT_SHA.fullmatch(sha) else None
 
 
+class _PublicationRequestOptions(TypedDict):
+    headers: dict[str, str]
+    timeout: int
+    allow_redirects: bool
+
+
 def _publish_private_profile(
     session: requests.Session, repo: str, token: str, branch: str, profile_json: str, resume_text: str,
 ) -> bool:
@@ -565,7 +571,9 @@ def _publish_private_profile(
     base = f"{GITHUB_API}/repos/{repo}/git"
     branch_path = quote(branch, safe="/")
     ref_url = f"{base}/ref/heads/{branch_path}"
-    options = {"headers": _github_headers(token), "timeout": 10, "allow_redirects": False}
+    options: _PublicationRequestOptions = {
+        "headers": _github_headers(token), "timeout": 10, "allow_redirects": False,
+    }
 
     def read_head() -> str | None:
         response = session.get(ref_url, **options)
