@@ -24,5 +24,9 @@ uploads/
 *.key
 *.pem
 
+# Keep exported alert emails and review output local.
+*.eml
+linkedin_alert_leads.json
+
 # Generated drafts are local only.
 optimized_resume_suggestion.md
