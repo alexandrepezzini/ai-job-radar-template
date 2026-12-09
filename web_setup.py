@@ -669,6 +669,7 @@ input,select,textarea{{width:100%;min-height:24px;padding:10px;margin-top:6px;bo
 :focus-visible{{outline:3px solid #2563eb;outline-offset:2px}}[aria-invalid=true]{{border-color:#b91c1c}}
 .nav{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:22px}}
 button,a.sec{{min-height:24px;min-width:24px;padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font:600 1rem system-ui;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec,a.sec{{background:#e2e8f0;color:var(--text)}}
+button,a.sec{{box-sizing:border-box;max-inline-size:100%;overflow-wrap:anywhere;white-space:normal}}
 a.sec{{display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none}}#linkedin-alert{{margin-top:10px}}
 .linkedin-roles{{margin-block:2px 1em;padding-inline-start:1.5em;overflow-wrap:anywhere}}
 .check{{display:flex;gap:8px;align-items:flex-start;min-height:24px;cursor:pointer}}.check input{{width:24px;height:24px;margin:0;flex:none}}

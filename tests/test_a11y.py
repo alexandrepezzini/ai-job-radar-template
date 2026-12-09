@@ -70,10 +70,29 @@ class WizardAccessibilityTests(unittest.TestCase):
                                 page.locator(f"#step-{step}").wait_for(state="visible", timeout=5000)
                                 if step > 1:
                                     expect(page.locator(f"#leg-{step}")).to_be_focused()
-                                self.assertTrue(page.evaluate(
-                                    """() => window.innerWidth === 375 &&
-                                        document.documentElement.scrollWidth <= window.innerWidth"""
-                                ), "Expected no horizontal overflow at 375px")
+                                widths = page.evaluate("""() => ({
+                                    viewport: window.innerWidth,
+                                    document: document.documentElement.scrollWidth,
+                                    overflowing: Array.from(document.querySelectorAll('[id]')).filter(node =>
+                                        node.getBoundingClientRect().right > window.innerWidth + 1
+                                    ).map(node => node.id)
+                                })""")
+                                self.assertEqual(widths["viewport"], 375)
+                                self.assertLessEqual(widths["document"], widths["viewport"], widths)
+                                if step == 3:
+                                    # Stress the translated button independently of platform font metrics.
+                                    publication = page.locator("#btn-publication-target")
+                                    fits = publication.evaluate("""button => {
+                                        const previous = button.textContent;
+                                        button.textContent = 'PublicationDestinationVerification'.repeat(3);
+                                        try {
+                                            return button.offsetWidth <= button.parentElement.clientWidth &&
+                                                button.scrollWidth <= button.clientWidth;
+                                        } finally {
+                                            button.textContent = previous;
+                                        }
+                                    }""")
+                                    self.assertTrue(fits, "Publication control must fit with wider font metrics")
                                 violations = page.evaluate("""async () => (await axe.run({runOnly: {
                                     type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
                                 }})).violations.filter(v => ['serious', 'critical'].includes(v.impact))
