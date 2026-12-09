@@ -73,9 +73,11 @@ class WizardAccessibilityTests(unittest.TestCase):
                                 widths = page.evaluate("""() => ({
                                     viewport: window.innerWidth,
                                     document: document.documentElement.scrollWidth,
-                                    overflowing: Array.from(document.querySelectorAll('[id]')).filter(node =>
-                                        node.getBoundingClientRect().right > window.innerWidth + 1
-                                    ).map(node => node.id)
+                                    overflowing: Array.from(document.body.querySelectorAll('*')).filter(node => {
+                                        const rect = node.getBoundingClientRect();
+                                        const right = rect.left + Math.max(rect.width, node.scrollWidth);
+                                        return rect.width > 0 && right > window.innerWidth + 1;
+                                    }).slice(0, 20).map(node => node.id || `${node.tagName}.${node.className}`)
                                 })""")
                                 self.assertEqual(widths["viewport"], 375)
                                 self.assertLessEqual(widths["document"], widths["viewport"], widths)
@@ -93,6 +95,25 @@ class WizardAccessibilityTests(unittest.TestCase):
                                         }
                                     }""")
                                     self.assertTrue(fits, "Publication control must fit with wider font metrics")
+                                    draft_option = page.locator("#optimize-on-save-option span")
+                                    draft_widths = draft_option.evaluate("""label => {
+                                        const previous = label.textContent;
+                                        label.textContent = 'optimized_resume_suggestion.md'.repeat(3);
+                                        try {
+                                            return {
+                                                labelRight: label.getBoundingClientRect().right,
+                                                rowRight: label.parentElement.getBoundingClientRect().right,
+                                                content: label.scrollWidth,
+                                                box: label.clientWidth,
+                                            };
+                                        } finally {
+                                            label.textContent = previous;
+                                        }
+                                    }""")
+                                    self.assertLessEqual(
+                                        draft_widths["labelRight"], draft_widths["rowRight"], draft_widths,
+                                    )
+                                    self.assertLessEqual(draft_widths["content"], draft_widths["box"], draft_widths)
                                 violations = page.evaluate("""async () => (await axe.run({runOnly: {
                                     type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
                                 }})).violations.filter(v => ['serious', 'critical'].includes(v.impact))
