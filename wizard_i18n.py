@@ -288,6 +288,21 @@ _COPY = {
         "A solicitação falhou. Tente novamente.",
         "La solicitud falló. Inténtalo de nuevo.",
     ),
+    "gemini_retrying": (
+        "The Gemini model is temporarily unavailable (HTTP 503). Retrying once…",
+        "O modelo do Gemini está temporariamente indisponível (HTTP 503). Tentando mais uma vez…",
+        "El modelo de Gemini no está disponible temporalmente (HTTP 503). Reintentando una vez…",
+    ),
+    "gemini_model_not_found": (
+        "The Gemini model was not found (HTTP 404). Trying another available model…",
+        "O modelo do Gemini não foi encontrado (HTTP 404). Tentando outro modelo disponível…",
+        "No se encontró el modelo de Gemini (HTTP 404). Probando otro modelo disponible…",
+    ),
+    "gemini_fallback": (
+        "The Gemini model is still unavailable (HTTP 503). Trying another available model…",
+        "O modelo do Gemini continua indisponível (HTTP 503). Tentando outro modelo disponível…",
+        "El modelo de Gemini sigue sin estar disponible (HTTP 503). Probando otro modelo disponible…",
+    ),
     "draft_ready": ("Draft ready for review.", "Rascunho pronto para revisão.", "Borrador listo para revisar."),
     "applied": (
         "Draft applied to your active profile.",

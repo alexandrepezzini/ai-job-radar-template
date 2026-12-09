@@ -62,6 +62,32 @@ class WebRobustnessTests(unittest.TestCase):
         self.assertIn("16 MB", json.loads(body)["error"])
         handler.rfile.read.assert_not_called()
 
+    def test_preview_stream_sends_progress_and_final_result(self):
+        handler = multipart("/optimize-resume-only", fields=(("gemini_opt_in", "1"), ("progress_stream", "1")))
+
+        def generate(key, *, on_progress, **kwargs):
+            on_progress("gemini_retrying")
+            self.assertIn(b'"gemini_retrying"', handler.wfile.getvalue())
+            on_progress("gemini_fallback")
+            return True, "Ready", "Example draft"
+
+        with (
+            patch.object(web_setup, "_read_saved_profile", return_value={}),
+            patch.object(web_setup, "_read_profile_uploads", return_value="Sample résumé"),
+            patch.object(web_setup, "generate_ats_resume_suggestion", side_effect=generate),
+        ):
+            handler.do_POST()
+        status, headers, body = read_response(handler)
+        self.assertEqual(status, 200)
+        self.assertIn("application/x-ndjson", headers["content-type"])
+        self.assertEqual(headers["cache-control"], "no-store")
+        self.assertEqual([json.loads(line) for line in body.splitlines()], [
+            {"progress": "gemini_retrying"},
+            {"progress": "gemini_fallback"},
+            {"ok": True, "message": "Ready", "content": "Example draft"},
+        ])
+        self.assertEqual(handler.server.optimized_preview, "Example draft")
+
     def test_late_preview_cannot_overwrite_newer_preview(self):
         older = multipart("/optimize-resume-only", fields=(("gemini_opt_in", "1"), ("gemini_key", "first")))
         newer = multipart("/optimize-resume-only", fields=(("gemini_opt_in", "1"), ("gemini_key", "second")))

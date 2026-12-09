@@ -12,7 +12,7 @@ def listed(name, methods=None):
 
 
 def response(payload=None, status=200):
-    return Mock(status_code=status, **{"json.return_value": payload})
+    return Mock(status_code=status, headers={}, **{"json.return_value": payload})
 
 
 def draft_response(text, reason="STOP"):
@@ -118,8 +118,68 @@ class ResumeOptimizerTests(unittest.TestCase):
             self.assertEqual(self.generate(), (False, self.strings["models_unavailable"], ""))
         self.assertEqual(self.post.call_count, 3)
 
+    def test_503_retries_once_then_switches_with_progress(self):
+        unavailable = response(status=503)
+        self.post.side_effect = [unavailable, unavailable, draft_response(json.dumps({
+            "resume": "Example résumé", "keywords": "Platform engineering", "tips": "Review the draft.",
+        }))]
+        progress = Mock()
+        with (
+            patch.object(optimizer, "sleep") as delay,
+            patch.object(optimizer, "randbelow", return_value=250),
+            self.assertLogs(optimizer.logger),
+        ):
+            ok, detail, _ = optimizer.generate_ats_resume_suggestion(
+                "fake-key", profile_text="Sample résumé", gemini_opt_in=True, save_draft=False, on_progress=progress,
+            )
+        self.assertTrue(ok)
+        self.assertIn("gemini-z", detail)
+        self.assertEqual([call.args[0].rsplit("/", 1)[-1] for call in self.post.call_args_list], [
+            "gemini-a:generateContent", "gemini-a:generateContent", "gemini-z:generateContent",
+        ])
+        self.assertEqual([call.args[0] for call in progress.call_args_list], ["gemini_retrying", "gemini_fallback"])
+        self.assertEqual([call.args[0] for call in delay.call_args_list], [1.25, 2.25])
+
+    def test_503_retries_each_of_three_models_before_final_failure(self):
+        self.get.return_value = response({"models": [listed(f"gemini-{letter}") for letter in "abcd"]})
+        unavailable = response(status=503)
+        unavailable.headers["Retry-After"] = "5"
+        self.post.return_value = unavailable
+        with (
+            patch.object(optimizer, "sleep") as delay,
+            patch.object(optimizer, "randbelow", return_value=0),
+            self.assertLogs(optimizer.logger),
+        ):
+            self.assertEqual(self.generate(), (False, self.strings["request_status"].format(status=503), ""))
+        self.assertEqual([call.args[0].rsplit("/", 1)[-1] for call in self.post.call_args_list], [
+            f"gemini-{letter}:generateContent" for letter in "aabbcc"
+        ])
+        self.assertEqual([call.args[0] for call in delay.call_args_list], [5, 5, 5, 8, 16])
+
+    def test_retry_after_accepts_http_date(self):
+        now = optimizer.datetime(2026, 12, 9, 15, 0, tzinfo=optimizer.UTC)
+        with (
+            patch.object(optimizer, "datetime", wraps=optimizer.datetime) as clock,
+            patch.object(optimizer, "randbelow", return_value=0),
+        ):
+            clock.now.return_value = now
+            self.assertEqual(optimizer._retry_delay("Wed, 09 Dec 2026 15:00:07 GMT", 0), 7)
+            self.assertEqual(optimizer._retry_delay("invalid", 0), 1)
+
+    def test_503_cannot_retry_when_the_delay_exceeds_remaining_budget(self):
+        self.post.return_value = response(status=503)
+        with (
+            patch.object(optimizer, "resolve_gemini_models", return_value=["gemini-a", "gemini-z"]),
+            patch.object(optimizer, "monotonic", side_effect=[0, 60, 89.2, 89.3]),
+            patch.object(optimizer, "sleep") as delay,
+            self.assertLogs(optimizer.logger),
+        ):
+            self.assertEqual(self.generate(), (False, self.strings["request_status"].format(status=503), ""))
+        delay.assert_not_called()
+        self.post.assert_called_once()
+
     def test_other_statuses_do_not_retry(self):
-        for status in (400, 401, 403, 429, 503):
+        for status in (400, 401, 403, 429):
             with self.subTest(status=status), self.assertLogs(optimizer.logger):
                 self.post.reset_mock()
                 self.post.return_value = response(status=status)

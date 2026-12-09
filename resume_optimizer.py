@@ -2,10 +2,14 @@ import json
 import logging
 import os
 import re
+from collections.abc import Callable
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from html import unescape
 from pathlib import Path
+from secrets import randbelow
 from tempfile import NamedTemporaryFile
-from time import monotonic
+from time import monotonic, sleep
 from typing import Any
 
 import requests
@@ -25,7 +29,25 @@ _SECTIONS = ("resume", "keywords", "tips")
 _SECTION_HEADING = re.compile(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+[123][.)][ \t]+.*$")
 _MAX_MODEL_TEXT = 2 * RESUME_MAX_CHARS
 _GEMINI_BUDGET = 90.0
-_MAX_GENERATION_ATTEMPTS = 3
+_MAX_GENERATION_MODELS = 3
+
+
+def _retry_delay(header: str | None, retry_index: int) -> float:
+    delay = 2 ** retry_index + randbelow(501) / 1000
+    if not isinstance(header, str):
+        return delay
+    value = header.strip()
+    if re.fullmatch(r"[0-9]+", value):
+        seconds = value.lstrip("0")
+        # A delay of 100 seconds or more cannot fit the generation budget.
+        return max(delay, int(seconds or "0") if len(seconds) <= 2 else _GEMINI_BUDGET)
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return max(delay, (when - datetime.now(UTC)).total_seconds())
+    except (ValueError, OverflowError):
+        return delay
 
 
 def _remaining(deadline: float, per_request_limit: float) -> float:
@@ -173,6 +195,7 @@ def write_resume_text(path: Path, text: str) -> None:
 def generate_ats_resume_suggestion(
     api_key: str = "", *, profile_text: str | None = None, gemini_opt_in: bool = False,
     save_draft: bool = True, locale: str | None = None,
+    on_progress: Callable[[str], None] | None = None,
 ) -> tuple[bool, str, str]:
     enforce_private_actions_guard()
     strings = optimizer_strings(_saved_profile().get("language") if locale is None else locale)
@@ -218,25 +241,47 @@ def generate_ats_resume_suggestion(
             },
         },
     }
-    for model in models[:_MAX_GENERATION_ATTEMPTS]:
-        try:
-            # The same deadline covers model discovery and every generation attempt.
-            response = requests.post(  # nosec B113
-                f"https://{GEMINI_HOST}/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": key}, json=payload, allow_redirects=False,
-                timeout=_remaining(deadline, 60),
-            )
-            _remaining(deadline, 60)
-        except requests.RequestException as exc:
-            logger.warning("Gemini résumé request failed (%s)", type(exc).__name__)
-            return False, strings["request_failed"], ""
-        status = response.status_code
+    candidates = models[:_MAX_GENERATION_MODELS]
+    retry_index = 0
+    saw_overload = False
+    for model_index, model in enumerate(candidates):
+        for attempt in range(2):
+            try:
+                # Discovery, waits and each generation request share the same deadline.
+                response = requests.post(  # nosec B113
+                    f"https://{GEMINI_HOST}/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": key}, json=payload, allow_redirects=False,
+                    timeout=_remaining(deadline, 60),
+                )
+                _remaining(deadline, 60)
+            except requests.RequestException as exc:
+                logger.warning("Gemini résumé request failed (%s)", type(exc).__name__)
+                return False, strings["request_failed"], ""
+            status = response.status_code
+            if status == 200:
+                break
+            logger.warning("Gemini résumé model %s returned HTTP %d", model, status)
+            if status == 404:
+                if model_index + 1 < len(candidates) and on_progress is not None:
+                    on_progress("gemini_model_not_found")
+                break
+            if status != 503:
+                return False, strings["request_status"].format(status=status), ""
+            saw_overload = True
+            if attempt and model_index + 1 >= len(candidates):
+                break
+            delay = _retry_delay(response.headers.get("Retry-After"), retry_index)
+            if delay >= deadline - monotonic():
+                return False, strings["request_status"].format(status=503), ""
+            if on_progress is not None:
+                on_progress("gemini_fallback" if attempt else "gemini_retrying")
+            sleep(delay)
+            retry_index += 1
         if status == 200:
             break
-        logger.warning("Gemini résumé model %s returned HTTP %d", model, status)
-        if status != 404:
-            return False, strings["request_status"].format(status=status), ""
     else:
+        if saw_overload:
+            return False, strings["request_status"].format(status=503), ""
         return False, strings["models_unavailable"], ""
     try:
         sections = _parse_sections(response.json())
