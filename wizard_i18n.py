@@ -230,6 +230,17 @@ _COPY = {
         "Puntuación mínima de compatibilidad del radar (%, valor predeterminado 40)",
     ),
     "max_age": ("Max. job age (days)", "Idade máxima das vagas (dias)", "Antigüedad máxima de las vacantes (días)"),
+    "linkedin_alert_link": (
+        "Open job search on LinkedIn", "Abrir busca de vagas no LinkedIn", "Abrir búsqueda de vacantes en LinkedIn",
+    ),
+    "linkedin_alert_hint": (
+        "Opens LinkedIn with up to five roles and your region. Check the remote filter, then turn on Set alert. "
+        "LinkedIn sends alerts according to your LinkedIn notification settings.",
+        "Abre o LinkedIn com até cinco cargos e sua região. Confira o filtro remoto e ative Criar alerta. "
+        "O LinkedIn envia alertas de acordo com suas configurações de notificação.",
+        "Abre LinkedIn con hasta cinco puestos y tu región. Comprueba el filtro remoto y activa Crear alerta. "
+        "LinkedIn envía alertas según tu configuración de notificaciones.",
+    ),
     "senior_only": (
         "Exclude junior, intern and entry-level roles",
         "Excluir vagas de nível júnior e estágio",

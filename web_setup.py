@@ -302,6 +302,7 @@ function carryGeminiKey(){
 }
 function showStep(n,focusHeading=true){
   if(n===3)carryGeminiKey();
+  if(n===2)updateLinkedInAlertLinks();
   CUR_STEP=n;
   for(const i of [1,2,3])byId('step-'+i).hidden=i!==n;
   updateProg(n);
@@ -362,7 +363,29 @@ function addSelectedRoles(){
     if(title&&!titles.has(key))titles.set(key,title);
   }
   input.value=Array.from(titles.values()).join(', ');
+  updateLinkedInAlertLinks();
   announce('role_search_added');
+}
+function updateLinkedInAlertLinks(){
+  const titles=new Map();
+  for(const entry of byId('titles').value.split(',')){
+    const title=entry.replace(/["“”„‟]/g,' ').trim().replace(/\s+/g,' ');
+    if(title&&!titles.has(title.toLowerCase()))titles.set(title.toLowerCase(),title);
+    if(titles.size===5)break;
+  }
+  const roles=Array.from(titles.values());
+  const url=new URL('https://www.linkedin.com/jobs/search/');
+  url.searchParams.set('keywords',roles.map(title=>'"'+title+'"').join(' OR '));
+  const region=byId('geo').value.trim().replace(/\s+/g,' ');
+  if(region)url.searchParams.set('location',region);
+  url.searchParams.set('f_WT','2');
+  for(const suffix of ['','-saved']){
+    byId('linkedin-alert'+suffix).hidden=!roles.length;
+    byId('linkedin-alert-roles'+suffix).textContent=roles.join(', ');
+    const link=byId('linkedin-alert-link'+suffix);
+    if(roles.length)link.href=url.href;
+    else link.removeAttribute('href');
+  }
 }
 async function goStep(n){
   if(operation)return;
@@ -463,6 +486,7 @@ async function onSaveSubmit(event){
       paragraph.textContent=line;
       byId('save-result').append(paragraph);
     }
+    updateLinkedInAlertLinks();
     byId('save-result').hidden=false;
     heading.focus();
   }catch{showError('setup_save_failed');}
@@ -477,6 +501,7 @@ byId('github_pat').addEventListener('input',resetPublication);
 byId('btn-role-search').addEventListener('click',searchMoreRoles);
 byId('btn-role-select-all').addEventListener('click',selectAllRoles);
 byId('btn-role-add').addEventListener('click',addSelectedRoles);
+for(const id of ['titles','geo'])byId(id).addEventListener('input',updateLinkedInAlertLinks);
 byId('btn-publication-target').addEventListener('click',lookupPublicationTarget);
 byId('publish_profile').addEventListener('change',event=>{
   const run=byId('run_now');
@@ -682,6 +707,12 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <select id="career_preset" name="career_preset">{preset_options}</select>
 <label for="titles" id="lbl-roles" {copy_attrs('roles')}</label><input id="titles" name="titles" value="{titles_v}" data-placeholder="roles_placeholder" placeholder="{text('roles_placeholder')}">
 <label for="geo" id="lbl-geo" {copy_attrs('geo')}</label><span class="hint" id="h-geo" {copy_attrs('h_geo')}</span><input id="geo" name="geo" value="{geo_v}" aria-describedby="h-geo" required>
+<div id="linkedin-alert" hidden>
+  <p class="hint" id="linkedin-alert-hint" {copy_attrs('linkedin_alert_hint')}></p>
+  <p id="linkedin-alert-roles"></p>
+  <a id="linkedin-alert-link" target="_blank" rel="noopener noreferrer"
+     aria-describedby="linkedin-alert-hint linkedin-alert-roles" {copy_attrs('linkedin_alert_link')}></a>
+</div>
 <label for="freq" id="lbl-freq" {copy_attrs('freq')}</label>
 <select id="freq" name="freq">{freq_options}</select>
 <div class="grid2">
@@ -737,7 +768,14 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
   <span {copy_attrs('optimize_on_save')}</span>
 </label>
 <div class="nav"><button type="button" class="sec" id="btn-p2" {copy_attrs('prev')}</button><button type="submit" id="btn-save" {copy_attrs('save')}</button></div></fieldset>
-</form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2></section>
+</form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2>
+<div id="linkedin-alert-saved" hidden>
+  <p class="hint" id="linkedin-alert-hint-saved" {copy_attrs('linkedin_alert_hint')}></p>
+  <p id="linkedin-alert-roles-saved"></p>
+  <a id="linkedin-alert-link-saved" target="_blank" rel="noopener noreferrer"
+     aria-describedby="linkedin-alert-hint-saved linkedin-alert-roles-saved"
+     {copy_attrs('linkedin_alert_link')}></a>
+</div></section>
 <footer><span id="ui-credits" {copy_attrs('credits')}</span> (<a href="{cc_url}" target="_blank" rel="noopener" {copy_attrs('license')}</a>)</footer></main>{js_ready}</body></html>"""  # noqa: S608  # nosec B608
 
 

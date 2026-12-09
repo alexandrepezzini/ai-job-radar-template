@@ -104,6 +104,10 @@ On Step 2 of the web wizard, select **Find more roles** to check Himalayas, Jobi
 
 Desired salary is informational: a posting can still pass if its pay is below your preference or is not disclosed. The alerts compare supported monthly estimates with your preference using the top of an advertised range, not a guaranteed offer. Salary does not change fit or ranking.
 
+### Create a native LinkedIn job alert
+
+On Step 2 and after saving, the web wizard can open a LinkedIn job search with up to the first five distinct titles shown, your region, and a remote-work preference. Confirm the filters and turn on **Set alert** on LinkedIn. The wizard does not create the alert, request mailbox access, or import LinkedIn notifications. The link only shares the displayed search terms and region with LinkedIn when you open it.
+
 ## Updating
 
 Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. [v3.0.0 was published on 2026-12-08 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.0.0). Use the [tagged README](https://github.com/alexandrepezzini/ai-job-radar-template/blob/v3.0.0/README.md) for that release; this README also describes post-tag changes listed under Unreleased in the [changelog](CHANGELOG.md).
