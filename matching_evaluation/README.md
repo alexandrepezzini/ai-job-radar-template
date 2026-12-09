@@ -2,6 +2,23 @@
 
 Keep the current scoring method unless a blind holdout evaluation shows that the alternative ranks alerts better. The fit score helps prioritize jobs. It does not predict whether an applicant tracking system will approve an application. This kit does not change production, collect jobs, send alerts, or use personal résumés.
 
+## Replay title scope on a fixed snapshot
+
+From the repository root, using the existing project environment:
+
+```bash
+python -B -m matching_evaluation.replay_titles \
+  --snapshot matching_evaluation/demo_title_snapshot.json \
+  --profile matching_evaluation/demo_title_profile.json \
+  --proposed-titles matching_evaluation/demo_proposed_titles.json
+```
+
+This separate, read-only CLI uses the current production filters, scoring, and posting identity, not the frozen ranking-pilot baseline. It compares two title lists against the same postings and timestamp. It does not collect postings, publish the profile, send alerts, or update seen-job state. Use it as a standalone process because it loads the runtime profile into process-local configuration.
+
+The proposed titles file is a JSON list or an object containing `target_titles`. The snapshot contains an ISO `captured_at` timestamp with a time zone and `postings` objects in collector format, with `published_dt` stored as an ISO timestamp or `null`. The profile loader uses `sanitized_resume.md` next to the profile if present. Keep real inputs and output outside the public repository. An aggregate audit report is not a snapshot.
+
+The output lists postings that started or stopped receiving a score and the reason each was excluded in the other run. It isolates the title filter, not changes to upstream searches that also use the title list. The synthetic demo cannot measure gain on live data.
+
 ## Run the demo
 
 Use Python 3.12. Run these commands from this kit's directory:

@@ -531,6 +531,9 @@ JOB_ALERT_LABELS = {
 
 MONITOR_STRINGS = {
     "en-US": {
+        "salary_meets": "{amount} (estimate meets your minimum)",
+        "salary_below": "{amount} (estimate below your minimum)",
+        "salary_unknown": "Unknown (not disclosed or not comparable)",
         "health": "No jobs from these sources for 3 scans or more: {sources}",
         "health_heading": "Source health",
         "health_table": "| Source | Jobs | Errors | Consecutive empty scans |",
@@ -543,6 +546,9 @@ MONITOR_STRINGS = {
         "delivery_failed": "Could not deliver {count} job matches. They were not marked as seen.",
     },
     "pt-BR": {
+        "salary_meets": "{amount} (estimativa atende ao seu mínimo)",
+        "salary_below": "{amount} (estimativa abaixo do seu mínimo)",
+        "salary_unknown": "Desconhecido (não informado ou não comparável)",
         "health": "Fontes sem vagas há 3 buscas ou mais: {sources}",
         "health_heading": "Status das fontes",
         "health_table": "| Fonte | Vagas | Erros | Buscas consecutivas sem vagas |",
@@ -555,6 +561,9 @@ MONITOR_STRINGS = {
         "delivery_failed": "Não foi possível enviar {count} vagas. Elas não foram marcadas como vistas.",
     },
     "es-MX": {
+        "salary_meets": "{amount} (la estimación alcanza tu mínimo)",
+        "salary_below": "{amount} (la estimación queda por debajo de tu mínimo)",
+        "salary_unknown": "Desconocido (no informado o no comparable)",
         "health": "Fuentes sin vacantes durante 3 búsquedas o más: {sources}",
         "health_heading": "Estado de las fuentes",
         "health_table": "| Fuente | Vacantes | Errores | Búsquedas consecutivas sin vacantes |",

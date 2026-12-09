@@ -4,6 +4,8 @@ import html
 import webbrowser
 import hmac
 import secrets
+import subprocess
+import sys
 from pathlib import Path
 from email import policy
 from email.message import MIMEPart
@@ -78,6 +80,7 @@ class SetupServer(ThreadingHTTPServer):
         self.optimized_preview = ""
         self.preview_generation = 0
         self.mutation_lock = Lock()
+        self.role_search_lock = Lock()
         self.publication_target: tuple[str, str, str] | None = None
         super().__init__(server_address, SetupHandler)
 
@@ -304,6 +307,55 @@ function showStep(n,focusHeading=true){
   updateProg(n);
   if(focusHeading)byId('leg-'+n).focus();
 }
+async function searchMoreRoles(){
+  if(operation||!validate(byId('step-2').elements))return;
+  const fd=uploadFiles(['cv_file','growth_file']);
+  for(const id of ['titles','geo','career_preset','max_age','utc_offset','start_hour','end_hour','min_usd','min_brl']){
+    fd.append(id,byId(id).value);
+  }
+  if(byId('senior_only').checked)fd.append('senior_only','1');
+  const panel=byId('role-search-results'), list=byId('role-search-list');
+  panel.hidden=true;
+  list.replaceChildren();
+  startOperation(byId('btn-role-search'),'role_search_busy');
+  try{
+    const res=await setupPost('/discover-roles',fd);
+    const data=await responseData(res);
+    if(!res.ok){showError('role_search_error',{text:data.error});return;}
+    for(const role of data.suggestions){
+      const label=document.createElement('label'), box=document.createElement('input');
+      // The title field is comma-separated; use the literal role prefix before any qualifiers.
+      box.type='checkbox';box.value=role.title.split(',')[0].trim();
+      label.className='check';
+      const details=document.createElement('span');
+      details.append([box.value, role.company, role.location, role.skills.join(', ')].join(' | '));
+      if(role.gaps.length){
+        const gaps=document.createElement('span');gaps.dataset.i18n='role_search_gaps';
+        gaps.textContent=t('role_search_gaps');details.append(' | ',gaps,` ${role.gaps.join(', ')}`);
+      }
+      label.append(box,details);list.append(label);
+    }
+    byId('role-search-sources').textContent=data.sources.map(source=>`${source.name}: ${source.jobs}`).join(' | ');
+    byId('role-search-partial').hidden=!data.sources.some(source=>source.status!=='complete');
+    const hasSuggestions=list.childElementCount>0;
+    byId('btn-role-add').hidden=!hasSuggestions;
+    panel.hidden=false;
+    announce(hasSuggestions?'role_search_ready':'role_search_empty');
+  }catch{showError('role_search_error');}
+  finally{endOperation();}
+}
+function addSelectedRoles(){
+  if(operation)return;
+  const input=byId('titles'), titles=new Map();
+  for(const value of [...input.value.split(','),...Array.from(
+    byId('role-search-list').querySelectorAll('input:checked'),box=>box.value,
+  )]){
+    const title=value.trim().replace(/\s+/g,' '), key=title.toLowerCase();
+    if(title&&!titles.has(key))titles.set(key,title);
+  }
+  input.value=Array.from(titles.values()).join(', ');
+  announce('role_search_added');
+}
 async function goStep(n){
   if(operation)return;
   announce(null);
@@ -414,6 +466,8 @@ byId('gemini_key').addEventListener('input',()=>{
   byId('gemini-key-carried').hidden=true;
 });
 byId('github_pat').addEventListener('input',resetPublication);
+byId('btn-role-search').addEventListener('click',searchMoreRoles);
+byId('btn-role-add').addEventListener('click',addSelectedRoles);
 byId('btn-publication-target').addEventListener('click',lookupPublicationTarget);
 byId('publish_profile').addEventListener('change',event=>{
   const run=byId('run_now');
@@ -632,6 +686,15 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <div class="grid2"><div><label for="start_hour" id="lbl-ws" {copy_attrs('win_s')}</label><select id="start_hour" name="start_hour" aria-describedby="h-win">{hours(integer('start_hour', 6))}</select></div><div><label for="end_hour" id="lbl-we" {copy_attrs('win_e')}</label><select id="end_hour" name="end_hour" aria-describedby="h-win">{hours(integer('end_hour', 22))}</select></div></div>
 <span class="hint" id="h-win" {copy_attrs('h_win')}</span>
 <label class="check" for="senior_only"><input id="senior_only" type="checkbox" name="senior_only" value="1" {'checked' if prof.get('senior_only', True) else ''}><span {copy_attrs('senior_only')}</span></label>
+<p class="hint" id="role-search-help" {copy_attrs('role_search_help')}></p>
+<button type="button" class="sec" id="btn-role-search"
+        aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
+<section id="role-search-results" hidden>
+  <p class="hint" id="role-search-sources"></p>
+  <p class="hint" id="role-search-partial" {copy_attrs('role_search_partial')} hidden></p>
+  <div id="role-search-list"></div>
+  <button type="button" id="btn-role-add" {copy_attrs('role_search_add')} hidden></button>
+</section>
 <div class="nav"><button type="button" class="sec" id="btn-p1" {copy_attrs('prev')}</button><button type="button" id="btn-n3" {copy_attrs('next3')}</button></div></fieldset>
 <fieldset id="step-3" hidden><legend id="leg-3" tabindex="-1" {copy_attrs('s3')}</legend>
 <label for="channel" id="lbl-chan" {copy_attrs('chan')}</label>
@@ -794,7 +857,9 @@ class SetupHandler(BaseHTTPRequestHandler):
             return
         ui = WIZARD_UI_STRINGS[self.request_locale]
         lookup = self.path == "/publication-target"
-        if not lookup and self.path not in ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-resume"):
+        if not lookup and self.path not in (
+            "/", "/preview-roles", "/discover-roles", "/optimize-resume-only", "/apply-optimized-resume",
+        ):
             self._json_error(404, ui["missing_page"])
             return
         lengths = self.headers.get_all("Content-Length", [])
@@ -849,6 +914,14 @@ class SetupHandler(BaseHTTPRequestHandler):
                 self._apply_preview(server)
         elif self.path == "/preview-roles":
             self._preview_roles(files)
+        elif self.path == "/discover-roles":
+            if not server.role_search_lock.acquire(blocking=False):
+                self._json_error(409, ui["role_search_busy"])
+                return
+            try:
+                self._discover_roles(fields, files)
+            finally:
+                server.role_search_lock.release()
         elif self.path == "/optimize-resume-only":
             self._optimize_preview(server, fields, files)
         else:
@@ -902,6 +975,44 @@ class SetupHandler(BaseHTTPRequestHandler):
             return
         summary = WIZARD_UI_STRINGS[self.request_locale]["processed"]
         self._json_response(200, {"roles": roles, "summary": summary, "company_count": len(conns)})
+
+    def _discover_roles(self, fields: dict, files: dict) -> None:
+        ui = WIZARD_UI_STRINGS[self.request_locale]
+        if set(files) - {"cv_file", "growth_file"}:
+            self._json_error(400, ui["role_search_error"])
+            return
+        prev = _read_saved_profile()
+        try:
+            if files or "experience_years" not in prev:
+                experience = infer_experience_and_skills(_read_profile_uploads(files))
+            else:
+                experience = prev["experience_years"]
+            payload = {
+                "experience_years": experience,
+                "target_titles": [title.strip() for title in fields.get("titles", "").split(",") if title.strip()],
+                "target_region": fields.get("geo", "Worldwide"),
+                "career_preset": fields.get("career_preset", "auto_resume"),
+                "max_job_age_days": int(fields.get("max_age") or 30),
+                "utc_offset": parse_utc_offset(fields.get("utc_offset") or WIZARD_DEFAULT_OFFSETS[self.request_locale]),
+                "start_hour": int(fields.get("start_hour") or 6),
+                "end_hour": int(fields.get("end_hour") or 22),
+                "min_salary_usd": int(fields.get("min_usd") or 0),
+                "min_salary_brl": int(fields.get("min_brl") or 0),
+                "senior_only": fields.get("senior_only") == "1",
+            }
+        except (ValueError, TypeError):
+            self._json_error(400, ui["role_search_error"])
+            return
+        try:
+            worker = subprocess.run(  # noqa: S603  # nosec B603
+                [sys.executable, "-B", "-m", "role_preview"],
+                input=json.dumps(payload).encode("utf-8"), capture_output=True, timeout=60, env={}, check=False,
+            )
+            if worker.returncode != 0:
+                raise ValueError("Role preview worker failed")
+            self._json_response(200, json.loads(worker.stdout))
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            self._json_error(503, ui["role_search_error"])
 
     def _optimize_preview(self, server, fields, files):
         strings = optimizer_strings(self.request_locale)

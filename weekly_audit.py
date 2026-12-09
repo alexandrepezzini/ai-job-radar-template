@@ -708,6 +708,7 @@ def run_weekly_audit() -> None:
     profile_skill_patterns = _profile_skill_patterns()
     target_region = profile.get("target_region")
     best_fit: float | None = None
+    salary_counts: Counter[bool | None] = Counter()
     for j in raw_jobs:
         sources[mv._source_text(j.get("source")).strip() or "Unknown source"].fetched += 1
     postings, duplicates, malformed = mv.assess_unique_postings(
@@ -757,6 +758,8 @@ def run_weekly_audit() -> None:
                     _keep_best(sample, NearMiss(company, title, location, info, url, overlap * 100))
             continue
         source.mandatory += 1
+        salary_match, _ = mv.assess_salary(description)
+        salary_counts[salary_match] += 1
         fit_percent = fit["fit_percent"]
         if best_fit is None or fit_percent > best_fit:
             best_fit = fit_percent
@@ -833,6 +836,8 @@ def run_weekly_audit() -> None:
         "and fit rejections, respectively. See Source Health for recorded fetch errors.",
         "\n## Match Diagnostics",
         f"- Best fit after mandatory filters: {best_fit_label}",
+        "- Salary preference among scored postings (informational): "
+        f"{salary_counts[True]} meet, {salary_counts[False]} below, {salary_counts[None]} unknown.",
         "\n### Title-scope near misses (ranked by lexical overlap; fit not scored)",
         f"Showing at most {NEAR_MISS_LIMIT} postings with at least {FILTER_NEAR_MISS_MIN_OVERLAP:.0%} lexical overlap. "
         "Title scope rejected them before other mandatory checks. Lexical overlap does not establish eligibility.",

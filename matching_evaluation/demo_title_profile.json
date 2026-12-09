@@ -1,0 +1,6 @@
+{
+  "career_preset": "general_remote",
+  "target_region": "Brazil",
+  "target_titles": ["analyst"],
+  "experience_years": {"jira": 3, "linux": 3}
+}

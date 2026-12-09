@@ -16,14 +16,16 @@ import web_setup
 TOKEN = "test-setup-token"
 HOST = "127.0.0.1:8765"
 ORIGIN = f"http://{HOST}"
-POST_PATHS = ("/", "/preview-roles", "/optimize-resume-only", "/apply-optimized-resume", "/publication-target")
+POST_PATHS = (
+    "/", "/preview-roles", "/discover-roles", "/optimize-resume-only", "/apply-optimized-resume", "/publication-target",
+)
 
 
 def make_handler(path, headers=(), body=b""):
     handler = object.__new__(web_setup.SetupHandler)
     handler.server = Mock(
         spec=web_setup.SetupServer, server_port=8765, setup_token=TOKEN,
-        mutation_lock=Lock(), preview_generation=0, optimized_preview="",
+        mutation_lock=Lock(), role_search_lock=Lock(), preview_generation=0, optimized_preview="",
     )
     handler.path = path
     handler.headers = Message()

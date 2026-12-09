@@ -27,6 +27,7 @@ py-modules = [
     "outbound_https",
     "provisioning_strings",
     "resume_optimizer",
+    "role_preview",
     "role_proposals",
     "seen_jobs_state",
     "setup_wizard",
