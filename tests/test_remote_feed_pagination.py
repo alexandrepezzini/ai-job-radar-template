@@ -46,12 +46,12 @@ FEEDS = (
 
 class RemoteFeedPaginationTests(unittest.TestCase):
     def test_paginates_with_encoded_cursor_and_deduplicates_by_provider_identity(self):
-        token = "opaque+token/=?&geo=usa#fragment"
+        cursor = "opaque+token/=?&geo=usa#fragment"
         for fetch, row, provider, host, path, first_query, _ in FEEDS:
             with self.subTest(provider=provider):
                 field = "url" if provider == "jobicy" else "applicationLink"
                 duplicate = row(1, **{field: "https://example.test/different-link"})
-                responses = [page([row(1)], token), page([duplicate, row(2)])]
+                responses = [page([row(1)], cursor), page([duplicate, row(2)])]
                 with patch.object(jm, "safe_get", side_effect=responses) as get:
                     jobs = fetch()
                 self.assertEqual((jobs.pages, jobs.pagination_stop, jobs.errors), (2, "no_cursor", 0))
@@ -62,7 +62,7 @@ class RemoteFeedPaginationTests(unittest.TestCase):
                     url = urlsplit(request.args[0])
                     self.assertEqual((url.scheme, url.netloc, url.path, url.fragment), ("https", host, path, ""))
                     self.assertEqual(parse_qs(url.query), first_query if index == 0 else {
-                        **first_query, "cursor": [token],
+                        **first_query, "cursor": [cursor],
                     })
                     self.assertEqual(request.kwargs, {"ats": provider, "allow_redirects": False, "max_retries": 1})
 
@@ -88,12 +88,10 @@ class RemoteFeedPaginationTests(unittest.TestCase):
     def test_caps_page_count_and_rows_per_page(self):
         for fetch, row, provider, _, _, _, size in FEEDS:
             with self.subTest(provider=provider):
-                def oversized(first, cursor):
-                    return page([row(n) for n in range(first, first + size + 1)], cursor)
-
-                with patch.object(jm, "safe_get", side_effect=[
-                    oversized(1, "two"), oversized(100, "three"), oversized(200, "four"),
-                ]) as get:
+                responses = []
+                for first, cursor in ((1, "two"), (100, "three"), (200, "four")):
+                    responses.append(page([row(n) for n in range(first, first + size + 1)], cursor))
+                with patch.object(jm, "safe_get", side_effect=responses) as get:
                     jobs = fetch()
                 self.assertEqual((get.call_count, jobs.pages, jobs.pagination_stop), (3, 3, "page_cap"))
                 self.assertEqual(len(jobs), size * 3)
