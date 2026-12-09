@@ -145,8 +145,11 @@ class RemoteFeedPaginationTests(unittest.TestCase):
             self.assertEqual((get.call_count, len(jobs), jobs.pages, jobs.errors), (2, 1, 1, 1))
 
     def test_rejects_malformed_cursors_and_does_not_discard_current_jobs(self):
+        invalid_cursors: tuple[object, ...] = (
+            True, 123, [], {"url": "https://example.test/jobs"}, " \t", "\ud800", "x" * 2049,
+        )
         for fetch, row, provider, *_ in FEEDS:
-            for cursor in (True, 123, [], {"url": "https://example.test/jobs"}, " \t", "\ud800", "x" * 2049):
+            for cursor in invalid_cursors:
                 with (
                     self.subTest(provider=provider, cursor_type=type(cursor).__name__),
                     patch.object(jm, "safe_get", return_value=page([row(1)], cursor)) as get,
