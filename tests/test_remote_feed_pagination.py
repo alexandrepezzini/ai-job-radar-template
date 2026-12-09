@@ -89,12 +89,15 @@ class RemoteFeedPaginationTests(unittest.TestCase):
         for fetch, row, provider, _, _, _, size in FEEDS:
             with self.subTest(provider=provider):
                 responses = []
-                for first, cursor in ((1, "two"), (100, "three"), (200, "four")):
-                    responses.append(page([row(n) for n in range(first, first + size + 1)], cursor))
+                expected_pages = 5 if provider == "himalayas" else 3
+                for index in range(expected_pages):
+                    first = index * (size + 1) + 1
+                    responses.append(page([row(n) for n in range(first, first + size + 1)], f"next-{index}"))
                 with patch.object(jm, "safe_get", side_effect=responses) as get:
                     jobs = fetch()
-                self.assertEqual((get.call_count, jobs.pages, jobs.pagination_stop), (3, 3, "page_cap"))
-                self.assertEqual(len(jobs), size * 3)
+                self.assertEqual((get.call_count, jobs.pages, jobs.pagination_stop),
+                                 (expected_pages, expected_pages, "page_cap"))
+                self.assertEqual(len(jobs), size * expected_pages)
 
     def test_stops_on_repeated_cursor_or_replayed_page(self):
         for fetch, row, provider, *_ in FEEDS:
