@@ -229,7 +229,7 @@ def compute_posting_hash(job: Mapping[str, object]) -> str:
     """Return the same versioned posting key for the audit, monitor, and seen state."""
     provider, board = (_source_text(job.get(key)).strip() for key in ("source", "posting_board"))
     posting_id = _posting_id(job.get("posting_id"))
-    identity = ("id", provider, board, posting_id) if provider and posting_id else None
+    identity: tuple[str, ...] | None = ("id", provider, board, posting_id) if provider and posting_id else None
     if identity is None and not job.get("generic_url"):
         identity = _posting_url_identity(_source_text(job.get("url")).strip())
     if identity is None:

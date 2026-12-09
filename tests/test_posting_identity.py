@@ -41,7 +41,7 @@ class PostingIdentityTests(unittest.TestCase):
     def test_historic_seen_copy_also_suppresses_renamed_copy(self):
         first = {**self.posting, "url": "https://example.test/jobs/1"}
         renamed = {**first, "title": "Renamed Engineer"}
-        historic = {jm.compute_job_hash(first["company"], first["title"]): {}}
+        historic: dict[str, object] = {jm.compute_job_hash(first["company"], first["title"]): {}}
         for jobs in ([renamed, first], [first, renamed]):
             with (
                 self.subTest(jobs=jobs),

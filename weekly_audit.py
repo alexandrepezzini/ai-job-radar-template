@@ -819,8 +819,8 @@ def run_weekly_audit() -> None:
     for label, items in (("Filter near misses", filter_misses), ("Fit near misses", fit_misses)):
         msg_lines.append(f"\n{label}:")
         for item in islice(items, 2):
-            lexical, fit = item.scores()
-            msg_lines.append(f"- {item.company[:64]} - {item.title[:64]} (lexical: {lexical}; fit: {fit})")
+            lexical, fit_label = item.scores()
+            msg_lines.append(f"- {item.company[:64]} - {item.title[:64]} (lexical: {lexical}; fit: {fit_label})")
         if not items:
             msg_lines.append("- None")
     msg_lines.append("\nNewly discovered ATS boards:")
