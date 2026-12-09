@@ -53,10 +53,19 @@ class ResumeOptimizerTests(unittest.TestCase):
     def test_later_catalog_page_participates_in_preference_order(self):
         self.get.side_effect = [
             response({"models": [listed("gemini-a")], "nextPageToken": "opaque"}),
-            response({"models": [listed("gemini-2.5-flash")]}),
+            response({"models": [listed("gemini-3.5-flash-lite")]}),
         ]
-        self.assertEqual(optimizer.resolve_gemini_models("fake-key", optimizer.GEMINI_HOST)[0], "gemini-2.5-flash")
+        self.assertEqual(optimizer.resolve_gemini_models("fake-key", optimizer.GEMINI_HOST)[0], "gemini-3.5-flash-lite")
         self.assertEqual(self.get.call_args.kwargs["params"], {"pageToken": "opaque"})
+
+    def test_default_preferences_prioritize_current_advertised_models(self):
+        self.get.return_value = response({"models": [
+            listed("gemini-2.5-pro"), listed("gemini-3.6-flash"), listed("gemini-3.8-flash"),
+            listed("gemini-3.5-flash-lite"), listed("gemini-3.1-flash-lite", ["embedContent"]),
+        ]})
+        self.assertEqual(optimizer.resolve_gemini_models("fake-key", optimizer.GEMINI_HOST), [
+            "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-pro",
+        ])
 
     def test_listing_failure_does_not_send_profile_or_try_unlisted_models(self):
         self.get.side_effect = requests.Timeout("secret transport data")
