@@ -185,7 +185,7 @@ class GeminiConsentTests(unittest.TestCase):
         self.assertNotIn("MockFirst", raw)
         self.assertNotIn("mock@example.invalid", raw + RESUME.read_text(encoding="utf-8"))
         self.assertNotIn("mock-key", push.call_args.args[0].values())
-        self.assertEqual(push.call_args.args[1], ["job_monitor.yml"])
+        self.assertEqual(push.call_args.args[1], [])
         schedule.assert_called_once_with(False)
         self.get.assert_not_called()
         self.post.assert_not_called()

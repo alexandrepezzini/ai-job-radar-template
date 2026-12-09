@@ -18,7 +18,7 @@ You need Python 3.12 or later, Git, a GitHub account, and a **private** reposito
    ```
    On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. For terminal setup, use `python setup_wizard.py` instead of `python web_setup.py`.
 2. Open the private setup URL printed in your terminal. Upload a résumé PDF and, optionally, a Growth or achievements document. Choose your role, region, work hours, and notification channel, then select **Save & Test**. Keep raw uploads in the ignored `uploads/` directory.
-3. Review `sanitized_resume.md`, `user_profile.json`, and any workflow schedule changes. The wizard never commits or pushes them. Verify that your GitHub destination is private before publishing them yourself. If the saved profile is only local, GitHub Actions cannot see it. If an older profile is already on GitHub, a run may use that version instead.
+3. Review `sanitized_resume.md` and `user_profile.json` locally before publishing. To publish from the web wizard, supply a fine-grained token, verify the private repository and default branch, confirm publication, then save. The wizard commits only those two files, together. If you skip publication, review and publish them yourself before running Actions. Review and apply workflow schedule changes separately; the wizard never publishes workflow files.
 4. Close the local wizard when finished. Do not share the setup URL or its token.
 
 ### Upload limits
@@ -42,9 +42,9 @@ The monitor also runs on pushes that change one of its configured source, config
 
 ### Optional GitHub secret provisioning
 
-Under **Settings > Developer settings > Personal access tokens > Fine-grained tokens**, create a token with a short expiry. Select only your private copy and grant repository permissions **Secrets: Read and write**, **Actions: Read and write**, and **Metadata: Read**. Enter the token at the wizard's hidden prompt. It is not saved or taken from your keychain. If any secret write fails, no workflow is dispatched. Successful writes are not rolled back; check the results before retrying. Revoke the token when finished.
+Under **Settings > Developer settings > Personal access tokens > Fine-grained tokens**, create a token with a short expiry. Select only your private copy and grant repository permissions **Secrets: Read and write** and **Metadata: Read**. Add **Actions: Read and write** only if you want to dispatch workflows from the wizard. Enter the token at the wizard's hidden prompt. It is not saved or taken from your keychain. If any secret write fails, no workflow is dispatched. Successful writes are not rolled back; check the results before retrying. Revoke the token when finished.
 
-If you request an immediate run during setup, it uses the remote default branch's profile, not the files just saved locally. Leave immediate dispatch off until the intended profile is on that branch.
+For optional publication in the web wizard, also grant **Contents: Read and write**. The wizard shows the verified private repository and default branch before you confirm. Both files become part of Git history, so review them before publishing. The wizard does not bypass branch protection. If you request an immediate run, it dispatches only after it confirms that publication succeeded. Otherwise, publish manually and run the workflows from GitHub Actions.
 
 To provision manually, leave the token blank and add the credentials under **Settings > Secrets and variables > Actions** in your private repository. Never commit credentials.
 
