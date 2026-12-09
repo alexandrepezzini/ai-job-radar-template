@@ -147,6 +147,15 @@ _COPY = {
         "Crea una clave gratuita de la API de Gemini en Google AI Studio.",
     ),
     "key_placeholder": ("Paste your API key", "Cole sua chave da API", "Pega tu clave de la API"),
+    "gemini_key_carried": (
+        "The Gemini key from Step 1 is filled in for this tab only. You can change or clear it. "
+        "The wizard only saves it to GitHub Secrets if you enable Gemini and provide a GitHub token when saving.",
+        "A chave do Gemini da etapa 1 já está preenchida nesta aba. Você pode alterá-la ou apagá-la. "
+        "O wizard só a salva nos segredos do GitHub se você ativar o Gemini e informar um token do GitHub ao salvar.",
+        "La clave de Gemini del paso 1 ya está ingresada en esta pestaña. Puedes cambiarla o borrarla. "
+        "El asistente solo la guarda en los secretos de GitHub si activas Gemini "
+        "e ingresas un token de GitHub al guardar.",
+    ),
     "generate": ("Generate résumé draft", "Gerar rascunho de currículo", "Generar borrador de currículum"),
     "preview_label": (
         "Résumé draft preview",
