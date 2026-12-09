@@ -8,7 +8,7 @@ import stat
 import unicodedata
 from collections.abc import Iterable, Iterator
 from email import policy
-from email.message import EmailMessage
+from email.message import MIMEPart
 from email.parser import BytesParser
 from html.parser import HTMLParser
 from pathlib import Path
@@ -131,7 +131,7 @@ class _JobAnchors(HTMLParser):
             self._label_usable = False
 
 
-def _html_bodies(message: EmailMessage) -> Iterator[str]:
+def _html_bodies(message: MIMEPart) -> Iterator[str]:
     pending = [message]
     while pending:
         part = pending.pop()
