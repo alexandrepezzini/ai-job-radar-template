@@ -338,11 +338,19 @@ async function searchMoreRoles(){
     byId('role-search-sources').textContent=data.sources.map(source=>`${source.name}: ${source.jobs}`).join(' | ');
     byId('role-search-partial').hidden=!data.sources.some(source=>source.status!=='complete');
     const hasSuggestions=list.childElementCount>0;
+    byId('btn-role-select-all').hidden=!hasSuggestions;
     byId('btn-role-add').hidden=!hasSuggestions;
     panel.hidden=false;
     announce(hasSuggestions?'role_search_ready':'role_search_empty');
   }catch{showError('role_search_error');}
   finally{endOperation();}
+}
+function selectAllRoles(){
+  if(operation)return;
+  for(const box of byId('role-search-list').querySelectorAll('input[type="checkbox"]')){
+    box.checked=true;
+  }
+  announce('role_search_all_selected');
 }
 function addSelectedRoles(){
   if(operation)return;
@@ -467,6 +475,7 @@ byId('gemini_key').addEventListener('input',()=>{
 });
 byId('github_pat').addEventListener('input',resetPublication);
 byId('btn-role-search').addEventListener('click',searchMoreRoles);
+byId('btn-role-select-all').addEventListener('click',selectAllRoles);
 byId('btn-role-add').addEventListener('click',addSelectedRoles);
 byId('btn-publication-target').addEventListener('click',lookupPublicationTarget);
 byId('publish_profile').addEventListener('change',event=>{
@@ -693,6 +702,8 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
   <p class="hint" id="role-search-sources"></p>
   <p class="hint" id="role-search-partial" {copy_attrs('role_search_partial')} hidden></p>
   <div id="role-search-list"></div>
+  <button type="button" class="sec" id="btn-role-select-all" aria-controls="role-search-list"
+          {copy_attrs('role_search_select_all')} hidden></button>
   <button type="button" id="btn-role-add" {copy_attrs('role_search_add')} hidden></button>
 </section>
 <div class="nav"><button type="button" class="sec" id="btn-p1" {copy_attrs('prev')}</button><button type="button" id="btn-n3" {copy_attrs('next3')}</button></div></fieldset>
