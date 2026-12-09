@@ -107,6 +107,17 @@ class WebStage1Tests(unittest.TestCase):
         for path in POST_PATHS:
             self.assertIn(f"setupPost('{path}'", body)
 
+    def test_token_permission_hint_is_visible_and_available_when_switching_language(self):
+        for locale, copy in web_setup.PROVISIONING_STRINGS.items():
+            with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):
+                body = web_setup.render_html(TOKEN, "test-nonce", locale)
+                hint = web_setup.html.escape(copy["pat_hint"])
+                self.assertIn(f'id="h-pat" data-i18n="pat_hint">{hint}</span>', body)
+                self.assertIn('aria-describedby="h-pat"', body)
+                for translation in web_setup.PROVISIONING_STRINGS.values():
+                    for key in ("pat_label", "pat_hint"):
+                        self.assertIn(f'"{key}": {json.dumps(translation[key])}', body)
+
     def test_run_now_explains_remote_profile_in_each_locale(self):
         for locale, copy in web_setup.PROVISIONING_STRINGS.items():
             with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):

@@ -421,7 +421,7 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
             **copy,
             "html_lang": HTML_LANG[lang],
             "default_offset": WIZARD_DEFAULT_OFFSETS[lang],
-            "pat_run_warning": PROVISIONING_STRINGS[lang]["pat_run_warning"],
+            **{key: PROVISIONING_STRINGS[lang][key] for key in ("pat_label", "pat_hint", "pat_run_warning")},
         }
         for lang, copy in WIZARD_UI_STRINGS.items()
     }
