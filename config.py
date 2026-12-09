@@ -1,6 +1,6 @@
 import re
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from ats_registry import load_registry, valid_slug
@@ -361,17 +361,13 @@ WORKDAY_ENDPOINTS = [
         + "/wday/cxs/kyndryl/KyndrylProfessionalCareers/jobs",
         "base": PROTO + ".".join(["kyndryl", "wd5", "myworkdayjobs", "com"]) + "/en-US/KyndrylProfessionalCareers",
     },
-    {
-        "company": "ServiceNow",
-        "url": PROTO + ".".join(["servicenow", "wd1", "myworkdayjobs", "com"]) + "/wday/cxs/servicenow/Careers/jobs",
-        "base": PROTO + ".".join(["servicenow", "wd1", "myworkdayjobs", "com"]) + "/en-US/Careers",
-    },
+    # The former ServiceNow endpoint returns HTTP 422; no replacement has been verified.
     {
         "company": "Palo Alto Networks",
         "url": PROTO
-        + ".".join(["paloaltonetworks", "wd1", "myworkdayjobs", "com"])
-        + "/wday/cxs/paloaltonetworks/PANW_Careers/jobs",
-        "base": PROTO + ".".join(["paloaltonetworks", "wd1", "myworkdayjobs", "com"]) + "/en-US/PANW_Careers",
+        + ".".join(["paloaltonetworks", "wd5", "myworkdayjobs", "com"])
+        + "/wday/cxs/paloaltonetworks/panwexternalcareers/jobs",
+        "base": PROTO + ".".join(["paloaltonetworks", "wd5", "myworkdayjobs", "com"]) + "/en-US/panwexternalcareers",
     },
 ]
 
@@ -447,6 +443,47 @@ def title_rejection_reason(title: str) -> str | None:
     return None
 
 
+GUPY_QUERY_LIMIT = 8
+# Match a role family in either language, then search its short English and Brazilian terms.
+_GUPY_ROLE_TERMS = (
+    (r"support|suporte|sustentação|sustentacao|help\s?desk", "technical support", "suporte técnico"),
+    (r"implementation|implantação|implantacao|implementação|implementacao", "implementation", "implantação"),
+    (r"security|cybersecurity|cibersegurança|ciberseguranca|segurança|seguranca|secops|soc",
+     "cybersecurity", "segurança da informação"),
+    (r"site reliability|reliability engineer|confiabilidade|sre", "sre", "engenharia de confiabilidade"),
+    (r"platform|plataforma", "platform engineering", "engenharia de plataforma"),
+    (r"software|developer|desenvolvedora?|desenvolvimento|programadora?", "software engineer", "desenvolvimento"),
+    (r"data|dados", "data", "dados"),
+    (r"devops", "devops", "engenharia devops"),
+    (r"cloud|nuvem", "cloud", "nuvem"),
+    (r"quality assurance|qualidade|qa", "quality assurance", "qualidade de software"),
+    (r"customer success|sucesso do cliente", "customer success", "sucesso do cliente"),
+    (r"product manager|product management|gestão de produto|gerente de produto", "product manager", "produto"),
+)
+_GUPY_TITLE_MODIFIERS = re.compile(
+    r"\b(?:senior|sênior|sr\.?|lead|staff|principal|junior|júnior|jr\.?|pleno|remoto|remote)\b",
+)
+
+
+def gupy_search_terms(role_titles: Iterable[str]) -> list[str]:
+    """Use distinct role phrases and bilingual variants, not fragments from the first title."""
+    phrases: dict[str, None] = {}
+    variants: dict[str, None] = {}
+    for title in role_titles:
+        title = " ".join(_GUPY_TITLE_MODIFIERS.sub(" ", title.lower()).strip(" .,-").split())
+        if not title or len(title) > 80 or not any(char.isalpha() for char in title):
+            continue
+        phrases.setdefault(title, None)
+        for pattern, english, portuguese in _GUPY_ROLE_TERMS:
+            if re.search(rf"\b(?:{pattern})\b", title):
+                variants.setdefault(english, None)
+                variants.setdefault(portuguese, None)
+                break  # One family per title leaves room for other profile roles.
+    # Reserve room for variants but never repeat a phrase already selected.
+    primary = list(phrases)[:GUPY_QUERY_LIMIT // 2]
+    return list(dict.fromkeys([*primary, *variants, *phrases]))[:GUPY_QUERY_LIMIT]
+
+
 def load_runtime_profile(profile_path: str = "user_profile.json") -> dict:
     global ATS_BOARDS, NETWORK_CONNECTIONS
     global TITLE_KEYWORDS, USER_EXPERIENCE_YEARS, ALLOWED_REMOTE_LOCATIONS
@@ -507,5 +544,5 @@ def load_runtime_profile(profile_path: str = "user_profile.json") -> dict:
     )
     ALLOWED_REMOTE_LOCATIONS = list(dict.fromkeys([*locations, *_DEFAULT_REMOTE_LOCATIONS]))
     LINKEDIN_BOOLEAN_QUERIES = [" OR ".join(f'"{t.title()}"' for t in titles[:4])] if titles else []
-    GUPY_SHORT_QUERIES = list(dict.fromkeys(w for t in titles for w in re.findall(r"[a-zA-Z]{4,}", t)))[:6]
+    GUPY_SHORT_QUERIES = gupy_search_terms(titles)
     return prof

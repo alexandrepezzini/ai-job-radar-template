@@ -64,7 +64,19 @@ The default schedule runs the monitor daily, the audit weekly, and Telegram poll
 | Telegram | When enabled, job alerts, command messages, and audit summaries use ordinary Telegram cloud chats, which are not end-to-end encrypted. |
 | Gmail | When enabled, job digests pass through Gmail's SMTP service and remain subject to your email account's settings and retention. |
 
-The existing automated LinkedIn job source is unofficial and can miss listings or stop working when LinkedIn changes or restricts it. Review LinkedIn's [terms](https://www.linkedin.com/legal/user-agreement) before use. This fetcher is separate from the optional Connections CSV import.
+The existing automated LinkedIn job source is unofficial and can miss listings or stop working when LinkedIn changes or restricts it. Review LinkedIn's [terms](https://www.linkedin.com/legal/user-agreement) before use. The job source reads up to two pages in each of two title-query batches and requests details for up to six matching, non-stale listings per scan. It uses the application user agent and stops on access blocks or rate limits. It is separate from the optional Connections CSV import.
+
+To include public LinkedIn post links for manual review in the weekly audit, set the repository Actions variable `LINKEDIN_POST_LEADS` to `1` in your private copy. This opt-in sends up to four target role titles to Bing. It sends no profile document or résumé, does not fetch the posts, and does not count them as jobs or send them as alerts. The audit also shows a per-source funnel, title-scope near misses without fit scores, and the best fit after mandatory filters.
+
+### Job discovery coverage
+
+Gupy uses up to eight role-derived queries in English and Portuguese. It prefers structured posting descriptions and bounds fallback detail requests across all queries. We Work Remotely reads up to 25 items each from the Customer Support, DevOps/Sysadmin, and All Programming feeds. Neither source assumes that a remote job is open worldwide.
+
+Gupy reads up to three listing pages per query when the portal provides valid pagination metadata. Himalayas and Jobicy follow up to three cursor pages; Jobicy keeps its LATAM filter. SmartRecruiters reads up to three offset pages per company. Workday reads up to three pages for each of the first 12 distinct search terms per company. Workflow logs include page counts, returned postings, and a pagination stop reason. These limits prevent a single source from dominating the scan.
+
+The Workday collector checks the verified Kyndryl and Palo Alto Networks boards. The previous ServiceNow board returned HTTP 422 and is disabled until a replacement is verified. Workday logs distinguish HTTP errors, request failures, and unexpected posting payloads from successful empty searches.
+
+The weekly audit also lists postings that were rejected only by title scope and whose descriptions explicitly identify a target role. These postings are for manual review: they are not scored or sent as alerts.
 
 ## Updating
 

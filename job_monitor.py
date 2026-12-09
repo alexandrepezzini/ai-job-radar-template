@@ -20,7 +20,7 @@ from datetime import datetime, UTC
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import Counter
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as cfg
@@ -48,8 +48,7 @@ ATS_API_HOSTS = {
 }
 WORKDAY_HOSTS = frozenset({
     "kyndryl.wd5.myworkdayjobs.com",
-    "servicenow.wd1.myworkdayjobs.com",
-    "paloaltonetworks.wd1.myworkdayjobs.com",
+    "paloaltonetworks.wd5.myworkdayjobs.com",
 })
 _SERVICE_HOSTS = WORKDAY_HOSTS | {"api.telegram.org", "generativelanguage.googleapis.com"}
 # Separate content fetching from the exact policy for application POSTs.
@@ -110,11 +109,7 @@ def safe_get(
             if wait > 0:
                 time.sleep(wait)
             _DOMAIN_LAST_CALL[host] = time.monotonic()
-        req_headers = {}
-        if ats == "linkedin":
-            # Preserve the existing source behavior pending the owner's decision.
-            req_headers["User-Agent"] = random.choice(cfg.USER_AGENTS)  # noqa: S311
-        req_headers.update(headers or {})
+        req_headers = headers or {}
         backoff = min(15.0, (2**attempt) * 4.0)
         try:
             r = _PUBLIC_CLIENT.get(
@@ -216,7 +211,7 @@ def clean_description(raw: str) -> str:
     return "\n".join(line for raw_line in text.splitlines() if (line := " ".join(raw_line.split())))
 
 
-def _parsed_description(soup: BeautifulSoup) -> str:
+def _parsed_description(soup: Tag) -> str:
     # The full page already has a DOM; preserve its visible text extraction (including script/style exclusion).
     for tag in soup.find_all(_DESCRIPTION_BLOCKS):
         tag.insert_before("\n")
@@ -438,12 +433,12 @@ def _region_names(target_region: str | None) -> set[str]:
 
 def passes_mandatory_filters(
     title: str, location: str | None, description: str | None, *, target_region: str | None = None,
-    now: datetime | None = None,
+    now: datetime | None = None, skip_role_scope: bool = False,
 ) -> tuple[bool, str]:
     tl, ll, dl = title.lower(), _normalized_text(location or ""), (description or "").lower()
     regions = _region_names(target_region)
     title_reason = cfg.title_rejection_reason(title)
-    if title_reason is not None:
+    if title_reason is not None and not (skip_role_scope and title_reason == "Outside target role scope"):
         return False, title_reason
     if cfg.TECH_ANCHORS and not any(skill_pattern(ta).search(description or "") for ta in cfg.TECH_ANCHORS):
         return False, "Missing domain technical anchors"
@@ -696,6 +691,8 @@ class SourceJobs(list):
     def __init__(self):
         super().__init__()
         self.errors = 0
+        self.pages = 0
+        self.pagination_stop = ""
 
     def ok(self, response: requests.Response | None) -> TypeGuard[requests.Response]:
         if response is not None and response.status_code == 200:
@@ -791,44 +788,107 @@ def fetch_ashby(comp):
     return out
 
 
+_ENTERPRISE_PAGE_CAP = 3
+# Keep a fixed request budget per company, independent of the profile size.
+_WORKDAY_COMPANY_SEARCH_CAP = 12
+
+
+def _collect_enterprise_pages(out, fetch_page, make_job, seen, *, row_key, total_key, limit, workday_company=None):
+    query_seen: set[str | tuple[str, str]] = set()
+    for page in range(_ENTERPRISE_PAGE_CAP):
+        offset = page * limit
+        try:
+            r = fetch_page(offset)
+        except (requests.RequestException, OSError) as exc:
+            if workday_company is not None:
+                logger.warning("[Workday] %s request failed (%s)", workday_company, type(exc).__name__)
+            out.errors += 1
+            return "request_error"
+        if not out.ok(r):
+            if workday_company is not None and r is not None:
+                logger.warning("[Workday] %s returned HTTP %d", workday_company, r.status_code)
+            return "request_error" if r is None else f"http_{r.status_code}"
+        try:
+            data = _source_object(r.json())
+        except (ValueError, RecursionError):
+            data = {}
+        rows = data.get(row_key)
+        errors_before = out.errors
+        previous_count = len(query_seen)
+        if not isinstance(rows, list):
+            out.errors += 1
+        else:
+            out.pages += 1  # Count valid envelopes, including an empty results page.
+            for row in rows:
+                if not isinstance(row, dict):
+                    out.errors += 1
+                    continue
+                key, job = make_job(row)
+                query_seen.add(key)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(job)
+        if errors_before != out.errors:
+            if workday_company is not None:
+                logger.warning("[Workday] %s returned unexpected posting data", workday_company)
+            return "invalid_page"
+        if not rows:
+            return "empty_page"
+        if len(query_seen) == previous_count:
+            return "repeated_page"
+        total = data.get(total_key)
+        if type(total) is not int or total < 0:
+            return "no_total"  # Keep the rows, but do not guess whether another page exists.
+        if offset + limit >= total:
+            return "total_reached"
+    return "page_cap"
+
+
 def fetch_smartrecruiters(comp):
     out = SourceJobs()
-    r = safe_get(
-        f"{PROTO}{ATS_API_HOSTS['smartrecruiters']}/v1/companies/{comp}/postings?limit=100", ats="smartrecruiters"
-    )
-    for it in out.json_rows(r, "content"):
+    out.pages = 0
+    limit = 100
+    endpoint = f"{PROTO}{ATS_API_HOSTS['smartrecruiters']}/v1/companies/{comp}/postings"
+
+    def fetch_page(offset):
+        return safe_get(f"{endpoint}?limit={limit}&offset={offset}", ats="smartrecruiters")
+
+    def make_job(it):
         lo = _source_object(it.get("location"))
         loc = ("Remote " if lo.get("remote") is True else "") + f"{lo.get('city', '')} {lo.get('country', '')}".strip()
-        out.append({
+        posting_id = f"{it.get('id', '')}"
+        title = _source_text(it.get("name"))
+        return posting_id or (title, loc), {
             "source": "SmartRecruiters",
             "company": comp.capitalize(),
-            "title": _source_text(it.get("name")),
+            "title": title,
             "location": loc,
-            "url": PROTO + ".".join(["jobs", "smartrecruiters", "com"]) + f"/{comp}/{it.get('id', '')}",
+            "url": PROTO + ".".join(["jobs", "smartrecruiters", "com"]) + f"/{comp}/{posting_id}",
             "description": f"{it.get('name', '')} {loc}",
             "published_dt": None,
-        })
+        }
+
+    out.pagination_stop = _collect_enterprise_pages(
+        out, fetch_page, make_job, set(), row_key="content", total_key="totalFound", limit=limit,
+    )
     return out
 
 
-def fetch_workday(ep, search_text: str = ""):
+def fetch_workday(ep, search_text: str | tuple[str, ...] = ""):
     out = SourceJobs()
-    search = search_text[:200]
-    try:
-        r = SESSION.post(
-            ep["url"],
-            json={"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": search},
-            timeout=15,
-            host_policy=WORKDAY_HOSTS.__contains__,
-        )
-    except (requests.RequestException, OSError):
-        out.errors += 1
-        return out
-    for it in out.json_rows(r, "jobPostings"):
+    out.pages = 0
+    queries = (search_text,) if isinstance(search_text, str) else search_text
+    seen: set[str | tuple[str, str]] = set()
+    # Report the most significant stop across independent title searches.
+    normal_stops = ("", "total_reached", "empty_page", "no_total", "repeated_page", "page_cap")
+    stop_priority = {reason: rank for rank, reason in enumerate(normal_stops)}
+    stop = "page_cap" if len(queries) > _WORKDAY_COMPANY_SEARCH_CAP else ""
+
+    def make_job(it):
         title = _source_text(it.get("title"))
         location = _source_text(it.get("locationsText"))
         path = _source_text(it.get("externalPath"))
-        out.append({
+        return path or (title, location), {
             "source": "Workday",
             "company": ep["company"],
             "title": title,
@@ -836,37 +896,254 @@ def fetch_workday(ep, search_text: str = ""):
             "url": ep["base"] + path if path else "",
             "description": f"{title} {location}".strip(),
             "published_dt": None,
-        })
+        }
+
+    limit = 20
+    for query in queries[:_WORKDAY_COMPANY_SEARCH_CAP]:
+        def fetch_page(offset, search=query[:200]):
+            return SESSION.post(
+                ep["url"],
+                json={"appliedFacets": {}, "limit": limit, "offset": offset, "searchText": search},
+                timeout=15,
+                host_policy=WORKDAY_HOSTS.__contains__,
+                allow_redirects=False,
+            )
+
+        reason = _collect_enterprise_pages(
+            out, fetch_page, make_job, seen, row_key="jobPostings", total_key="total", limit=limit,
+            workday_company=ep["company"],
+        )
+        stop = max(stop, reason, key=lambda value: stop_priority.get(value, len(normal_stops)))
+        if reason in {"http_401", "http_403", "http_429", "http_999"}:
+            stop = reason
+            break
+    out.pagination_stop = stop
     return out
 
 
-def fetch_gupy(q):
+_GUPY_PORTAL = ".".join(["portal", "gupy", "io"])
+_GUPY_JOB_PATH = re.compile(r"/jobs?/[A-Za-z0-9_=+-]+/?")
+_GUPY_ABSOLUTE_LINK = re.compile(r"""(?:^|[\s\"'<>])(?P<url>https://[^\s\"'<>\\]+)""")
+_GUPY_PAGES_PER_QUERY = 3
+_GUPY_RESULTS_PER_PAGE = 20
+_GUPY_DETAIL_LIMIT = 12
+
+
+def _gupy_job_url(raw: str) -> str:
+    try:
+        canonical, _, _ = https_target(raw, lambda host: is_ats_host("gupy", host))
+    except OutboundPolicyError:
+        return ""
+    url = urllib.parse.urlsplit(canonical)
+    if not _GUPY_JOB_PATH.fullmatch(url.path):
+        return ""
+    return url._replace(path=url.path.rstrip("/"), query="").geturl()
+
+
+def _gupy_json(raw: str) -> object:
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _gupy_json_objects(payload: object):
+    stack = [payload]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            yield item
+            stack.extend(reversed(item.values()))
+        elif isinstance(item, list):
+            stack.extend(reversed(item))
+
+
+def _gupy_description(raw: str) -> str:
+    return _parsed_description(BeautifulSoup(html_lib.unescape(raw), "html.parser"))[:12000] if raw else ""
+
+
+def _gupy_mode(row: dict) -> str:
+    mode = _normalized_text(_source_text(row.get("workplaceType") or row.get("jobLocationType")))
+    if mode in {"hybrid", "hibrido"}:
+        return "Hybrid"
+    if mode in {"on-site", "onsite", "on site", "presencial"} or row.get("isRemoteWork") is False:
+        return "On-site"
+    if mode in {"remote", "remoto", "telecommute"} or row.get("isRemoteWork") is True:
+        return "Remote"
+    return ""
+
+
+def _gupy_region(row: dict) -> str:
+    region = clean_html(_source_text(row.get("location")))
+    if region:
+        return region
+    country = row.get("country")
+    country = country.get("name") if isinstance(country, dict) else country
+    country = _source_text(country)
+    if country.upper() == "BR":
+        country = "Brazil"
+    return ", ".join(dict.fromkeys(filter(None, (
+        clean_html(_source_text(row.get("city"))), clean_html(_source_text(row.get("state"))), clean_html(country),
+    ))))
+
+
+def _gupy_posted(raw: str) -> datetime | None:
+    if re.match(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|T)", raw):
+        try:
+            return datetime.fromisoformat(raw)
+        except ValueError:
+            pass
+    return None
+
+
+def _gupy_next_offset(payload: object, page: int, expected_offset: int) -> int | None:
+    # The public /vagas SSR payload reports zero-based offsets for the one-based page parameter.
+    data = _source_object(payload)
+    for key in ("props", "pageProps", "initialJobList", "pagination"):
+        data = _source_object(data.get(key))
+    total, limit, offset = (data.get(key) for key in ("total", "limit", "offset"))
+    if type(total) is not int or type(limit) is not int or type(offset) is not int:
+        return None
+    if limit <= 0 or offset != expected_offset or offset != (page - 1) * limit:
+        return None
+    next_offset = offset + limit
+    return next_offset if next_offset < total else None
+
+
+def _gupy_listing(soup: BeautifulSoup, html: str, payload: object):
+    for row in _gupy_json_objects(payload):
+        url = _gupy_job_url(_source_text(row.get("jobUrl")))
+        title = clean_html(_source_text(row.get("name")))
+        if url and title:
+            yield url, {
+                "title": title, "company": clean_html(_source_text(row.get("careerPageName"))),
+                "mode": _gupy_mode(row), "region": _gupy_region(row),
+                "description": _gupy_description(_source_text(row.get("description"))),
+                "published_dt": next((
+                    posted for field in ("publishedDate", "publishedAt", "datePosted")
+                    if (posted := _gupy_posted(_source_text(row.get(field)))) is not None
+                ), None),
+            }
+    # Recover links even when some SSR cards exist. Validate the entire href, not a matching substring.
+    found_anchor = False
+    for link in soup.find_all("a", href=True):
+        url = _gupy_job_url(str(link["href"]))
+        if url:
+            found_anchor = True
+            yield url, {}
+    if not found_anchor:
+        for match in _GUPY_ABSOLUTE_LINK.finditer(html):
+            url = _gupy_job_url(html_lib.unescape(match["url"]))
+            if url:
+                yield url, {}
+
+
+def _gupy_detail(soup: BeautifulSoup, url: str) -> dict:
+    detail: dict = {}
+    for script in soup.find_all("script", type="application/ld+json"):
+        for row in _gupy_json_objects(_gupy_json(script.get_text())):
+            kind = row.get("@type")
+            if kind != "JobPosting" and not (isinstance(kind, list) and "JobPosting" in kind):
+                continue
+            if "url" in row and _gupy_job_url(_source_text(row["url"])) != url:
+                continue
+            org = _source_object(row.get("hiringOrganization"))
+            locations = row.get("jobLocation")
+            addresses = [_source_object(place.get("address")) for place in (
+                locations if isinstance(locations, list) else [locations]
+            ) if isinstance(place, dict)]
+            requirements = row.get("applicantLocationRequirements")
+            areas = requirements if isinstance(requirements, list) else [requirements]
+            regions = [clean_html(_source_text(area.get("name"))) for area in areas if isinstance(area, dict)]
+            if not any(regions):
+                regions = [_gupy_region({
+                    "city": addr.get("addressLocality"), "state": addr.get("addressRegion"),
+                    "country": addr.get("addressCountry"),
+                }) for addr in addresses]
+            detail = {
+                "title": clean_html(_source_text(row.get("title"))),
+                "company": clean_html(_source_text(org.get("name"))),
+                "mode": _gupy_mode(row), "region": " / ".join(dict.fromkeys(filter(None, regions))),
+                "description": _gupy_description(_source_text(row.get("description"))),
+                "published_dt": _gupy_posted(_source_text(row.get("datePosted"))),
+            }
+            break
+        if detail:
+            break
+    h1 = soup.find("h1")
+    if not detail.get("title") and h1:
+        detail["title"] = clean_html(h1.get_text(" "))
+    if not detail.get("description"):
+        # Prefer the posting body; the full visible page is a last-resort legacy fallback.
+        body = soup.select_one('[data-testid="job-description"], #job-description, main') or soup
+        detail["description"] = _parsed_description(body)[:3000]
+    return detail
+
+
+def fetch_gupy(q: str | tuple[str, ...]) -> SourceJobs:
     out = SourceJobs()
-    portal_host = ".".join(["portal", "gupy", "io"])
-    r = safe_get(
-        f"{PROTO}{portal_host}/vagas?searchTerm={urllib.parse.quote(q)}&workplaceType=remote",
-        headers={"Accept": "text/html"},
-        ats="gupy",
-        same_origin=True,
-    )
-    if out.ok(r):
-        for jurl in list(dict.fromkeys(re.findall(r"https://[a-z0-9-]+\.gupy\.io/job/[A-Za-z0-9_=+-]+", r.text)))[:10]:
-            rj = safe_get(jurl, timeout=10, ats="gupy", same_origin=True)
-            if out.ok(rj):
-                soup = BeautifulSoup(rj.text, "html.parser")
-                h1 = soup.find("h1")
-                if h1:
-                    out.append(
-                        {
-                            "source": "Gupy",
-                            "company": urllib.parse.urlparse(jurl).netloc.split(".")[0].capitalize(),
-                            "title": clean_html(h1.get_text(" ")),
-                            "location": "Remote - Brazil",
-                            "url": jurl,
-                            "description": _parsed_description(soup)[:3000],
-                            "published_dt": None,
-                        }
-                    )
+    queries = (q,) if isinstance(q, str) else q
+    queries = tuple(dict.fromkeys(term.strip() for term in queries if term.strip()))[:cfg.GUPY_QUERY_LIMIT]
+    cards: dict[str, dict] = {}
+    for term in queries:
+        seen_in_query: set[str] = set()
+        expected_offset = 0
+        out.pagination_stop = "page_cap"
+        for page in range(1, _GUPY_PAGES_PER_QUERY + 1):
+            params = {"searchTerm": term, "workplaceType": "remote"}
+            if page > 1:
+                params["page"] = str(page)
+            query = urllib.parse.urlencode(params)
+            r = safe_get(
+                f"{PROTO}{_GUPY_PORTAL}/vagas?{query}", headers={"Accept": "text/html"}, ats="gupy", same_origin=True,
+            )
+            if not out.ok(r):
+                out.pagination_stop = "request_error" if r is None else f"http_{r.status_code}"
+                break
+            out.pages += 1
+            html = r.text
+            soup = BeautifulSoup(html, "html.parser")
+            script = soup.find("script", id="__NEXT_DATA__")
+            payload = _gupy_json(script.get_text()) if script is not None else None
+            seen_on_page: set[str] = set()
+            for url, data in _gupy_listing(soup, html, payload):
+                if url not in seen_on_page and len(seen_on_page) >= _GUPY_RESULTS_PER_PAGE:
+                    break
+                seen_on_page.add(url)
+                card = cards.setdefault(url, {})
+                for key, value in data.items():
+                    if value and not card.get(key):
+                        card[key] = value
+            # Compare within this query: overlapping queries can find different jobs on later pages.
+            if seen_on_page <= seen_in_query:
+                out.pagination_stop = "repeated_page" if seen_on_page else "empty_page"
+                break
+            seen_in_query.update(seen_on_page)
+            next_offset = _gupy_next_offset(payload, page, expected_offset)
+            if next_offset is None:
+                out.pagination_stop = "no_continuation"
+                break
+            expected_offset = next_offset
+
+    detail_attempts = 0
+    for url, card in cards.items():
+        if (not card.get("description") or not card.get("title")) and detail_attempts < _GUPY_DETAIL_LIMIT:
+            detail_attempts += 1
+            r = safe_get(url, timeout=10, ats="gupy", same_origin=True)
+            if out.ok(r):
+                detail = _gupy_detail(BeautifulSoup(r.text, "html.parser"), url)
+                for key, value in detail.items():
+                    if value and (not card.get(key) or (key == "mode" and value in {"Hybrid", "On-site"})):
+                        card[key] = value
+        if not card.get("title"):
+            continue
+        mode, region = card.get("mode", ""), card.get("region", "")
+        out.append({
+            "source": "Gupy", "title": card["title"], "url": url,
+            "company": card.get("company") or urllib.parse.urlsplit(url).netloc.split(".")[0].capitalize(),
+            "location": " - ".join(filter(None, (mode, region))),
+            "description": card.get("description", ""), "published_dt": card.get("published_dt"),
+        })
     return out
 
 
@@ -887,51 +1164,184 @@ def fetch_remoteok():
     return out
 
 
-def fetch_weworkremotely():
-    out = []
-    r = safe_get(
-        f"{PROTO}{ATS_API_HOSTS['weworkremotely']}/categories/remote-customer-support-jobs.rss", ats="weworkremotely"
-    )
-    if r and r.status_code == 200:
-        soup = BeautifulSoup(r.text, "html.parser")
-        for it in soup.find_all("item")[:25]:
-            title_tag = it.find("title")
-            raw_t = title_tag.get_text(strip=True) if title_tag else ""
-            pts = raw_t.split(":", 1)
-            region_tag = it.find("region")
-            reg = region_tag.get_text(strip=True) if region_tag else "Remote - Unspecified"
-            desc_tag = it.find("description")
-            dsc = " ".join(map(str, desc_tag.contents)) if desc_tag else ""
-            lnk_m = re.search(r"<link>(https?://[^<]+)</link>", str(it))
-            lnk = lnk_m.group(1).strip() if lnk_m else ""
-            out.append(
-                {
-                    "source": "WeWorkRemotely",
-                    "company": pts[0].strip() if len(pts) > 1 else "WWR",
-                    "title": pts[1].strip() if len(pts) > 1 else pts[0],
-                    "location": reg,
-                    "url": lnk,
-                    "description": clean_description(dsc),
-                    "published_dt": None,
-                }
-            )
-    return out
+def fetch_weworkremotely() -> SourceJobs:
+    from email.utils import parsedate_to_datetime
+    from itertools import islice
+    from xml.etree import ElementTree  # nosec B405
 
+    class RSSBuilder(ElementTree.TreeBuilder):
+        def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+            raise ElementTree.ParseError("RSS must not contain a DTD")
 
-def fetch_jobicy():
     out = SourceJobs()
-    r = safe_get(f"{PROTO}{ATS_API_HOSTS['jobicy']}/api/v2/remote-jobs?count=50&geo=latam", ats="jobicy")
-    for it in out.json_rows(r, "jobs"):
-        out.append({
-            "source": "Jobicy LATAM",
-            "company": _source_text(it.get("companyName")),
-            "title": _source_text(it.get("jobTitle")),
-            "location": _source_text(it.get("jobGeo"), "LATAM"),
-            "url": _source_text(it.get("url")),
-            "description": clean_description(_source_text(it.get("jobDescription"))),
-            "published_dt": None,
-        })
+    host = ATS_API_HOSTS["weworkremotely"]
+    by_url: dict[str, dict] = {}
+    # Use the aggregate programming feed, not its overlapping subcategories.
+    # https://weworkremotely.com/remote-job-rss-feed
+    for category in ("customer-support", "devops-sysadmin", "programming"):
+        r = safe_get(
+            f"{PROTO}{host}/categories/remote-{category}-jobs.rss",
+            ats="weworkremotely", same_origin=True, max_retries=1,
+        )
+        if not out.ok(r):
+            continue
+        try:
+            # The guarded transport bounds the response body; reject DTDs before processing items.
+            parser = ElementTree.XMLParser(target=RSSBuilder())  # noqa: S314  # nosec B314
+            root = ElementTree.fromstring(r.content, parser=parser)  # noqa: S314  # nosec B314
+        except (ElementTree.ParseError, LookupError, ValueError):
+            out.errors += 1
+            continue
+        channel = root.find("channel") if root.tag == "rss" else None
+        if channel is None:
+            out.errors += 1
+            continue
+        for item in islice(channel.iterfind("item"), 25):
+            raw_title = item.findtext("title", "").strip()
+            company, sep, title = raw_title.partition(":")
+            title = title.strip() if sep else raw_title
+            if not title:
+                out.errors += 1
+                continue
+            try:
+                url, _, _ = https_target(item.findtext("link", "").strip(), host.__eq__)
+            except OutboundPolicyError:
+                out.errors += 1
+                continue
+            # WWR posting paths identify jobs independently of the feed's tracking query.
+            path = urllib.parse.urlsplit(url).path
+            key = path.rstrip("/") if path.startswith("/remote-jobs/") else url
+            published = None
+            if raw_date := item.findtext("pubDate", "").strip():
+                try:
+                    published = parsedate_to_datetime(raw_date)
+                except (ValueError, OverflowError):
+                    out.errors += 1
+            region = item.findtext("region", "").strip()
+            description = _parsed_description(BeautifulSoup(item.findtext("description", ""), "html.parser"))
+            if key in by_url:
+                job = by_url[key]
+                # Fill missing fields but do not replace an explicit region with another one.
+                if region and job["location"] == "Remote - Unspecified":
+                    job["location"] = region
+                if not job["description"]:
+                    job["description"] = description
+                if job["published_dt"] is None:
+                    job["published_dt"] = published
+                continue
+            job = {
+                "source": "WeWorkRemotely",
+                "company": (company.strip() if sep else "") or "WWR",
+                "title": title,
+                "location": region or "Remote - Unspecified",
+                "url": url,
+                "description": description,
+                "published_dt": published,
+            }
+            by_url[key] = job
+            out.append(job)
     return out
+
+
+_REMOTE_FEED_PAGE_CAP = 3
+_REMOTE_FEED_CURSOR_LIMIT = 2048
+
+
+def _collect_remote_feed(provider, path, query, page_size, parse_job) -> SourceJobs:
+    out = SourceJobs()
+    out.pages = 0  # Count valid page envelopes, even if a page is empty.
+    out.pagination_stop = "page_cap"
+    seen_cursors: set[str] = set()
+    seen_jobs: set[tuple[str, str]] = set()
+    for _ in range(_REMOTE_FEED_PAGE_CAP):
+        url = f"{PROTO}{ATS_API_HOSTS[provider]}{path}?{urllib.parse.urlencode(query)}"
+        r = safe_get(url, ats=provider, allow_redirects=False, max_retries=1)
+        if not out.ok(r):
+            out.pagination_stop = "request_error" if r is None else f"http_{r.status_code}"
+            break
+        try:
+            data = r.json()
+        except (ValueError, RecursionError):
+            data = None
+        rows = data.get("jobs") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            out.errors += 1
+            out.pagination_stop = "invalid_page"
+            break
+        out.pages += 1
+        if not rows:
+            out.pagination_stop = "empty_page"
+            break
+
+        previous_count = len(out)
+        valid_rows = False
+        for row in rows[:page_size]:
+            parsed = parse_job(row, out) if isinstance(row, dict) else None
+            if parsed is None:
+                out.errors += 1
+                continue
+            valid_rows = True
+            identity, job = parsed
+            if identity not in seen_jobs:
+                seen_jobs.add(identity)
+                out.append(job)
+        if not valid_rows:
+            out.pagination_stop = "invalid_page"
+            break
+
+        cursor = data.get("nextCursor")
+        if cursor is None or cursor == "":
+            out.pagination_stop = "no_cursor"
+            break
+        if (not isinstance(cursor, str) or not cursor.strip() or not cursor.isprintable()
+                or len(cursor) > _REMOTE_FEED_CURSOR_LIMIT):
+            out.errors += 1
+            out.pagination_stop = "invalid_cursor"
+            break
+        if cursor in seen_cursors:
+            out.pagination_stop = "repeated_cursor"
+            break
+        if len(out) == previous_count:
+            out.pagination_stop = "repeated_page"
+            break
+        seen_cursors.add(cursor)
+        query["cursor"] = cursor
+    return out
+
+
+def _jobicy_posting(row, out):
+    title = _source_text(row.get("jobTitle")).strip()
+    url = _source_text(row.get("url")).strip()
+    geo = row.get("jobGeo")
+    if not title or not url or (geo is not None and not isinstance(geo, str)):
+        return None
+    job_id = row.get("id")
+    slug = _source_text(row.get("jobSlug")).strip()
+    identity = ("id", str(job_id)) if type(job_id) is int and job_id > 0 else (
+        ("slug", slug) if slug else ("url", url)
+    )
+    published = None
+    if (raw_date := row.get("pubDate")) is not None:
+        try:
+            published = datetime.fromisoformat(_source_text(raw_date))
+        except ValueError:
+            out.errors += 1
+    return identity, {
+        "source": "Jobicy LATAM",
+        "company": _source_text(row.get("companyName")),
+        "title": title,
+        "location": f"Remote - {_source_text(geo).strip() or 'Unspecified'}",
+        "url": url,
+        "description": clean_description(_source_text(row.get("jobDescription"))
+                                         or _source_text(row.get("jobExcerpt"))),
+        "published_dt": published,
+    }
+
+
+def fetch_jobicy() -> SourceJobs:
+    # https://jobi.cy/apidocs: public cursor pagination retains all original filters.
+    count = 50
+    return _collect_remote_feed("jobicy", "/api/jobs", {"count": count, "geo": "latam"}, count, _jobicy_posting)
 
 
 def fetch_remotive():
@@ -952,49 +1362,162 @@ def fetch_remotive():
     return out
 
 
-def fetch_himalayas():
-    out = SourceJobs()
-    r = safe_get(f"{PROTO}{ATS_API_HOSTS['himalayas']}/jobs/api?limit=50", ats="himalayas")
-    for it in out.json_rows(r, "jobs"):
-        locs = it.get("locationRestrictions")
-        if locs is not None and (not isinstance(locs, list) or not all(isinstance(s, str) for s in locs)):
+def _himalayas_posting(row, out):
+    title = _source_text(row.get("title")).strip()
+    guid = _source_text(row.get("guid")).strip()
+    url = _source_text(row.get("applicationLink")).strip() or guid
+    locs = row.get("locationRestrictions")
+    if not title or not url:
+        return None
+    if locs is not None and (not isinstance(locs, list) or not all(isinstance(s, str) and s.strip() for s in locs)):
+        return None  # Do not infer Worldwide from an unreadable restriction.
+    published = None
+    if (raw_date := row.get("pubDate")) is not None:
+        try:
+            if type(raw_date) is not int:
+                raise ValueError("Expected a Unix timestamp in seconds")
+            published = datetime.fromtimestamp(raw_date, tz=UTC)
+        except (ValueError, OverflowError, OSError):
             out.errors += 1
-            continue  # Do not infer Worldwide from an unreadable restriction.
-        out.append({
-            "source": "Himalayas (USD)",
-            "company": _source_text(it.get("companyName"), "Himalayas"),
-            "title": _source_text(it.get("title")),
-            "location": ", ".join(locs) if locs else "Worldwide",
-            "url": _source_text(it.get("applicationLink")) or _source_text(it.get("guid")),
-            "description": clean_description(_source_text(it.get("description"))),
-            "published_dt": None,
-        })
-    return out
+    return ("guid", guid) if guid else ("url", url), {
+        "source": "Himalayas (USD)",
+        "company": _source_text(row.get("companyName"), "Himalayas"),
+        "title": title,
+        "location": f"Remote - {', '.join(locs) if locs else 'Worldwide'}",
+        "url": url,
+        "description": clean_description(_source_text(row.get("description")) or _source_text(row.get("excerpt"))),
+        "published_dt": published,
+    }
 
 
-def fetch_linkedin(q, loc):
+def fetch_himalayas() -> SourceJobs:
+    limit = 20
+    return _collect_remote_feed("himalayas", "/jobs/api", {"limit": limit}, limit, _himalayas_posting)
+
+
+_LINKEDIN_BATCH_LIMIT = 2
+_LINKEDIN_TERMS_PER_BATCH = 4
+_LINKEDIN_PAGE_SIZE = 25
+_LINKEDIN_DETAIL_LIMIT = 6
+_LINKEDIN_VIEW_PATH = re.compile(r"/jobs/view/(?:[A-Za-z0-9._~%-]+-)?([0-9]{1,20})/?")
+
+
+def _linkedin_queries() -> tuple[str, ...]:
+    # Keep the existing first query; at most one more batch uses profile terms it missed.
+    queries = list(dict.fromkeys(q for q in cfg.LINKEDIN_BOOLEAN_QUERIES if q.strip()))[:_LINKEDIN_BATCH_LIMIT]
+    if len(queries) == 1:
+        terms = cfg.TITLE_KEYWORDS
+        already_queried = {" ".join(term.split()).casefold() for term in terms[:_LINKEDIN_TERMS_PER_BATCH]}
+        extra = [
+            term for term in workday_search_terms(terms[_LINKEDIN_TERMS_PER_BATCH:])
+            if term.casefold() not in already_queried and '"' not in term
+        ][:_LINKEDIN_TERMS_PER_BATCH]
+        if extra:
+            queries.append(" OR ".join(f'"{term}"' for term in extra))
+    return tuple(queries)
+
+
+def _linkedin_publication_date(raw: str) -> datetime | None:
+    # Only use a machine-readable timestamp on the card, not relative display text.
+    if not re.match(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|T)", raw):
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
     out = SourceJobs()
-    li_host = ".".join(["www", "linkedin", "com"])
-    query = urllib.parse.urlencode({"keywords": q, "location": loc, "f_WT": "2", "f_TPR": "r2592000", "start": 0})
-    url = f"{PROTO}{li_host}/jobs-guest/jobs/api/seeMoreJobPostings/search?{query}"
-    r = safe_get(url, timeout=15, ats="linkedin", allow_redirects=False)
-    if out.ok(r):
-        for card in re.findall(r"<li[^>]*>(.*?)</li>", r.text, re.S):
-            tm_m = re.search(r"base-search-card__title[^>]*>(.*?)</h3>", card, re.S)
-            cm_m = re.search(r"base-search-card__subtitle[^>]*>(.*?)</h4>", card, re.S)
-            um_m = re.search(r'href="([^"]*linkedin\.com/jobs/view/[^"?]+)', card)
-            if tm_m and cm_m and um_m:
-                out.append(
-                    {
-                        "source": "LinkedIn",
-                        "company": clean_html(cm_m.group(1)),
-                        "title": clean_html(tm_m.group(1)),
-                        "location": f"Remote - {loc}",
-                        "url": um_m.group(1),
-                        "description": f"{clean_html(tm_m.group(1))} {clean_html(cm_m.group(1))} Remote {loc}",
-                        "published_dt": None,
-                    }
-                )
+    origin = f"{PROTO}{ATS_API_HOSTS['linkedin']}"
+    guest = f"{origin}/jobs-guest/jobs/api"
+    queries = (q,) if isinstance(q, str) else q[:_LINKEDIN_BATCH_LIMIT]
+    cards: dict[str, dict] = {}
+    for keywords in queries:
+        for start in (0, _LINKEDIN_PAGE_SIZE):
+            query = urllib.parse.urlencode({
+                "keywords": keywords, "location": loc, "f_WT": "2", "f_TPR": "r2592000", "start": start,
+            })
+            r = safe_get(
+                f"{guest}/seeMoreJobPostings/search?{query}", ats="linkedin", allow_redirects=False, max_retries=1,
+            )
+            if r is not None and r.status_code == 204:
+                break  # No more results for this query.
+            if not out.ok(r):
+                return out  # Preserve earlier cards; do not make more requests on a failed listing.
+            listing = BeautifulSoup(r.text, "html.parser")
+            listing_cards = listing.select("li:has(.base-search-card__title)", limit=_LINKEDIN_PAGE_SIZE)
+            if not listing_cards:
+                if r.text.strip():
+                    # A nonempty unexpected document may be a login or access challenge.
+                    out.errors += 1
+                    return out
+                break
+            for card in listing_cards:
+                title_node = card.select_one(".base-search-card__title")
+                company_node = card.select_one(".base-search-card__subtitle")
+                link_node = card.select_one("a.base-card__full-link[href], a[href*='/jobs/view/']")
+                if not title_node or not company_node or not link_node:
+                    continue
+                title = title_node.get_text(" ", strip=True)
+                company = company_node.get_text(" ", strip=True)
+                href = str(link_node.get("href", ""))
+                try:
+                    canonical, _, _ = https_target(
+                        origin + href if href.startswith("/jobs/view/") else href,
+                        lambda host: is_ats_host("linkedin", host),
+                    )
+                except OutboundPolicyError:
+                    continue
+                match = _LINKEDIN_VIEW_PATH.fullmatch(urllib.parse.urlsplit(canonical).path)
+                if not title or not company or not match:
+                    continue
+                job_id = match[1]
+                date_node = card.select_one("time[datetime]")
+                published = _linkedin_publication_date(str(date_node.get("datetime", ""))) if date_node else None
+                if job_id in cards:
+                    if cards[job_id]["published_dt"] is None:
+                        cards[job_id]["published_dt"] = published
+                    continue
+                location_node = card.select_one(".job-search-card__location")
+                card_location = location_node.get_text(" ", strip=True) if location_node else ""
+                location = f"Remote - {card_location or loc}"
+                cards[job_id] = job = {
+                    "source": "LinkedIn",
+                    "company": company,
+                    "title": title,
+                    "location": location,
+                    "url": f"{origin}/jobs/view/{job_id}",
+                    "description": f"{title} {company} {location}",
+                    "published_dt": published,
+                }
+                out.append(job)
+
+    detail_attempts = 0
+    for job_id, job in cards.items():
+        if detail_attempts >= _LINKEDIN_DETAIL_LIMIT:
+            break
+        title_reason = cfg.title_rejection_reason(_source_text(job["title"]))
+        if title_reason is not None or not is_within_max_age(job["published_dt"]):
+            continue
+        detail_attempts += 1
+        r = safe_get(
+            f"{guest}/jobPosting/{job_id}", timeout=10, ats="linkedin", allow_redirects=False, max_retries=1,
+        )
+        if not out.ok(r):
+            # Only a missing or expired job is local to this detail. Rate limits,
+            # redirects, access denials and other failures end the LinkedIn task.
+            if r is None or r.status_code not in (404, 410):
+                break
+            continue
+        detail = BeautifulSoup(r.text, "html.parser")
+        description_node = detail.select_one(".show-more-less-html__markup")
+        if description_node is None:
+            out.errors += 1
+            break  # An unexpected page could be an access challenge.
+        description = _parsed_description(description_node)
+        if description:
+            job["description"] = description
     return out
 
 
@@ -1129,22 +1652,26 @@ def iter_source_tasks(prof):
         for company in cfg.ATS_BOARDS.get(key, []):
             yield label, fetch, (company,)
     workday_terms = workday_search_terms(cfg.TITLE_KEYWORDS)
-    for endpoint in cfg.WORKDAY_ENDPOINTS:
-        for search_text in workday_terms:
-            yield "Workday", fetch_workday, (endpoint, search_text)
+    if workday_terms:
+        for endpoint in cfg.WORKDAY_ENDPOINTS:
+            yield "Workday", fetch_workday, (endpoint, workday_terms)
     for label, fetch, inputs in (
         ("SmartRecruiters", fetch_smartrecruiters, cfg.SMARTRECRUITERS_COMPANIES),
-        ("Gupy", fetch_gupy, cfg.GUPY_SHORT_QUERIES),
     ):
         for value in inputs:
             yield label, fetch, (value,)
+    if cfg.GUPY_SHORT_QUERIES:
+        yield "Gupy", fetch_gupy, (tuple(cfg.GUPY_SHORT_QUERIES),)
     yield "RemoteOK", fetch_remoteok, ()
     yield "WeWorkRemotely", fetch_weworkremotely, ()
     yield "Jobicy LATAM", fetch_jobicy, ()
     yield "Remotive (USD)", fetch_remotive, ()
     yield "Himalayas (USD)", fetch_himalayas, ()
-    for query in cfg.LINKEDIN_BOOLEAN_QUERIES:
-        yield "LinkedIn", fetch_linkedin, (query, prof.get("target_region") or "Brazil")
+    linkedin_queries = _linkedin_queries()
+    if linkedin_queries:
+        # One task shares the detail budget and stops all job queries on an access block.
+        linkedin_query = linkedin_queries[0] if len(linkedin_queries) == 1 else linkedin_queries
+        yield "LinkedIn", fetch_linkedin, (linkedin_query, prof.get("target_region") or "Brazil")
 
 
 def collect_sources(prof):
@@ -1168,6 +1695,11 @@ def collect_sources(prof):
                 continue
             valid = [j for j in jobs if isinstance(j, dict)]
             errors = len(jobs) - len(valid) + (jobs.errors if isinstance(jobs, SourceJobs) else 0)
+            if isinstance(jobs, SourceJobs) and jobs.pagination_stop:
+                logger.info(
+                    "[SOURCE] %s: %d listing pages, %d postings, pagination stopped: %s",
+                    label, jobs.pages, len(valid), jobs.pagination_stop,
+                )
             if errors:
                 logger.warning("[SOURCE] %s encountered %d errors", label, errors)
             health[label]["errors"] += errors

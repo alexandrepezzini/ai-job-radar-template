@@ -39,6 +39,7 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LINKEDIN_POST_LEADS: ${{ vars.LINKEDIN_POST_LEADS }}
           GITHUB_TOKEN: ${{ github.token }}
         run: python weekly_audit.py
       - name: Persist audit results
