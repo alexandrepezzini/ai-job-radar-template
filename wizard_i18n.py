@@ -170,11 +170,12 @@ _COPY = {
     "copy": ("Copy Markdown", "Copiar Markdown", "Copiar Markdown"),
     "role_search": ("Find more roles", "Buscar mais cargos", "Buscar más puestos"),
     "role_search_help": (
-        "Check four public feeds and suggest up to 20 roles based on your skills. Nothing is saved or sent to Gemini.",
-        "Consulte quatro feeds públicos e veja até 20 cargos sugeridos pelas suas competências. "
-        "Nada é salvo ou enviado ao Gemini.",
-        "Consulta cuatro feeds públicos y recibe hasta 20 sugerencias según tus habilidades. "
-        "No se guarda ni se envía nada a Gemini.",
+        "Check four public feeds for up to 20 roles. The wizard uses your résumé locally. "
+        "No GitHub token is required. This preview does not publish or send your résumé to Gemini.",
+        "Consulte quatro feeds públicos para encontrar até 20 cargos. O wizard usa seu currículo localmente. "
+        "Não é preciso um token do GitHub. A prévia não publica nem envia seu currículo ao Gemini.",
+        "Consulta cuatro feeds públicos para encontrar hasta 20 puestos. El asistente usa tu currículum localmente. "
+        "No necesitas un token de GitHub. La vista previa no publica ni envía tu currículum a Gemini.",
     ),
     "role_search_busy": (
         "Checking public feeds…", "Consultando feeds públicos…", "Consultando feeds públicos…",
@@ -193,6 +194,12 @@ _COPY = {
         "Could not complete the preview.",
         "Não foi possível concluir a prévia.",
         "No se pudo completar la vista previa.",
+    ),
+    "role_search_select_all": ("Select all", "Selecionar todos", "Seleccionar todos"),
+    "role_search_all_selected": (
+        "All suggested roles selected.",
+        "Todos os cargos sugeridos foram selecionados.",
+        "Se seleccionaron todos los puestos sugeridos.",
     ),
     "role_search_add": ("Add selected roles", "Adicionar selecionados", "Añadir selección"),
     "role_search_added": ("Role list updated.", "Lista de cargos atualizada.", "Lista de puestos actualizada."),
