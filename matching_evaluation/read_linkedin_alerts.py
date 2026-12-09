@@ -19,7 +19,7 @@ MAX_EML_BYTES = 5 * 1024 * 1024
 MAX_TITLE_LENGTH = 160
 _MAX_LABEL_CHARS = 512
 _HOSTS = {"www.linkedin.com", "linkedin.com"}
-_JOB_PATH = re.compile(r"/jobs/view/(?:[A-Za-z0-9][A-Za-z0-9._-]*-)?([0-9]{1,20})/?")
+_JOB_PATH = re.compile(r"/(?:comm/)?jobs/view/(?:[A-Za-z0-9][A-Za-z0-9._-]*-)?([0-9]{1,20})/?")
 _GENERIC_LABEL = re.compile(
     r"(?:view|see|show|browse|find|explore|open)\s+"
     r"(?:this|all|more|jobs?|roles?|positions?|opportunit(?:y|ies)|details|listings?|on linkedin)\b.*|"

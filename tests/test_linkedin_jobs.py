@@ -79,6 +79,18 @@ class LinkedInJobsTests(unittest.TestCase):
             self.assertFalse(call.kwargs["allow_redirects"])
             self.assertEqual(call.kwargs["max_retries"], 1)
 
+    def test_accepts_email_style_card_paths_without_requesting_the_original_links(self) -> None:
+        cards = (
+            card(12, "Sales Manager", href=f"{ORIGIN}/comm/jobs/view/12?trk=fixture")
+            + card(12, "Sales Manager")
+            + card(13, "Sales Manager", href="/comm/jobs/view/13?trk=fixture")
+            + card(14, "Sales Manager", href="https://linkedin.com.evil.test/comm/jobs/view/14")
+        )
+        with patch.object(jm, "safe_get", side_effect=[response(cards), response(status=204)]) as get:
+            jobs = jm.fetch_linkedin("platform", "India")
+        self.assertEqual([job["url"] for job in jobs], [f"{ORIGIN}/jobs/view/12", f"{ORIGIN}/jobs/view/13"])
+        self.assertEqual(get.call_count, 2)
+
     def test_rejects_bad_card_links_and_does_not_infer_dates(self):
         links = [
             "https://www.linkedin.com.evil.test/jobs/view/101",
