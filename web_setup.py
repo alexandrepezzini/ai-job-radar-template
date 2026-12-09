@@ -381,7 +381,13 @@ function updateLinkedInAlertLinks(){
   url.searchParams.set('f_WT','2');
   for(const suffix of ['','-saved']){
     byId('linkedin-alert'+suffix).hidden=!roles.length;
-    byId('linkedin-alert-roles'+suffix).textContent=roles.join(', ');
+    const list=byId('linkedin-alert-roles'+suffix);
+    list.replaceChildren();
+    for(const title of roles){
+      const item=document.createElement('li');
+      item.textContent=title;
+      list.append(item);
+    }
     const link=byId('linkedin-alert-link'+suffix);
     if(roles.length)link.href=url.href;
     else link.removeAttribute('href');
@@ -663,6 +669,7 @@ input,select,textarea{{width:100%;min-height:24px;padding:10px;margin-top:6px;bo
 .nav{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:22px}}
 button,a.sec{{min-height:24px;min-width:24px;padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font:600 1rem system-ui;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec,a.sec{{background:#e2e8f0;color:var(--text)}}
 a.sec{{display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none}}#linkedin-alert{{margin-top:10px}}
+.linkedin-roles{{margin-block:2px 1em;padding-inline-start:1.5em;overflow-wrap:anywhere}}
 .check{{display:flex;gap:8px;align-items:flex-start;min-height:24px;cursor:pointer}}.check input{{width:24px;height:24px;margin:0;flex:none}}
 .warn{{background:#fef3c7;border-left:4px solid #b45309;padding:10px 12px;border-radius:6px;font-size:.9rem;margin-bottom:14px}}.ok-box{{background:#dcfce7;border-left:4px solid #15803d;padding:10px 12px;border-radius:6px;font-size:.88rem;margin-bottom:10px}}
 .status{{font-weight:600;color:var(--navy)}}.error{{font-weight:600;color:#b91c1c}}.status:not(:empty),.error:not(:empty){{margin-bottom:12px}}
@@ -724,12 +731,6 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <p class="hint" id="role-search-help" {copy_attrs('role_search_help')}></p>
 <button type="button" class="sec" id="btn-role-search"
         aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
-<div id="linkedin-alert" hidden>
-  <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
-     aria-describedby="linkedin-alert-hint linkedin-alert-roles" {copy_attrs('linkedin_alert_link')}></a>
-  <p class="hint" id="linkedin-alert-hint" {copy_attrs('linkedin_alert_hint')}></p>
-  <p class="hint" id="linkedin-alert-roles"></p>
-</div>
 <section id="role-search-results" hidden>
   <p class="hint" id="role-search-sources"></p>
   <p class="hint" id="role-search-partial" {copy_attrs('role_search_partial')} hidden></p>
@@ -738,6 +739,14 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
           {copy_attrs('role_search_select_all')} hidden></button>
   <button type="button" id="btn-role-add" {copy_attrs('role_search_add')} hidden></button>
 </section>
+<div id="linkedin-alert" hidden>
+  <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
+     aria-describedby="linkedin-alert-hint linkedin-alert-roles-label linkedin-alert-roles"
+     {copy_attrs('linkedin_alert_link')}></a>
+  <p class="hint" id="linkedin-alert-hint" {copy_attrs('linkedin_alert_hint')}></p>
+  <div class="hint"><strong id="linkedin-alert-roles-label" {copy_attrs('linkedin_alert_roles_label')}></strong></div>
+  <ul class="hint linkedin-roles" id="linkedin-alert-roles" aria-labelledby="linkedin-alert-roles-label"></ul>
+</div>
 <div class="nav"><button type="button" class="sec" id="btn-p1" {copy_attrs('prev')}</button><button type="button" id="btn-n3" {copy_attrs('next3')}</button></div></fieldset>
 <fieldset id="step-3" hidden><legend id="leg-3" tabindex="-1" {copy_attrs('s3')}</legend>
 <label for="channel" id="lbl-chan" {copy_attrs('chan')}</label>
@@ -772,9 +781,10 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 </form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2>
 <div id="linkedin-alert-saved" hidden>
   <p class="hint" id="linkedin-alert-hint-saved" {copy_attrs('linkedin_alert_hint')}></p>
-  <p id="linkedin-alert-roles-saved"></p>
+  <div><strong id="linkedin-alert-roles-label-saved" {copy_attrs('linkedin_alert_roles_label')}></strong></div>
+  <ul class="linkedin-roles" id="linkedin-alert-roles-saved" aria-labelledby="linkedin-alert-roles-label-saved"></ul>
   <a id="linkedin-alert-link-saved" target="_blank" rel="noopener noreferrer"
-     aria-describedby="linkedin-alert-hint-saved linkedin-alert-roles-saved"
+     aria-describedby="linkedin-alert-hint-saved linkedin-alert-roles-label-saved linkedin-alert-roles-saved"
      {copy_attrs('linkedin_alert_link')}></a>
 </div></section>
 <footer><span id="ui-credits" {copy_attrs('credits')}</span> (<a href="{cc_url}" target="_blank" rel="noopener" {copy_attrs('license')}</a>)</footer></main>{js_ready}</body></html>"""  # noqa: S608  # nosec B608
