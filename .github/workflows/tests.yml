@@ -31,7 +31,7 @@ jobs:
       - run: python -m py_compile *.py scripts/*.py tests/*.py
       - run: ruff check .
       - run: mypy .
-      - run: bandit -c pyproject.toml -r . -ll
+      - run: bandit -c pyproject.toml -r .
       - run: pip-audit --disable-pip --no-deps --require-hashes -r requirements.lock
       - name: Test the offline matching evaluator
         run: python -B -m unittest discover -s matching_evaluation -v
