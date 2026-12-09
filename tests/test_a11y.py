@@ -6,6 +6,7 @@ import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from web_setup import SetupServer
 
@@ -14,6 +15,98 @@ AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class WizardAccessibilityTests(unittest.TestCase):
+    def test_role_discovery_preserves_selection_and_updates_linkedin_search(self) -> None:
+        from playwright.sync_api import Route, expect, sync_playwright
+
+        with (
+            SetupServer(("127.0.0.1", 0)) as server,
+            patch("web_setup._read_saved_profile", return_value={}),
+            sync_playwright() as playwright,
+        ):
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                browser = playwright.chromium.launch()
+                try:
+                    page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
+                    page.route("**/*", lambda route: (
+                        route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
+                    ))
+                    page.route(f"{origin}/preview-roles", lambda route: route.fulfill(
+                        json={"roles": ["Support Engineer"], "summary": ""},
+                    ))
+                    pending: list[Route] = []
+
+                    def hold_discovery(route: Route) -> None:
+                        pending.append(route)
+
+                    page.route(f"{origin}/discover-roles", hold_discovery)
+                    page.goto(f"{origin}/?token={server.setup_token}")
+                    page.locator("#lang-sel").select_option("pt-BR")
+                    page.locator("#cv_file").set_input_files({
+                        "name": "fixture.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n",
+                    })
+                    page.locator("#btn-n2").click()
+                    search = page.get_by_role("button", name="Buscar mais cargos")
+                    titles = page.locator("#titles")
+                    results = page.locator("#role-search-results")
+                    status = page.get_by_role("status")
+                    href = page.locator("#linkedin-alert-link")
+                    page.locator("#geo").fill("Brazil")
+                    expect(titles).to_have_value("Support Engineer")
+                    search.press("Enter")
+                    busy = page.locator("#btn-role-search")
+                    expect(busy).to_be_disabled()
+                    expect(busy).to_have_attribute("aria-busy", "true")
+                    expect(status).to_have_text("Consultando feeds públicos…")
+                    self.assertEqual(len(pending), 1)
+                    pending.pop().fulfill(json={
+                        "suggestions": [
+                            {"title": title, "company": "Example Co", "location": "Brazil", "skills": ["api"],
+                             "gaps": []}
+                            for title in ("Solutions Support Engineer", "Developer Support Engineer")
+                        ],
+                        "sources": [{"name": "Example feed", "jobs": 2, "status": "partial"}],
+                    })
+                    expect(busy).to_be_enabled()
+                    self.assertIsNone(busy.get_attribute("aria-busy"))
+                    expect(results).to_be_visible()
+                    expect(page.locator("#role-search-partial")).to_be_visible()
+                    expect(status).to_have_text("Selecione os cargos que deseja adicionar.")
+                    page.get_by_role("button", name="Selecionar todos").press("Enter")
+                    expect(results.get_by_role("checkbox", checked=True)).to_have_count(2)
+                    expect(titles).to_have_value("Support Engineer")
+                    results.get_by_role("checkbox", name="Developer Support Engineer", exact=False).press("Space")
+                    page.get_by_role("button", name="Adicionar selecionados").press("Enter")
+                    expect(titles).to_have_value("Support Engineer, Solutions Support Engineer")
+                    expect(page.locator("#linkedin-alert-roles li")).to_have_text([
+                        "Support Engineer", "Solutions Support Engineer",
+                    ])
+                    parsed = urlsplit(href.get_attribute("href") or "")
+                    self.assertEqual((parsed.scheme, parsed.hostname, parsed.path), (
+                        "https", "www.linkedin.com", "/jobs/search/",
+                    ))
+                    self.assertEqual(parse_qs(parsed.query), {
+                        "keywords": ['"Support Engineer" OR "Solutions Support Engineer"'],
+                        "location": ["Brazil"], "f_WT": ["2"],
+                    })
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+                    search.press("Enter")
+                    expect(busy).to_be_disabled()
+                    self.assertEqual(len(pending), 1)
+                    pending.pop().fulfill(status=503, json={})
+                    expect(page.get_by_role("alert")).to_have_text("Não foi possível concluir a prévia.")
+                    expect(results).to_be_hidden()
+                    expect(results.get_by_role("checkbox", include_hidden=True)).to_have_count(0)
+                    expect(titles).to_have_value("Support Engineer, Solutions Support Engineer")
+                    expect(busy).to_be_enabled()
+                finally:
+                    browser.close()
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
+
     def test_wizard_steps_and_locales(self) -> None:
         from playwright.sync_api import expect, sync_playwright
 
