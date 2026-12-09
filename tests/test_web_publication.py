@@ -29,7 +29,11 @@ class WebPublicationTests(unittest.TestCase):
         self.verify_secrets = stack.enter_context(patch.object(web_setup, "verify_private_repo_guard"))
         self.push = stack.enter_context(patch.object(web_setup, "push_secrets_and_trigger"))
         self.draft = stack.enter_context(
-            patch.object(web_setup, "generate_ats_resume_suggestion", return_value=(True, "Draft ready", "draft-only fixture"))
+            patch.object(
+                web_setup,
+                "generate_ats_resume_suggestion",
+                return_value=(True, "Draft ready", "draft-only fixture"),
+            )
         )
         for name in ("update_schedule_cron", "toggle_audit_schedule", "test_telegram", "test_email"):
             stack.enter_context(patch.object(web_setup, name))
