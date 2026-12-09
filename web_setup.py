@@ -262,7 +262,15 @@ function updateProg(n){
   byId('pbar').setAttribute('aria-valuenow',pct);
   byId('pbar').setAttribute('aria-valuetext',byId('step-label').textContent+', '+byId('pct-label').textContent);
 }
+let finalGeminiKeyEdited=false;
+function carryGeminiKey(){
+  if(finalGeminiKeyEdited)return;
+  const key=byId('quick_gemini_key').value.trim();
+  byId('gemini_key').value=key;
+  byId('gemini-key-carried').hidden=!key;
+}
 function showStep(n,focusHeading=true){
+  if(n===3)carryGeminiKey();
   CUR_STEP=n;
   for(const i of [1,2,3])byId('step-'+i).hidden=i!==n;
   updateProg(n);
@@ -341,6 +349,7 @@ async function onSaveSubmit(event){
   startOperation(button,'saving');
   try{
     const formData=new FormData(form);
+    if(!byId('gemini_opt_in').checked)formData.delete('gemini_key');
     byId('github_pat').value='';
     resetPublication();
     const res=await setupPost('/',formData);
@@ -352,6 +361,7 @@ async function onSaveSubmit(event){
       data.details=Array.from(summary.querySelectorAll('div > p'),p=>p.textContent);
     }
     announce(null);
+    for(const id of ['quick_gemini_key','gemini_key'])byId(id).value='';
     form.hidden=true;
     langSelect.disabled=true;
     byId('progress').hidden=true;
@@ -371,6 +381,10 @@ async function onSaveSubmit(event){
   finally{endOperation();}
 }
 langSelect.addEventListener('change',()=>{setLang(langSelect.value);renderPublicationTarget();});
+byId('gemini_key').addEventListener('input',()=>{
+  finalGeminiKeyEdited=true;
+  byId('gemini-key-carried').hidden=true;
+});
 byId('github_pat').addEventListener('input',resetPublication);
 byId('btn-publication-target').addEventListener('click',lookupPublicationTarget);
 byId('publish_profile').addEventListener('change',event=>{
@@ -603,7 +617,8 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <label class="check" for="gemini_opt_in"><input type="checkbox" id="gemini_opt_in" name="{GEMINI_OPT_IN_FIELD}" value="1" {'checked' if gem_active else ''} aria-describedby="h-gem"><span id="lbl-gem-consent" {copy_attrs('gem_consent')}</span></label>
 <label for="gemini_key" id="lbl-gem" {copy_attrs('gem')}</label>
 <span class="hint" id="h-gem" {copy_attrs('h_gem')}</span>
-<input id="gemini_key" name="gemini_key" type="password" data-placeholder="key_placeholder" placeholder="{text('key_placeholder')}" spellcheck="false" aria-describedby="h-gem">
+<input id="gemini_key" name="gemini_key" type="password" data-placeholder="key_placeholder" placeholder="{text('key_placeholder')}" spellcheck="false" aria-describedby="h-gem gemini-key-carried" autocomplete="off">
+<p class="hint" id="gemini-key-carried" {copy_attrs('gemini_key_carried')} hidden></p>
 <label for="github_pat" id="lbl-pat" {copy_attrs('pat_label')}</label>
 <span class="hint" id="h-pat" {copy_attrs('pat_hint')}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">

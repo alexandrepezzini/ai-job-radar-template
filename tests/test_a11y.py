@@ -61,6 +61,9 @@ class WizardAccessibilityTests(unittest.TestCase):
                     fixture = Path(temp) / "fixture.pdf"
                     fixture.write_bytes(b"%PDF-1.4\n%%EOF\n")
                     page.locator("#cv_file").set_input_files(fixture)
+                    fixture_value = "synthetic-gemini-value"
+                    page.locator("details", has=page.locator("#quick_gemini_key")).locator("summary").click()
+                    page.locator("#quick_gemini_key").fill(fixture_value)
                     for locale, lang in locales.items():
                         page.locator("#lang-sel").select_option(locale)
                         self.assertEqual(page.locator("html").get_attribute("lang"), lang)
@@ -77,9 +80,20 @@ class WizardAccessibilityTests(unittest.TestCase):
                             elif step == 2:
                                 page.locator("#geo").fill("Brazil")
                                 page.locator("#btn-n3").click()
+                        self.assertEqual(page.locator("#gemini_key").input_value(), fixture_value)
+                        self.assertEqual(page.locator("#gemini_key").get_attribute("type"), "password")
+                        self.assertTrue(page.locator("#gemini-key-carried").is_visible())
+                        self.assertFalse(page.locator("#gemini_opt_in").is_checked())
                         page.locator("#btn-p2").click()
                         self.assertEqual(page.locator("#geo").input_value(), "Brazil")
                         page.locator("#btn-p1").click()
+                    page.locator("#btn-n2").click()
+                    page.locator("#btn-n3").click()
+                    page.locator("#gemini_key").clear()
+                    page.locator("#btn-p2").click()
+                    page.locator("#btn-n3").click()
+                    self.assertEqual(page.locator("#gemini_key").input_value(), "")
+                    self.assertTrue(page.locator("#gemini-key-carried").is_hidden())
                 finally:
                     browser.close()
             finally:
