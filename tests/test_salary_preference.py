@@ -71,7 +71,9 @@ class SalaryPreferenceTests(unittest.TestCase):
             dict(self.job, url="https://example.test/jobs/789", description="Linux. USD 6,000/month."),
             dict(self.job, url="https://example.test/jobs/999"),
         ]
-        scores = [{"fit_percent": score, "missing": []} for score in (75, 70, 65, 39)]
+        scores: list[dict[str, int | list[str]]] = [
+            {"fit_percent": score, "missing": []} for score in (75, 70, 65, 39)
+        ]
         with (
             patch.object(cfg, "MIN_FIT_PERCENT", 40),
             patch.object(cfg, "load_runtime_profile",
