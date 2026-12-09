@@ -661,7 +661,8 @@ label{{display:block;font-weight:600;margin-top:14px}}.hint{{display:block;font-
 input,select,textarea{{width:100%;min-height:24px;padding:10px;margin-top:6px;border:2px solid var(--border);border-radius:6px;font-size:1rem;box-sizing:border-box;background:#fff}}
 :focus-visible{{outline:3px solid #2563eb;outline-offset:2px}}[aria-invalid=true]{{border-color:#b91c1c}}
 .nav{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:22px}}
-button{{min-height:24px;min-width:24px;padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font-size:1rem;font-weight:600;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec{{background:#e2e8f0;color:var(--text)}}
+button,a.sec{{min-height:24px;min-width:24px;padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font:600 1rem system-ui;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec,a.sec{{background:#e2e8f0;color:var(--text)}}
+a.sec{{display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none}}#linkedin-alert{{margin-top:10px}}
 .check{{display:flex;gap:8px;align-items:flex-start;min-height:24px;cursor:pointer}}.check input{{width:24px;height:24px;margin:0;flex:none}}
 .warn{{background:#fef3c7;border-left:4px solid #b45309;padding:10px 12px;border-radius:6px;font-size:.9rem;margin-bottom:14px}}.ok-box{{background:#dcfce7;border-left:4px solid #15803d;padding:10px 12px;border-radius:6px;font-size:.88rem;margin-bottom:10px}}
 .status{{font-weight:600;color:var(--navy)}}.error{{font-weight:600;color:#b91c1c}}.status:not(:empty),.error:not(:empty){{margin-bottom:12px}}
@@ -707,12 +708,6 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <select id="career_preset" name="career_preset">{preset_options}</select>
 <label for="titles" id="lbl-roles" {copy_attrs('roles')}</label><input id="titles" name="titles" value="{titles_v}" data-placeholder="roles_placeholder" placeholder="{text('roles_placeholder')}">
 <label for="geo" id="lbl-geo" {copy_attrs('geo')}</label><span class="hint" id="h-geo" {copy_attrs('h_geo')}</span><input id="geo" name="geo" value="{geo_v}" aria-describedby="h-geo" required>
-<div id="linkedin-alert" hidden>
-  <p class="hint" id="linkedin-alert-hint" {copy_attrs('linkedin_alert_hint')}></p>
-  <p id="linkedin-alert-roles"></p>
-  <a id="linkedin-alert-link" target="_blank" rel="noopener noreferrer"
-     aria-describedby="linkedin-alert-hint linkedin-alert-roles" {copy_attrs('linkedin_alert_link')}></a>
-</div>
 <label for="freq" id="lbl-freq" {copy_attrs('freq')}</label>
 <select id="freq" name="freq">{freq_options}</select>
 <div class="grid2">
@@ -729,6 +724,12 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
 <p class="hint" id="role-search-help" {copy_attrs('role_search_help')}></p>
 <button type="button" class="sec" id="btn-role-search"
         aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
+<div id="linkedin-alert" hidden>
+  <a id="linkedin-alert-link" class="sec" target="_blank" rel="noopener noreferrer"
+     aria-describedby="linkedin-alert-hint linkedin-alert-roles" {copy_attrs('linkedin_alert_link')}></a>
+  <p class="hint" id="linkedin-alert-hint" {copy_attrs('linkedin_alert_hint')}></p>
+  <p class="hint" id="linkedin-alert-roles"></p>
+</div>
 <section id="role-search-results" hidden>
   <p class="hint" id="role-search-sources"></p>
   <p class="hint" id="role-search-partial" {copy_attrs('role_search_partial')} hidden></p>

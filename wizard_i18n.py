@@ -234,12 +234,18 @@ _COPY = {
         "Open job search on LinkedIn", "Abrir busca de vagas no LinkedIn", "Abrir búsqueda de vacantes en LinkedIn",
     ),
     "linkedin_alert_hint": (
-        "Opens LinkedIn with up to five roles and your region. Check the remote filter, then turn on Set alert. "
-        "LinkedIn sends alerts according to your LinkedIn notification settings.",
-        "Abre o LinkedIn com até cinco cargos e sua região. Confira o filtro remoto e ative Criar alerta. "
-        "O LinkedIn envia alertas de acordo com suas configurações de notificação.",
-        "Abre LinkedIn con hasta cinco puestos y tu región. Comprueba el filtro remoto y activa Crear alerta. "
-        "LinkedIn envía alertas según tu configuración de notificaciones.",
+        "This button opens a LinkedIn search with up to five roles and your region. It does not create an alert. "
+        "On LinkedIn, check the filters, turn on Set alert, and enable email notifications. "
+        "The radar does not request Gmail access or read your inbox. To test importing alerts, "
+        "download an alert email as an .eml file and use the offline reader.",
+        "Este botão abre uma busca no LinkedIn com até cinco cargos e sua região, mas não cria o alerta. "
+        "No LinkedIn, confira os filtros, ative Criar alerta e habilite as notificações por e-mail. "
+        "O radar não pede acesso ao Gmail nem lê sua caixa de entrada. Para testar a importação, "
+        "baixe um e-mail de alerta como arquivo .eml e use o leitor offline.",
+        "Este botón abre una búsqueda en LinkedIn con hasta cinco puestos y tu región, pero no crea la alerta. "
+        "En LinkedIn, revisa los filtros, activa Crear alerta y habilita las notificaciones por correo. "
+        "El radar no solicita acceso a Gmail ni lee tu bandeja de entrada. Para probar la importación, "
+        "descarga un correo de alerta como archivo .eml y usa el lector sin conexión.",
     ),
     "senior_only": (
         "Exclude junior, intern and entry-level roles",
