@@ -45,8 +45,9 @@ Export only job-alert messages you choose to review as local `.eml` files. From 
 python3.12 -B matching_evaluation/read_linkedin_alerts.py uploads/alert-1.eml uploads/alert-2.eml
 ```
 
-The reader deduplicates direct HTTPS LinkedIn job links by posting ID, strips tracking parameters, and includes a title
-only when the visible link label is usable. Tracked redirect URLs and plain-text-only messages are not read as job leads.
+The reader accepts HTTPS LinkedIn job paths under `/jobs/view/` and `/comm/jobs/view/`, deduplicates by posting ID,
+and rebuilds links without query parameters or fragments. A title is included only when the visible label is usable.
+Redirect wrappers and plain-text-only messages are not read as job leads.
 No mailbox permissions, requests, image loads, provider credentials, scores, or alert delivery are involved. The tool
 accepts files up to 5 MiB each. Treat the results as leads, not confirmed or currently active job listings.
 Keep exported emails and any results local. The default output is JSON printed to the terminal;

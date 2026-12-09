@@ -1628,7 +1628,7 @@ _LINKEDIN_BATCH_LIMIT = 2
 _LINKEDIN_TERMS_PER_BATCH = 4
 _LINKEDIN_PAGE_SIZE = 25
 _LINKEDIN_DETAIL_LIMIT = 6
-_LINKEDIN_VIEW_PATH = re.compile(r"/jobs/view/(?:[A-Za-z0-9._~%-]+-)?([0-9]{1,20})/?")
+_LINKEDIN_VIEW_PATH = re.compile(r"/(?:comm/)?jobs/view/(?:[A-Za-z0-9._~%-]+-)?([0-9]{1,20})/?")
 
 
 def _linkedin_queries() -> tuple[str, ...]:
@@ -1707,7 +1707,7 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
                 href = str(link_node.get("href", ""))
                 try:
                     canonical, _, _ = https_target(
-                        origin + href if href.startswith("/jobs/view/") else href,
+                        origin + href if href.startswith(("/jobs/view/", "/comm/jobs/view/")) else href,
                         lambda host: is_ats_host("linkedin", host),
                     )
                 except OutboundPolicyError:

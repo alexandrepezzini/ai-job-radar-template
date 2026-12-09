@@ -30,6 +30,19 @@ class LinkedInAlertReaderTests(unittest.TestCase):
             {'id': '456', 'title': None, 'url': 'https://www.linkedin.com/jobs/view/456'},
         ])
 
+    def test_email_job_paths_are_normalized_without_following_links(self) -> None:
+        data = message('''
+            <a href="https://www.linkedin.com/comm/jobs/view/123?trk=fixture">Support Engineer</a>
+            <a href="https://www.linkedin.com/jobs/view/123">Duplicate</a>
+            <a href="https://linkedin.com/comm/jobs/view/456?foo=bar#details">Platform Engineer</a>
+            <a href="https://linkedin.com.evil.test/comm/jobs/view/777">Lookalike</a>
+            <a href="https://linkedin.com/comm/redirect?url=https://linkedin.com/comm/jobs/view/888">Redirect</a>
+        ''')
+        self.assertEqual(reader.parse_eml(data), [
+            {'id': '123', 'title': 'Support Engineer', 'url': 'https://www.linkedin.com/jobs/view/123'},
+            {'id': '456', 'title': 'Platform Engineer', 'url': 'https://www.linkedin.com/jobs/view/456'},
+        ])
+
     def test_deduplicates_across_messages_and_fills_missing_title(self):
         link = 'https://www.linkedin.com/jobs/view/123'
         with patch.object(reader, '_read_eml', side_effect=[
