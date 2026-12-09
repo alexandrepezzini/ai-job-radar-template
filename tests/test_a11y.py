@@ -1,0 +1,101 @@
+"""Opt-in Chromium and axe-core checks for all wizard steps and locales."""
+
+import hashlib
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from web_setup import SetupServer
+
+AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
+
+
+@unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+class WizardAccessibilityTests(unittest.TestCase):
+    def test_wizard_steps_and_locales(self):
+        from playwright.sync_api import sync_playwright
+
+        self.assertTrue(AXE_PATH.is_file(), f"Missing verified axe-core asset: {AXE_PATH}")
+        axe_digest = hashlib.sha256(AXE_PATH.read_bytes()).hexdigest()
+        self.assertEqual(axe_digest, "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")
+        locales = {"en-US": "en", "pt-BR": "pt-BR", "es-MX": "es-MX"}
+        with (
+            SetupServer(("127.0.0.1", 0)) as server,
+            tempfile.TemporaryDirectory(prefix="tmp_rovo_a11y_", dir=Path.cwd()) as temp,
+            patch("web_setup._read_saved_profile", return_value={}),
+            sync_playwright() as playwright,
+        ):
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                browser = playwright.chromium.launch()
+                try:
+                    page = browser.new_page()
+                    page.route("**/*", lambda route: (
+                        route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
+                    ))
+                    page.route(f"{origin}/preview-roles", lambda route: route.fulfill(
+                        json={"roles": [], "summary": ""},
+                    ))
+                    # Supply the local axe bundle as a same-origin fixture for the wizard's strict CSP.
+                    axe_url = f"{origin}/test-axe-{axe_digest}.js"
+                    page.route(axe_url, lambda route: route.fulfill(
+                        path=str(AXE_PATH), content_type="application/javascript",
+                    ))
+                    page.goto(f"{origin}/?token={server.setup_token}")
+                    nonce = page.locator("script[nonce]").evaluate("script => script.nonce")
+                    page.evaluate("""async ({url, nonce}) => {
+                        await new Promise((resolve, reject) => {
+                            const script = document.createElement('script');
+                            script.src = url;
+                            script.nonce = nonce;
+                            script.onload = resolve;
+                            script.onerror = reject;
+                            document.head.append(script);
+                        });
+                    }""", {"url": axe_url, "nonce": nonce})
+                    fixture = Path(temp) / "fixture.pdf"
+                    fixture.write_bytes(b"%PDF-1.4\n%%EOF\n")
+                    page.locator("#cv_file").set_input_files(fixture)
+                    fixture_value = "synthetic-gemini-value"
+                    page.locator("details", has=page.locator("#quick_gemini_key")).locator("summary").click()
+                    page.locator("#quick_gemini_key").fill(fixture_value)
+                    for locale, lang in locales.items():
+                        page.locator("#lang-sel").select_option(locale)
+                        self.assertEqual(page.locator("html").get_attribute("lang"), lang)
+                        for step in (1, 2, 3):
+                            with self.subTest(locale=locale, step=step):
+                                page.locator(f"#step-{step}").wait_for(state="visible", timeout=5000)
+                                violations = page.evaluate("""async () => (await axe.run({runOnly: {
+                                    type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+                                }})).violations.filter(v => ['serious', 'critical'].includes(v.impact))
+                                    .map(v => ({id: v.id, nodes: v.nodes.map(n => n.target)}))""")
+                                self.assertEqual(violations, [])
+                            if step == 1:
+                                page.locator("#btn-n2").click()
+                            elif step == 2:
+                                page.locator("#geo").fill("Brazil")
+                                page.locator("#btn-n3").click()
+                        self.assertEqual(page.locator("#gemini_key").input_value(), fixture_value)
+                        self.assertEqual(page.locator("#gemini_key").get_attribute("type"), "password")
+                        self.assertTrue(page.locator("#gemini-key-carried").is_visible())
+                        self.assertFalse(page.locator("#gemini_opt_in").is_checked())
+                        page.locator("#btn-p2").click()
+                        self.assertEqual(page.locator("#geo").input_value(), "Brazil")
+                        page.locator("#btn-p1").click()
+                    page.locator("#btn-n2").click()
+                    page.locator("#btn-n3").click()
+                    page.locator("#gemini_key").clear()
+                    page.locator("#btn-p2").click()
+                    page.locator("#btn-n3").click()
+                    self.assertEqual(page.locator("#gemini_key").input_value(), "")
+                    self.assertTrue(page.locator("#gemini-key-carried").is_hidden())
+                finally:
+                    browser.close()
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
