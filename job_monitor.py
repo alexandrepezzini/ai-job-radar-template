@@ -48,8 +48,7 @@ ATS_API_HOSTS = {
 }
 WORKDAY_HOSTS = frozenset({
     "kyndryl.wd5.myworkdayjobs.com",
-    "servicenow.wd1.myworkdayjobs.com",
-    "paloaltonetworks.wd1.myworkdayjobs.com",
+    "paloaltonetworks.wd5.myworkdayjobs.com",
 })
 _SERVICE_HOSTS = WORKDAY_HOSTS | {"api.telegram.org", "generativelanguage.googleapis.com"}
 # Separate content fetching from the exact policy for application POSTs.
@@ -110,11 +109,7 @@ def safe_get(
             if wait > 0:
                 time.sleep(wait)
             _DOMAIN_LAST_CALL[host] = time.monotonic()
-        req_headers = {}
-        if ats == "linkedin":
-            # Preserve the existing source behavior pending the owner's decision.
-            req_headers["User-Agent"] = random.choice(cfg.USER_AGENTS)  # noqa: S311
-        req_headers.update(headers or {})
+        req_headers = headers or {}
         backoff = min(15.0, (2**attempt) * 4.0)
         try:
             r = _PUBLIC_CLIENT.get(
@@ -438,12 +433,12 @@ def _region_names(target_region: str | None) -> set[str]:
 
 def passes_mandatory_filters(
     title: str, location: str | None, description: str | None, *, target_region: str | None = None,
-    now: datetime | None = None,
+    now: datetime | None = None, skip_role_scope: bool = False,
 ) -> tuple[bool, str]:
     tl, ll, dl = title.lower(), _normalized_text(location or ""), (description or "").lower()
     regions = _region_names(target_region)
     title_reason = cfg.title_rejection_reason(title)
-    if title_reason is not None:
+    if title_reason is not None and not (skip_role_scope and title_reason == "Outside target role scope"):
         return False, title_reason
     if cfg.TECH_ANCHORS and not any(skill_pattern(ta).search(description or "") for ta in cfg.TECH_ANCHORS):
         return False, "Missing domain technical anchors"
@@ -821,10 +816,18 @@ def fetch_workday(ep, search_text: str = ""):
             timeout=15,
             host_policy=WORKDAY_HOSTS.__contains__,
         )
-    except (requests.RequestException, OSError):
+    except (requests.RequestException, OSError) as exc:
+        logger.warning("[Workday] %s request failed (%s)", ep["company"], type(exc).__name__)
         out.errors += 1
         return out
-    for it in out.json_rows(r, "jobPostings"):
+    if r.status_code != 200:
+        logger.warning("[Workday] %s returned HTTP %d", ep["company"], r.status_code)
+        out.errors += 1
+        return out
+    rows = list(out.json_rows(r, "jobPostings"))
+    if out.errors:
+        logger.warning("[Workday] %s returned unexpected posting data", ep["company"])
+    for it in rows:
         title = _source_text(it.get("title"))
         location = _source_text(it.get("locationsText"))
         path = _source_text(it.get("externalPath"))
@@ -840,33 +843,190 @@ def fetch_workday(ep, search_text: str = ""):
     return out
 
 
-def fetch_gupy(q):
+_GUPY_PORTAL = ".".join(["portal", "gupy", "io"])
+_GUPY_JOB_PATH = re.compile(r"/jobs?/[A-Za-z0-9_=+-]+/?")
+_GUPY_ABSOLUTE_LINK = re.compile(r"""(?:^|[\s\"'<>])(?P<url>https://[^\s\"'<>\\]+)""")
+_GUPY_RESULTS_PER_QUERY = 20
+_GUPY_DETAIL_LIMIT = 12
+
+
+def _gupy_job_url(raw: str) -> str:
+    try:
+        canonical, _, _ = https_target(raw, lambda host: is_ats_host("gupy", host))
+    except OutboundPolicyError:
+        return ""
+    url = urllib.parse.urlsplit(canonical)
+    if not _GUPY_JOB_PATH.fullmatch(url.path):
+        return ""
+    return url._replace(path=url.path.rstrip("/"), query="").geturl()
+
+
+def _gupy_json_objects(raw: str):
+    try:
+        stack = [json.loads(raw)]
+    except (ValueError, RecursionError):
+        return
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            yield item
+            stack.extend(reversed(item.values()))
+        elif isinstance(item, list):
+            stack.extend(reversed(item))
+
+
+def _gupy_description(raw: str) -> str:
+    return _parsed_description(BeautifulSoup(html_lib.unescape(raw), "html.parser"))[:12000] if raw else ""
+
+
+def _gupy_mode(row: dict) -> str:
+    mode = _normalized_text(_source_text(row.get("workplaceType") or row.get("jobLocationType")))
+    if mode in {"hybrid", "hibrido"}:
+        return "Hybrid"
+    if mode in {"on-site", "onsite", "on site", "presencial"} or row.get("isRemoteWork") is False:
+        return "On-site"
+    if mode in {"remote", "remoto", "telecommute"} or row.get("isRemoteWork") is True:
+        return "Remote"
+    return ""
+
+
+def _gupy_region(row: dict) -> str:
+    region = clean_html(_source_text(row.get("location")))
+    if region:
+        return region
+    country = row.get("country")
+    country = country.get("name") if isinstance(country, dict) else country
+    country = _source_text(country)
+    if country.upper() == "BR":
+        country = "Brazil"
+    return ", ".join(dict.fromkeys(filter(None, (
+        clean_html(_source_text(row.get("city"))), clean_html(_source_text(row.get("state"))), clean_html(country),
+    ))))
+
+
+def _gupy_posted(raw: str) -> datetime | None:
+    if re.match(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|T)", raw):
+        try:
+            return datetime.fromisoformat(raw)
+        except ValueError:
+            pass
+    return None
+
+
+def _gupy_listing(soup: BeautifulSoup, html: str):
+    script = soup.find("script", id="__NEXT_DATA__")
+    if script is not None:
+        for row in _gupy_json_objects(script.get_text()):
+            url = _gupy_job_url(_source_text(row.get("jobUrl")))
+            title = clean_html(_source_text(row.get("name")))
+            if url and title:
+                yield url, {
+                    "title": title, "company": clean_html(_source_text(row.get("careerPageName"))),
+                    "mode": _gupy_mode(row), "region": _gupy_region(row),
+                    "description": _gupy_description(_source_text(row.get("description"))),
+                    "published_dt": next((
+                        posted for field in ("publishedDate", "publishedAt", "datePosted")
+                        if (posted := _gupy_posted(_source_text(row.get(field)))) is not None
+                    ), None),
+                }
+    # Recover links even when some SSR cards exist. Validate the entire href, not a matching substring.
+    found_anchor = False
+    for link in soup.find_all("a", href=True):
+        url = _gupy_job_url(str(link["href"]))
+        if url:
+            found_anchor = True
+            yield url, {}
+    if not found_anchor:
+        for match in _GUPY_ABSOLUTE_LINK.finditer(html):
+            url = _gupy_job_url(html_lib.unescape(match["url"]))
+            if url:
+                yield url, {}
+
+
+def _gupy_detail(soup: BeautifulSoup, url: str) -> dict:
+    detail: dict = {}
+    for script in soup.find_all("script", type="application/ld+json"):
+        for row in _gupy_json_objects(script.get_text()):
+            kind = row.get("@type")
+            if kind != "JobPosting" and not (isinstance(kind, list) and "JobPosting" in kind):
+                continue
+            if "url" in row and _gupy_job_url(_source_text(row["url"])) != url:
+                continue
+            org = _source_object(row.get("hiringOrganization"))
+            locations = row.get("jobLocation")
+            addresses = [_source_object(place.get("address")) for place in (
+                locations if isinstance(locations, list) else [locations]
+            ) if isinstance(place, dict)]
+            requirements = row.get("applicantLocationRequirements")
+            areas = requirements if isinstance(requirements, list) else [requirements]
+            regions = [clean_html(_source_text(area.get("name"))) for area in areas if isinstance(area, dict)]
+            if not any(regions):
+                regions = [_gupy_region({
+                    "city": addr.get("addressLocality"), "state": addr.get("addressRegion"),
+                    "country": addr.get("addressCountry"),
+                }) for addr in addresses]
+            detail = {
+                "title": clean_html(_source_text(row.get("title"))),
+                "company": clean_html(_source_text(org.get("name"))),
+                "mode": _gupy_mode(row), "region": " / ".join(dict.fromkeys(filter(None, regions))),
+                "description": _gupy_description(_source_text(row.get("description"))),
+                "published_dt": _gupy_posted(_source_text(row.get("datePosted"))),
+            }
+            break
+        if detail:
+            break
+    h1 = soup.find("h1")
+    if not detail.get("title") and h1:
+        detail["title"] = clean_html(h1.get_text(" "))
+    if not detail.get("description"):
+        # Prefer the posting body; the full visible page is a last-resort legacy fallback.
+        body = soup.select_one('[data-testid="job-description"], #job-description, main') or soup
+        detail["description"] = _parsed_description(body)[:3000]
+    return detail
+
+
+def fetch_gupy(q: str | tuple[str, ...]) -> SourceJobs:
     out = SourceJobs()
-    portal_host = ".".join(["portal", "gupy", "io"])
-    r = safe_get(
-        f"{PROTO}{portal_host}/vagas?searchTerm={urllib.parse.quote(q)}&workplaceType=remote",
-        headers={"Accept": "text/html"},
-        ats="gupy",
-        same_origin=True,
-    )
-    if out.ok(r):
-        for jurl in list(dict.fromkeys(re.findall(r"https://[a-z0-9-]+\.gupy\.io/job/[A-Za-z0-9_=+-]+", r.text)))[:10]:
-            rj = safe_get(jurl, timeout=10, ats="gupy", same_origin=True)
-            if out.ok(rj):
-                soup = BeautifulSoup(rj.text, "html.parser")
-                h1 = soup.find("h1")
-                if h1:
-                    out.append(
-                        {
-                            "source": "Gupy",
-                            "company": urllib.parse.urlparse(jurl).netloc.split(".")[0].capitalize(),
-                            "title": clean_html(h1.get_text(" ")),
-                            "location": "Remote - Brazil",
-                            "url": jurl,
-                            "description": _parsed_description(soup)[:3000],
-                            "published_dt": None,
-                        }
-                    )
+    queries = (q,) if isinstance(q, str) else q
+    queries = tuple(dict.fromkeys(term.strip() for term in queries if term.strip()))[:cfg.GUPY_QUERY_LIMIT]
+    cards: dict[str, dict] = {}
+    for term in queries:
+        query = urllib.parse.urlencode({"searchTerm": term, "workplaceType": "remote"})
+        r = safe_get(
+            f"{PROTO}{_GUPY_PORTAL}/vagas?{query}", headers={"Accept": "text/html"}, ats="gupy", same_origin=True,
+        )
+        if not out.ok(r):
+            continue
+        soup = BeautifulSoup(r.text, "html.parser")
+        seen_on_page = set()
+        for url, data in _gupy_listing(soup, r.text):
+            if url not in seen_on_page and len(seen_on_page) >= _GUPY_RESULTS_PER_QUERY:
+                break
+            seen_on_page.add(url)
+            card = cards.setdefault(url, {})
+            for key, value in data.items():
+                if value and not card.get(key):
+                    card[key] = value
+
+    detail_attempts = 0
+    for url, card in cards.items():
+        if (not card.get("description") or not card.get("title")) and detail_attempts < _GUPY_DETAIL_LIMIT:
+            detail_attempts += 1
+            r = safe_get(url, timeout=10, ats="gupy", same_origin=True)
+            if out.ok(r):
+                detail = _gupy_detail(BeautifulSoup(r.text, "html.parser"), url)
+                for key, value in detail.items():
+                    if value and (not card.get(key) or (key == "mode" and value in {"Hybrid", "On-site"})):
+                        card[key] = value
+        if not card.get("title"):
+            continue
+        mode, region = card.get("mode", ""), card.get("region", "")
+        out.append({
+            "source": "Gupy", "title": card["title"], "url": url,
+            "company": card.get("company") or urllib.parse.urlsplit(url).netloc.split(".")[0].capitalize(),
+            "location": " - ".join(filter(None, (mode, region))),
+            "description": card.get("description", ""), "published_dt": card.get("published_dt"),
+        })
     return out
 
 
@@ -887,34 +1047,82 @@ def fetch_remoteok():
     return out
 
 
-def fetch_weworkremotely():
-    out = []
-    r = safe_get(
-        f"{PROTO}{ATS_API_HOSTS['weworkremotely']}/categories/remote-customer-support-jobs.rss", ats="weworkremotely"
-    )
-    if r and r.status_code == 200:
-        soup = BeautifulSoup(r.text, "html.parser")
-        for it in soup.find_all("item")[:25]:
-            title_tag = it.find("title")
-            raw_t = title_tag.get_text(strip=True) if title_tag else ""
-            pts = raw_t.split(":", 1)
-            region_tag = it.find("region")
-            reg = region_tag.get_text(strip=True) if region_tag else "Remote - Unspecified"
-            desc_tag = it.find("description")
-            dsc = " ".join(map(str, desc_tag.contents)) if desc_tag else ""
-            lnk_m = re.search(r"<link>(https?://[^<]+)</link>", str(it))
-            lnk = lnk_m.group(1).strip() if lnk_m else ""
-            out.append(
-                {
-                    "source": "WeWorkRemotely",
-                    "company": pts[0].strip() if len(pts) > 1 else "WWR",
-                    "title": pts[1].strip() if len(pts) > 1 else pts[0],
-                    "location": reg,
-                    "url": lnk,
-                    "description": clean_description(dsc),
-                    "published_dt": None,
-                }
-            )
+def fetch_weworkremotely() -> SourceJobs:
+    from email.utils import parsedate_to_datetime
+    from itertools import islice
+    from xml.etree import ElementTree  # nosec B405
+
+    class RSSBuilder(ElementTree.TreeBuilder):
+        def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+            raise ElementTree.ParseError("RSS must not contain a DTD")
+
+    out = SourceJobs()
+    host = ATS_API_HOSTS["weworkremotely"]
+    by_url: dict[str, dict] = {}
+    # Use the aggregate programming feed, not its overlapping subcategories.
+    # https://weworkremotely.com/remote-job-rss-feed
+    for category in ("customer-support", "devops-sysadmin", "programming"):
+        r = safe_get(
+            f"{PROTO}{host}/categories/remote-{category}-jobs.rss",
+            ats="weworkremotely", same_origin=True, max_retries=1,
+        )
+        if not out.ok(r):
+            continue
+        try:
+            # The guarded transport bounds the response body; reject DTDs before processing items.
+            parser = ElementTree.XMLParser(target=RSSBuilder())  # noqa: S314  # nosec B314
+            root = ElementTree.fromstring(r.content, parser=parser)  # noqa: S314  # nosec B314
+        except (ElementTree.ParseError, LookupError, ValueError):
+            out.errors += 1
+            continue
+        channel = root.find("channel") if root.tag == "rss" else None
+        if channel is None:
+            out.errors += 1
+            continue
+        for item in islice(channel.iterfind("item"), 25):
+            raw_title = item.findtext("title", "").strip()
+            company, sep, title = raw_title.partition(":")
+            title = title.strip() if sep else raw_title
+            if not title:
+                out.errors += 1
+                continue
+            try:
+                url, _, _ = https_target(item.findtext("link", "").strip(), host.__eq__)
+            except OutboundPolicyError:
+                out.errors += 1
+                continue
+            # WWR posting paths identify jobs independently of the feed's tracking query.
+            path = urllib.parse.urlsplit(url).path
+            key = path.rstrip("/") if path.startswith("/remote-jobs/") else url
+            published = None
+            if raw_date := item.findtext("pubDate", "").strip():
+                try:
+                    published = parsedate_to_datetime(raw_date)
+                except (ValueError, OverflowError):
+                    out.errors += 1
+            region = item.findtext("region", "").strip()
+            description = _parsed_description(BeautifulSoup(item.findtext("description", ""), "html.parser"))
+            if key in by_url:
+                job = by_url[key]
+                # Fill missing fields but do not replace an explicit region with another one.
+                if region and job["location"] == "Remote - Unspecified":
+                    job["location"] = region
+                if not job["description"]:
+                    job["description"] = description
+                if job["published_dt"] is None:
+                    job["published_dt"] = published
+                continue
+            job = {
+                "source": "WeWorkRemotely",
+                "company": (company.strip() if sep else "") or "WWR",
+                "title": title,
+                "location": region or "Remote - Unspecified",
+                "url": url,
+                "description": description,
+                "published_dt": published,
+            }
+            by_url[key] = job
+            out.append(job)
     return out
 
 
@@ -972,29 +1180,128 @@ def fetch_himalayas():
     return out
 
 
-def fetch_linkedin(q, loc):
+_LINKEDIN_BATCH_LIMIT = 2
+_LINKEDIN_TERMS_PER_BATCH = 4
+_LINKEDIN_PAGE_SIZE = 25
+_LINKEDIN_DETAIL_LIMIT = 6
+_LINKEDIN_VIEW_PATH = re.compile(r"/jobs/view/(?:[A-Za-z0-9._~%-]+-)?([0-9]{1,20})/?")
+
+
+def _linkedin_queries() -> tuple[str, ...]:
+    # Keep the existing first query; at most one more batch uses profile terms it missed.
+    queries = list(dict.fromkeys(q for q in cfg.LINKEDIN_BOOLEAN_QUERIES if q.strip()))[:_LINKEDIN_BATCH_LIMIT]
+    if len(queries) == 1:
+        terms = cfg.TITLE_KEYWORDS
+        already_queried = {" ".join(term.split()).casefold() for term in terms[:_LINKEDIN_TERMS_PER_BATCH]}
+        extra = [
+            term for term in workday_search_terms(terms[_LINKEDIN_TERMS_PER_BATCH:])
+            if term.casefold() not in already_queried and '"' not in term
+        ][:_LINKEDIN_TERMS_PER_BATCH]
+        if extra:
+            queries.append(" OR ".join(f'"{term}"' for term in extra))
+    return tuple(queries)
+
+
+def _linkedin_publication_date(raw: str) -> datetime | None:
+    # Only use a machine-readable timestamp on the card, not relative display text.
+    if not re.match(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|T)", raw):
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
     out = SourceJobs()
-    li_host = ".".join(["www", "linkedin", "com"])
-    query = urllib.parse.urlencode({"keywords": q, "location": loc, "f_WT": "2", "f_TPR": "r2592000", "start": 0})
-    url = f"{PROTO}{li_host}/jobs-guest/jobs/api/seeMoreJobPostings/search?{query}"
-    r = safe_get(url, timeout=15, ats="linkedin", allow_redirects=False)
-    if out.ok(r):
-        for card in re.findall(r"<li[^>]*>(.*?)</li>", r.text, re.S):
-            tm_m = re.search(r"base-search-card__title[^>]*>(.*?)</h3>", card, re.S)
-            cm_m = re.search(r"base-search-card__subtitle[^>]*>(.*?)</h4>", card, re.S)
-            um_m = re.search(r'href="([^"]*linkedin\.com/jobs/view/[^"?]+)', card)
-            if tm_m and cm_m and um_m:
-                out.append(
-                    {
-                        "source": "LinkedIn",
-                        "company": clean_html(cm_m.group(1)),
-                        "title": clean_html(tm_m.group(1)),
-                        "location": f"Remote - {loc}",
-                        "url": um_m.group(1),
-                        "description": f"{clean_html(tm_m.group(1))} {clean_html(cm_m.group(1))} Remote {loc}",
-                        "published_dt": None,
-                    }
-                )
+    origin = f"{PROTO}{ATS_API_HOSTS['linkedin']}"
+    guest = f"{origin}/jobs-guest/jobs/api"
+    queries = (q,) if isinstance(q, str) else q[:_LINKEDIN_BATCH_LIMIT]
+    cards: dict[str, dict] = {}
+    for keywords in queries:
+        for start in (0, _LINKEDIN_PAGE_SIZE):
+            query = urllib.parse.urlencode({
+                "keywords": keywords, "location": loc, "f_WT": "2", "f_TPR": "r2592000", "start": start,
+            })
+            r = safe_get(
+                f"{guest}/seeMoreJobPostings/search?{query}", ats="linkedin", allow_redirects=False, max_retries=1,
+            )
+            if r is not None and r.status_code == 204:
+                break  # No more results for this query.
+            if not out.ok(r):
+                return out  # Preserve earlier cards; do not make more requests on a failed listing.
+            listing = BeautifulSoup(r.text, "html.parser")
+            listing_cards = listing.select("li:has(.base-search-card__title)", limit=_LINKEDIN_PAGE_SIZE)
+            if not listing_cards:
+                if r.text.strip():
+                    # A nonempty unexpected document may be a login or access challenge.
+                    out.errors += 1
+                    return out
+                break
+            for card in listing_cards:
+                title_node = card.select_one(".base-search-card__title")
+                company_node = card.select_one(".base-search-card__subtitle")
+                link_node = card.select_one("a.base-card__full-link[href], a[href*='/jobs/view/']")
+                if not title_node or not company_node or not link_node:
+                    continue
+                title = title_node.get_text(" ", strip=True)
+                company = company_node.get_text(" ", strip=True)
+                href = str(link_node.get("href", ""))
+                try:
+                    canonical, _, _ = https_target(
+                        origin + href if href.startswith("/jobs/view/") else href,
+                        lambda host: is_ats_host("linkedin", host),
+                    )
+                except OutboundPolicyError:
+                    continue
+                match = _LINKEDIN_VIEW_PATH.fullmatch(urllib.parse.urlsplit(canonical).path)
+                if not title or not company or not match:
+                    continue
+                job_id = match[1]
+                date_node = card.select_one("time[datetime]")
+                published = _linkedin_publication_date(str(date_node.get("datetime", ""))) if date_node else None
+                if job_id in cards:
+                    if cards[job_id]["published_dt"] is None:
+                        cards[job_id]["published_dt"] = published
+                    continue
+                location_node = card.select_one(".job-search-card__location")
+                card_location = location_node.get_text(" ", strip=True) if location_node else ""
+                location = f"Remote - {card_location or loc}"
+                cards[job_id] = job = {
+                    "source": "LinkedIn",
+                    "company": company,
+                    "title": title,
+                    "location": location,
+                    "url": f"{origin}/jobs/view/{job_id}",
+                    "description": f"{title} {company} {location}",
+                    "published_dt": published,
+                }
+                out.append(job)
+
+    detail_attempts = 0
+    for job_id, job in cards.items():
+        if detail_attempts >= _LINKEDIN_DETAIL_LIMIT:
+            break
+        if cfg.title_rejection_reason(job["title"]) is not None or not is_within_max_age(job["published_dt"]):
+            continue
+        detail_attempts += 1
+        r = safe_get(
+            f"{guest}/jobPosting/{job_id}", timeout=10, ats="linkedin", allow_redirects=False, max_retries=1,
+        )
+        if not out.ok(r):
+            # Only a missing or expired job is local to this detail. Rate limits,
+            # redirects, access denials and other failures end the LinkedIn task.
+            if r is None or r.status_code not in (404, 410):
+                break
+            continue
+        detail = BeautifulSoup(r.text, "html.parser")
+        description_node = detail.select_one(".show-more-less-html__markup")
+        if description_node is None:
+            out.errors += 1
+            break  # An unexpected page could be an access challenge.
+        description = _parsed_description(description_node)
+        if description:
+            job["description"] = description
     return out
 
 
@@ -1134,17 +1441,21 @@ def iter_source_tasks(prof):
             yield "Workday", fetch_workday, (endpoint, search_text)
     for label, fetch, inputs in (
         ("SmartRecruiters", fetch_smartrecruiters, cfg.SMARTRECRUITERS_COMPANIES),
-        ("Gupy", fetch_gupy, cfg.GUPY_SHORT_QUERIES),
     ):
         for value in inputs:
             yield label, fetch, (value,)
+    if cfg.GUPY_SHORT_QUERIES:
+        yield "Gupy", fetch_gupy, (tuple(cfg.GUPY_SHORT_QUERIES),)
     yield "RemoteOK", fetch_remoteok, ()
     yield "WeWorkRemotely", fetch_weworkremotely, ()
     yield "Jobicy LATAM", fetch_jobicy, ()
     yield "Remotive (USD)", fetch_remotive, ()
     yield "Himalayas (USD)", fetch_himalayas, ()
-    for query in cfg.LINKEDIN_BOOLEAN_QUERIES:
-        yield "LinkedIn", fetch_linkedin, (query, prof.get("target_region") or "Brazil")
+    linkedin_queries = _linkedin_queries()
+    if linkedin_queries:
+        # One task shares the detail budget and stops all job queries on an access block.
+        linkedin_query = linkedin_queries[0] if len(linkedin_queries) == 1 else linkedin_queries
+        yield "LinkedIn", fetch_linkedin, (linkedin_query, prof.get("target_region") or "Brazil")
 
 
 def collect_sources(prof):

@@ -7,9 +7,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, NamedTuple
 from datetime import datetime, UTC
-from collections import Counter
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import urljoin
+from html import unescape
+from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 from bs4 import BeautifulSoup
 from requests import RequestException
@@ -399,26 +402,106 @@ class NearMiss(NamedTuple):
         return f"{self.lexical_percent:.1f}%", fit
 
 
-def _near_miss_table(items: list[NearMiss]) -> list[str]:
-    def cell(text: str) -> str:
-        return " ".join(text.split()).replace("|", "&#124;")
+class DescriptionRoleCandidate(NamedTuple):
+    company: str
+    title: str
+    location: str
+    evidence: str
+    url: str
 
+
+DESCRIPTION_ROLE_LIMIT = 10
+_DESCRIPTION_ROLE_MAX_CHARS = 16_000
+_ROLE_INTRO = (
+    r"(?:job title|role|position|cargo|vaga|puesto)\s*:\s*|"
+    r"(?:we(?: are|'re) (?:hiring|seeking|looking for)|we seek|join us as|"
+    r"you will join as|buscamos|estamos contratando|procuramos)\s+"
+    r"(?:(?:an?|um|uma|un|una)\s+)?"
+)
+
+
+def _description_role_pattern() -> re.Pattern[str] | None:
+    # Use configured role phrases, not isolated keywords or resume skills.
+    roles = sorted({" ".join(term.split()) for term in cfg.TITLE_KEYWORDS}, key=lambda term: (-len(term), term))
+    phrases = "|".join(re.escape(role) for role in roles if len(re.findall(r"[^\W\d_]+", role)) >= 2)
+    if not phrases:
+        return None
+    # Require explicit identification of the opening, not a mention of another team or prior experience.
+    return re.compile(
+        rf"(?:^|(?<=[.!?]))\s*(?:{_ROLE_INTRO})(?P<role>{phrases})"
+        r"(?=$|[.,:;!?()]|[ ]+(?:to|for|who|with|in|at|para|que|em)\b)",
+        re.I | re.M,
+    )
+
+
+NEAR_MISS_LIMIT = 10
+FILTER_NEAR_MISS_MIN_OVERLAP = 0.22
+FIT_NEAR_MISS_FLOOR = 28.0
+
+
+@dataclass
+class SourceFunnel:
+    fetched: int = 0
+    unique: int = 0
+    recent: int = 0
+    mandatory: int = 0
+    eligible: int = 0
+
+
+def _near_miss_rank(item: NearMiss) -> float:
+    return -(item.lexical_percent if item.fit_percent is None else item.fit_percent)
+
+
+def _keep_best(items: list[NearMiss], item: NearMiss) -> None:
+    # Descending score; preserve encounter order on ties and retain at most ten rows.
+    index = bisect_right(items, _near_miss_rank(item), key=_near_miss_rank)
+    if index < NEAR_MISS_LIMIT:
+        items.insert(index, item)
+        if len(items) > NEAR_MISS_LIMIT:
+            items.pop()
+
+
+def _table_cell(text: str) -> str:
+    # Keep external posting text literal inside Markdown table cells.
+    text = " ".join(text.split()).replace("&", "&amp;")
+    return re.sub(r"[<>|\[\]`!\\*_]", lambda match: f"&#{ord(match[0])};", text)
+
+
+def _posting_link(raw_url: str) -> str:
+    try:
+        url, _, _ = https_target(raw_url)
+    except OutboundPolicyError:
+        return "N/A"
+    return f"[Posting](<{url.replace('|', '%7C').replace('>', '%3E').replace('<', '%3C')}>)"
+
+
+def _description_role_table(items: list[DescriptionRoleCandidate]) -> list[str]:
+    if not items:
+        return ["- None"]
+    return [
+        "| Company | Listed role | Location | Role phrase in description | Link |",
+        "| --- | --- | --- | --- | --- |",
+        *(
+            "| " + " | ".join((
+                *map(_table_cell, (item.company, item.title, item.location, item.evidence)), _posting_link(item.url),
+            )) + " |"
+            for item in items
+        ),
+    ]
+
+
+def _near_miss_table(items: list[NearMiss]) -> list[str]:
     if not items:
         return ["- None"]
     rows = [
         "| Company | Role | Location | Reason | Lexical overlap (BM25-style) | Fit % | Link |",
         "| --- | --- | --- | --- | ---: | ---: | --- |",
     ]
-    for item in islice(items, 10):
+    for item in items:
         lexical, fit = item.scores()
-        try:
-            url, _, _ = https_target(item.url)
-        except OutboundPolicyError:
-            link = "N/A"
-        else:
-            link = f"[Posting](<{url.replace('|', '%7C').replace('>', '%3E').replace('<', '%3C')}>)"
         rows.append("| " + " | ".join((
-            cell(item.company), cell(item.title), cell(item.location), cell(item.reason), lexical, fit, link,
+            *map(_table_cell, (item.company, item.title, item.location, item.reason)),
+            lexical, fit, _posting_link(item.url),
         )) + " |")
     return rows
 
@@ -431,6 +514,42 @@ def _telegram_delivery_status(token: str | None, chat_id: str | None, text: str,
         return "Accepted by Telegram"
     logger.warning("[TELEGRAM] %s delivery not confirmed", label)
     return "Not confirmed"
+
+
+_POST_LEAD_LIMIT = 12
+_POST_PATH = re.compile(r"/posts/[A-Za-z0-9._~%-]{1,512}/?")
+
+
+def linkedin_post_leads() -> list[str]:
+    """Find public post links for manual review without fetching LinkedIn posts."""
+    if os.environ.get("LINKEDIN_POST_LEADS") != "1":
+        return []
+    terms = [term.replace('"', '') for term in cfg.TITLE_KEYWORDS[:4] if term.strip()]
+    if not terms:
+        return []
+    query = 'site:linkedin.com/posts (hiring OR vaga OR referral) (' + " OR ".join(f'"{t}"' for t in terms) + ')'
+    url = "https://www.bing.com/search?" + urlencode({"format": "rss", "q": query})
+    response = mv.safe_get(
+        url, host_policy=lambda host: host == "www.bing.com", allow_redirects=False, max_retries=1,
+    )
+    if response is None or response.status_code != 200:
+        logger.info("LinkedIn post lead search was unavailable")
+        return []
+    # Read only result links. Do not fetch them, trust their text, or use them as scored job records.
+    links: dict[str, None] = {}
+    for match in re.finditer(r"<link\s*>\s*([^<>]{1,2048}?)\s*</link\s*>", response.text, re.IGNORECASE):
+        try:
+            canonical, _, _ = https_target(
+                unescape(match[1]), lambda host: mv.is_ats_host("linkedin", host) or host == "linkedin.com",
+            )
+        except OutboundPolicyError:
+            continue
+        path = urlsplit(canonical).path
+        if _POST_PATH.fullmatch(path):
+            links[f"https://www.linkedin.com{path.rstrip('/')}"] = None
+        if len(links) == _POST_LEAD_LIMIT:
+            break
+    return list(links)
 
 
 def run_weekly_audit() -> None:
@@ -461,11 +580,22 @@ def run_weekly_audit() -> None:
                 direct["jobs"] += len(jobs)
 
     reasons: Counter[str] = Counter()
+    sources: dict[str, SourceFunnel] = defaultdict(SourceFunnel)
+    for label in health:
+        sources[label] = SourceFunnel()
     filter_misses: list[NearMiss] = []
     fit_misses: list[NearMiss] = []
+    title_misses: list[NearMiss] = []
+    low_fit_misses: list[NearMiss] = []
+    description_candidates: list[DescriptionRoleCandidate] = []
+    description_role_pattern = _description_role_pattern()
+    target_region = profile.get("target_region")
+    best_fit: float | None = None
     seen_round: set[str] = set()
-    malformed = duplicates = passed_age = passed_filters = met_fit = 0
+    malformed = duplicates = 0
     for j in raw_jobs:
+        source = sources[mv._source_text(j.get("source")).strip() or "Unknown source"]
+        source.fetched += 1
         company, title, url = (mv._source_text(j.get(key)).strip() for key in ("company", "title", "url"))
         if not company or not title or not url:
             malformed += 1
@@ -475,35 +605,52 @@ def run_weekly_audit() -> None:
             duplicates += 1
             continue
         seen_round.add(job_hash)
+        source.unique += 1
         if not mv.is_within_max_age(j.get("published_dt")):
             reasons[f"Listing older than {age_limit}"] += 1
             continue
-        passed_age += 1
+        source.recent += 1
         location, description = (mv._source_text(j.get(key)) for key in ("location", "description"))
-        ok, info = mv.passes_mandatory_filters(
-            title, location, description, target_region=profile.get("target_region"), now=run_time,
-        )
+        ok, info = mv.passes_mandatory_filters(title, location, description, target_region=target_region, now=run_time)
         if not ok:
             reasons[info if info.startswith("Blocked:") else info.partition(":")[0]] += 1
-            if any(k in title.lower() for k in cfg.TITLE_KEYWORDS):
+            outside_title_scope = info == "Outside target role scope"
+            if (
+                outside_title_scope and description_role_pattern
+                and len(description_candidates) < DESCRIPTION_ROLE_LIMIT
+            ):
+                description_text = mv.clean_description(description[:_DESCRIPTION_ROLE_MAX_CHARS])
+                if evidence := description_role_pattern.search(description_text):
+                    other_gates_pass, _ = mv.passes_mandatory_filters(
+                        title, location, description, target_region=target_region, now=run_time, skip_role_scope=True,
+                    )
+                    if other_gates_pass:
+                        description_candidates.append(
+                            DescriptionRoleCandidate(company, title, location, evidence["role"], url),
+                        )
+            if outside_title_scope or any(k in title.lower() for k in cfg.TITLE_KEYWORDS):
                 overlap = mv.compute_lexical_overlap(resume_text, mv.lexical_posting_text(title, description))
-                if overlap >= 0.22:
-                    filter_misses.append(NearMiss(company, title, location, info, url, overlap * 100))
+                if overlap >= FILTER_NEAR_MISS_MIN_OVERLAP:
+                    sample = title_misses if outside_title_scope else filter_misses
+                    _keep_best(sample, NearMiss(company, title, location, info, url, overlap * 100))
             continue
-        passed_filters += 1
+        source.mandatory += 1
         fit = mv.evaluate_job_fit(title, description, resume_text=resume_text)
         fit_percent = fit["fit_percent"]
+        if best_fit is None or fit_percent > best_fit:
+            best_fit = fit_percent
         if fit_percent >= min_fit:
-            met_fit += 1
+            source.eligible += 1
             continue
         reason = f"Fit below {min_fit}%"
         reasons[reason] += 1
-        if fit_percent >= 28.0:
-            # The fit engine already computed lexical overlap for this posting.
-            fit_misses.append(NearMiss(company, title, location, reason, url, fit["tfidf_percent"], fit_percent))
+        sample = fit_misses if fit_percent >= FIT_NEAR_MISS_FLOOR else low_fit_misses
+        # The fit engine already computed lexical overlap for this posting.
+        _keep_best(sample, NearMiss(company, title, location, reason, url, fit["tfidf_percent"], fit_percent))
 
-    filter_misses.sort(key=lambda item: item.lexical_percent, reverse=True)
-    fit_misses.sort(key=lambda item: item.fit_percent or 0.0, reverse=True)
+    passed_age = sum(source.recent for source in sources.values())
+    passed_filters = sum(source.mandatory for source in sources.values())
+    met_fit = sum(source.eligible for source in sources.values())
     new_boards = discover_new_ats_boards(raw_jobs)
     auto_added = auto_register_verified_boards(new_boards)
     funnel = [
@@ -539,9 +686,47 @@ def run_weekly_audit() -> None:
         else ["- No new ATS slugs outside current watchlist this week."]
     )
 
+    # Keep additional diagnostics in the report file, not in Gemini or Telegram payloads.
+    proposals = _render_role_proposals(analyze_with_gemini("\n".join(md_lines) + "\n"), profile.get("language"))
+    best_fit_label = "Not scored (no posting passed mandatory filters)" if best_fit is None else f"{best_fit:.1f}%"
+    md_lines += [
+        "\n## Per-Source Funnel",
+        "Each unique posting is credited to its first complete occurrence in this run, even across sources. "
+        "The recent column uses the existing age filter (which retains listings with no known date).",
+        "",
+        f"| Source | Fetched | Unique complete | Recent | Passed mandatory | Eligible fit (≥{min_fit}%) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        *(
+            f"| {_table_cell(label)} | {counts.fetched} | {counts.unique} | {counts.recent} | "
+            f"{counts.mandatory} | {counts.eligible} |"
+            for label, counts in sorted(sources.items())
+        ),
+        "\nDrops between columns indicate duplicates/incomplete data, age exclusions, mandatory rejections, "
+        "and fit rejections, respectively. See Source Health for recorded fetch errors.",
+        "\n## Match Diagnostics",
+        f"- Best fit after mandatory filters: {best_fit_label}",
+        "\n### Title-scope near misses (ranked by lexical overlap; fit not scored)",
+        f"Showing at most {NEAR_MISS_LIMIT} postings with at least {FILTER_NEAR_MISS_MIN_OVERLAP:.0%} lexical overlap. "
+        "Title scope rejected them before other mandatory checks. Lexical overlap does not establish eligibility.",
+        "",
+        *_near_miss_table(title_misses),
+        f"\n### Below fit threshold and under {FIT_NEAR_MISS_FLOOR:g}% (ranked by fit %)",
+        *_near_miss_table(low_fit_misses),
+        "\n### Description-based role candidates (unscored, manual review only)",
+        f"Showing at most {DESCRIPTION_ROLE_LIMIT} postings whose description identifies a configured target role. "
+        "They passed the other mandatory checks but remain excluded by title scope and are not eligible for alerts.",
+        "",
+        *_description_role_table(description_candidates),
+    ]
+    if os.environ.get("LINKEDIN_POST_LEADS") == "1":
+        leads = linkedin_post_leads()
+        md_lines.extend([
+            "\n## LinkedIn Post Leads (manual review)",
+            "These links are not verified job listings. They are not scored or included in the funnel.",
+            *([f"- [Open post](<{url}>)" for url in leads] or ["- No post links returned."]),
+        ])
     report_path = Path("weekly_audit_report.md")
     report_text = "\n".join(md_lines) + "\n"
-    proposals = _render_role_proposals(analyze_with_gemini(report_text), profile.get("language"))
     if proposals:
         report_text += f"\n## {proposals}\n"
     report_path.write_text(report_text, encoding="utf-8")
