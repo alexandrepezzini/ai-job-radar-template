@@ -113,6 +113,7 @@ class WebStage1Tests(unittest.TestCase):
         for locale, copy in web_setup.PROVISIONING_STRINGS.items():
             with self.subTest(locale=locale), patch.object(web_setup.os.path, "exists", return_value=False):
                 body = web_setup.render_html(TOKEN, "test-nonce", locale)
+                self.assertIn("Contents: Read and write", copy["pat_hint"])
                 hint = web_setup.html.escape(copy["pat_hint"])
                 self.assertIn(f'id="h-pat" data-i18n="pat_hint">{hint}</span>', body)
                 self.assertIn('aria-describedby="h-pat"', body)

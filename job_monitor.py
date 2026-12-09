@@ -89,6 +89,7 @@ def safe_get(
     host_policy: HostPolicy | None = None,
     allow_redirects: bool = True,
     same_origin: bool = False,
+    return_rate_limit_response: bool = False,
 ) -> requests.Response | None:
     """Fetch public HTTPS. An ATS or custom host policy is enforced on every hop."""
     def allowed(host: str) -> bool:
@@ -126,6 +127,8 @@ def safe_get(
                 backoff = min(30.0, backoff + random.uniform(1.5, 3.5))  # noqa: S311
                 if attempt + 1 < attempts:
                     logger.warning("[RATE LIMIT %s] %s: waiting %.1fs", r.status_code, host, backoff)
+                elif return_rate_limit_response:
+                    return r
             elif attempt == attempts - 1:
                 return r
         except (OutboundPolicyError, requests.exceptions.InvalidHeader):
@@ -1668,6 +1671,7 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
             })
             r = safe_get(
                 f"{guest}/seeMoreJobPostings/search?{query}", ats="linkedin", allow_redirects=False, max_retries=1,
+                return_rate_limit_response=True,
             )
             if r is not None and r.status_code == 204:
                 out.valid_listings += 1
@@ -1744,6 +1748,7 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
         detail_attempts += 1
         r = safe_get(
             f"{guest}/jobPosting/{job_id}", timeout=10, ats="linkedin", allow_redirects=False, max_retries=1,
+            return_rate_limit_response=True,
         )
         if not out.ok(r):
             # Only a missing or expired job is local to this detail. Rate limits,

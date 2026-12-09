@@ -37,6 +37,21 @@ Use new output filenames. The exporter and blind review sheet refuse to overwrit
 
 Give reviewers only `review.csv`, not `report.json`. The sheet mixes all newly scored postings with a reproducible sample of other postings below the threshold and does not show scores, score bands, or group membership. Inspect the postings and freeze one label per `posting_key` before opening the technical report. If fewer controls are available than the sampling quotas, the sheet contains fewer rows. This capture is not a full monitor run and does not measure changes to upstream searches.
 
+## Read exported LinkedIn alerts offline
+
+Export only job-alert messages you choose to review as local `.eml` files. From the repository root:
+
+```bash
+python3.12 -B matching_evaluation/read_linkedin_alerts.py uploads/alert-1.eml uploads/alert-2.eml
+```
+
+The reader deduplicates direct HTTPS LinkedIn job links by posting ID, strips tracking parameters, and includes a title
+only when the visible link label is usable. Tracked redirect URLs and plain-text-only messages are not read as job leads.
+No mailbox permissions, requests, image loads, provider credentials, scores, or alert delivery are involved. The tool
+accepts files up to 5 MiB each. Treat the results as leads, not confirmed or currently active job listings.
+Keep exported emails and any results local. The default output is JSON printed to the terminal;
+if you redirect it, use the ignored `linkedin_alert_leads.json` filename.
+
 ## Run the demo
 
 Use Python 3.12. Run these commands from this kit's directory:

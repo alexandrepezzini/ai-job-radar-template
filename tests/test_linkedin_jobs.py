@@ -144,6 +144,21 @@ class LinkedInJobsTests(unittest.TestCase):
             self.assertEqual((len(jobs), jobs.errors, get.call_count), (2, 1, 3))
             self.assertTrue(all(job["description"].endswith("Remote - India") for job in jobs))
 
+    def test_rate_limit_on_first_listing_retains_http_status(self):
+        for status in (429, 999):
+            with (
+                self.subTest(status=status),
+                patch.object(jm, "RATE_LIMIT_STATS", Counter()),
+                patch.object(jm.time, "sleep"),
+                patch.object(jm._PUBLIC_CLIENT, "get", return_value=response(status=status)) as get,
+            ):
+                jobs = jm.fetch_linkedin(("first", "second"), "India")
+                self.assertEqual(jm.RATE_LIMIT_STATS[f"www.linkedin.com:{status}"], 1)
+            self.assertEqual((len(jobs), jobs.valid_listings, jobs.errors), (0, 0, 1))
+            self.assertEqual(jobs.failure_counts, {f"http_{status}": 1})
+            self.assertEqual(jobs.pagination_stops, {f"http_{status}": 1})
+            self.assertEqual(get.call_count, 1)
+
     def test_rate_limit_on_detail_stops_requests_and_preserves_cards(self):
         rates: Counter[str] = Counter()
         with (
@@ -157,6 +172,7 @@ class LinkedInJobsTests(unittest.TestCase):
         self.assertEqual((len(jobs), jobs.errors), (2, 1))
         self.assertEqual(jobs[0]["description"], "Platform Engineer Acme & Co Remote - India")
         self.assertEqual(rates, {"www.linkedin.com:429": 1})
+        self.assertEqual(jobs.failure_counts, {"http_429": 1})
         self.assertEqual(send.call_count, 3)
         self.assertGreaterEqual(sleep.call_count, 2)
         # The guarded client adds its honest default UA below _send; no source override is supplied.
