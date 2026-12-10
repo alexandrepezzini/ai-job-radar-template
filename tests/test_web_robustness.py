@@ -256,6 +256,25 @@ assert.deepEqual(attempted, [
 assert.equal(get('review').value, 'Reviewed draft');
 assert.equal(get('gemini-result').hidden, true);
 
+// A persistent generation failure switches models without changing the reviewed text.
+const fallback = [];
+globalThis.fetch = async (url, opts) => {
+  if (!opts.body) return Response.json({models: ['gemini-3.1-flash', 'gemini-2.5-flash', 'gemini-2.0-flash']
+    .map(name => ({name: `models/${name}`, supportedGenerationMethods: ['generateContent']}))});
+  fallback.push(new URL(url).pathname.split('/').at(-1));
+  if (fallback.length <= 2) return new Response(null, {status: 503, headers: {'Retry-After': '0'}});
+  if (fallback.length === 3) return new Response(null, {status: 500});
+  return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: 'Fallback draft'}]}}]});
+};
+setKey(); consent(); change('gemini-generate', 'click');
+await until(() => !get('gemini-result').hidden);
+assert.deepEqual(fallback, [
+  'gemini-3.1-flash:generateContent', 'gemini-3.1-flash:generateContent',
+  'gemini-2.5-flash:generateContent', 'gemini-2.0-flash:generateContent',
+]);
+assert.equal(get('gemini-draft').value, 'Fallback draft');
+assert.equal(get('review').value, 'Reviewed draft');
+
 const denied = [];
 globalThis.fetch = async (url, opts) => {
   denied.push(opts.method);

@@ -115,6 +115,12 @@ const copy = {
   },
 };
 
+const reviewCopy = {
+  'en-US': {reviewRequired: 'Before publishing, confirm your review in Step 3.', goToReview: 'Go to Step 3'},
+  'pt-BR': {reviewRequired: 'Antes de publicar, confirme sua revisão no passo 3.', goToReview: 'Ir para o passo 3'},
+  'es-MX': {reviewRequired: 'Antes de publicar, confirma tu revisión en el paso 3.', goToReview: 'Ir al paso 3'},
+};
+
 const scheduleCopy = {
   'en-US': {repoInput: 'Private GitHub repository URL or owner/repo', syncCron: 'Also update the job scan schedule on GitHub Actions',
     cronHelp: 'Updates only the scan schedule in .github/workflows/job_monitor.yml. For this optional change only, add Workflows: Read and write to the publication token. If GitHub refuses the change, no profile files are published. Leave unchecked to publish only the reviewed files.',
@@ -159,7 +165,7 @@ export function setupPublication({get, reviewed, files}) {
 
   function render() {
     const locale = get('locale').value;
-    const text = {...copy[locale], ...scheduleCopy[locale]};
+    const text = {...copy[locale], ...scheduleCopy[locale], ...reviewCopy[locale]};
     const name = parsedRepository();
     const parsed = get('parsed-repository');
     parsed.hidden = !name;
@@ -173,7 +179,12 @@ export function setupPublication({get, reviewed, files}) {
     for (const area of [controls, secretsSection, scanSection]) area.setAttribute('aria-busy', String(busy));
     verified.hidden = !target;
     verified.textContent = target ? `${text.verified} ${target.name} (${target.branch})` : '';
-    get('publish').disabled = !(destination && !busy && reviewed() && consent.checked);
+    const reviewComplete = reviewed();
+    const publishButton = get('publish');
+    get('review-required').hidden = reviewComplete;
+    if (reviewComplete) publishButton.removeAttribute('aria-describedby');
+    else publishButton.setAttribute('aria-describedby', 'review-required');
+    publishButton.disabled = !(destination && !busy && reviewComplete && consent.checked);
     get('verify-repo').disabled = busy;
     consent.disabled = busy || !destination;
     repo.disabled = field.disabled = busy;

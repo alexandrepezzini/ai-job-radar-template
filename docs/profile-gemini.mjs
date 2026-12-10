@@ -199,10 +199,17 @@ async function generate(key, source, locale, signal) {
     contents: [{role: 'user', parts: [{text: `<untrusted_data>\n${source}\n</untrusted_data>`}]}],
     generationConfig: {candidateCount: 1, maxOutputTokens: 2048, temperature: 0.2},
   });
+  // Use the same consented excerpt and deadline for every eligible fallback.
+  let unavailable = false;
   for (const model of await discover(request)) {
     const res = await request(`${MODELS}/${model.slice('models/'.length)}:generateContent`, body);
     if (res.status === 404) continue;
+    if (res.status >= 500) {
+      unavailable = true;
+      continue;
+    }
     if (!res.ok) throw httpFailure(res.status);
+    unavailable = false;
     const data = await readJson(res, 64 * 1024);
     const candidate = data?.candidates?.[0];
     if (candidate?.finishReason === 'MAX_TOKENS') throw new DraftFailure('outputLimit');
@@ -217,6 +224,7 @@ async function generate(key, source, locale, signal) {
     if (!draft || draft.length > MAX_DRAFT || text.includes(key) || draft.includes(key)) break;
     return draft;
   }
+  if (unavailable) throw new DraftFailure('unavailable');
   throw new Error('no-draft');
 }
 
