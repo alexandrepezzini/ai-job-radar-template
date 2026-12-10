@@ -7,7 +7,7 @@ PROVISIONING_STRINGS = {
         "pat_label": "Fine-grained GitHub token (optional)",
         "pat_hint": (
             "Create a short-lived fine-grained personal access token. Under Repository access, choose "
-            "Only select repositories and select only your private AI Job Radar repository (the Git origin), "
+            "Only select repositories and select only your private AI Job Radar repository, "
             "not the public template. Under Repository permissions, set Secrets to Read and write and "
             "Metadata to Read-only. Grant Contents: Read and write if you publish your profile from the web wizard. "
             "Set Actions to Read and write only if you use Run workflows now. "
@@ -32,7 +32,7 @@ PROVISIONING_STRINGS = {
         "pat_label": "Token do GitHub com permissões granulares (opcional)",
         "pat_hint": (
             "Crie um token de acesso pessoal granular de curta duração. Em Repository access, escolha "
-            "Only select repositories e selecione apenas seu repositório privado do AI Job Radar (o origin do Git), "
+            "Only select repositories e selecione apenas seu repositório privado do AI Job Radar, "
             "não o template público. Em Repository permissions, configure Secrets como Read and write e Metadata "
             "como Read-only. Conceda Contents: Read and write se for publicar o perfil pelo wizard web. "
             "Configure Actions como Read and write apenas se usar Executar os fluxos de trabalho agora. "
@@ -56,8 +56,8 @@ PROVISIONING_STRINGS = {
         "pat_label": "Token de GitHub con permisos específicos (opcional)",
         "pat_hint": (
             "Crea un token de acceso personal de corta duración con permisos específicos. En Repository access, "
-            "elige Only select repositories y selecciona solo tu repositorio privado de AI Job Radar (el origin "
-            "de Git), no la plantilla pública. En Repository permissions, asigna Read and write a Secrets y "
+            "elige Only select repositories y selecciona solo tu repositorio privado de AI Job Radar, "
+            "no la plantilla pública. En Repository permissions, asigna Read and write a Secrets y "
             "Read-only a Metadata. Otorga Contents: Read and write si publicas el perfil desde el asistente web. "
             "Asigna Read and write a Actions solo si usas Ejecutar los flujos de trabajo ahora. "
             "Deja el campo en blanco si solo quieres configurar de forma local."

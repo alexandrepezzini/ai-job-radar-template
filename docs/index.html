@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Tjxf8PmcMR/wxWoVE9YJZI+rgKxZ7M2gBzMuefQSgVs='; style-src 'sha256-E8b+hAVMx7ofXg66/ZKC9rJ3EXlQVtbh2rm2PlqJE9U='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="icon" href="data:,">
+<title>Set up AI Job Radar</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#192338;font:1rem/1.55 system-ui,sans-serif}main{max-width:52rem;margin:auto;padding:1rem}section{background:#fff;border:1px solid #bac5d8;border-radius:.65rem;margin:1rem 0;padding:1rem;min-width:0}h1,h2,p{overflow-wrap:anywhere}button,input,select,summary,.action{font:inherit;min-height:2.75rem}input,select{max-width:100%;padding:.4rem;border:1px solid #626f83;border-radius:.3rem;color:inherit;background:#fff}input{width:100%}label{display:block;font-weight:600}button,.action{display:inline-block;padding:.45rem .8rem;border:2px solid #2050a1;border-radius:.3rem;background:#fff;color:#194788;font-weight:600}button[aria-selected="true"],.action{background:#2050a1;color:#fff}button:disabled{opacity:.65}summary{cursor:pointer;padding:.4rem 0}a{color:#194788}:focus-visible{outline:3px solid #6928a0;outline-offset:3px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem}.tabs{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.75rem}pre{max-width:100%;margin:.75rem 0;padding:.75rem;background:#eaf0fa;border-radius:.35rem;white-space:pre-wrap;overflow-wrap:anywhere}code{font-size:.875rem}#status{min-height:1.55em}#input-error{color:#931b28;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <label for="locale" data-t="language">Language</label>
+  <select id="locale"><option value="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
+  <h1 data-t="title">Set up AI Job Radar</h1>
+  <p data-t="intro">Use this guide to set up the radar on your computer. This page does not run commands, upload files, or ask for credentials.</p>
+  <noscript><p>JavaScript is required to generate the command. See the <a href="https://github.com/alexandrepezzini/ai-job-radar-template#prerequisites-and-setup">manual setup instructions</a>.</p><p lang="pt-BR">É preciso ativar o JavaScript para gerar o comando.</p><p lang="es-MX">Necesitas activar JavaScript para generar el comando.</p></noscript>
+  <section aria-labelledby="account-title">
+    <h2 id="account-title" data-t="accountTitle">1. Check your GitHub account</h2>
+    <p data-t="account">Already signed in to GitHub? Skip to Step 2.</p>
+    <details><summary data-t="beginner">I don’t have an account yet</summary>
+      <p data-t="signupHelp">Create a free account, verify your email, then sign in and return here.</p>
+      <a href="https://github.com/signup" rel="noreferrer" data-t="signup">Create a GitHub account</a>
+    </details>
+  </section>
+  <section aria-labelledby="repo-title">
+    <h2 id="repo-title" data-t="repoTitle">2. Create your private copy</h2>
+    <p data-t="privacy">On GitHub, choose Private before creating the repository. Do not select Public. The local wizard will independently verify that your copy is private before publishing anything.</p>
+    <a class="action" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" rel="noreferrer" target="_blank" data-t="create">Create a copy on GitHub (new tab)</a>
+    <p id="destination-help" data-t="destination">To set up optional publishing, enter the owner and repository name exactly as shown in your new GitHub URL. Leave both blank for local-only setup. Do not enter a password or token here.</p>
+    <div class="fields">
+      <div><label for="owner" data-t="owner">Repository owner</label><input id="owner" maxlength="39" aria-describedby="destination-help input-error" autocomplete="off" spellcheck="false"></div>
+      <div><label for="repo" data-t="repo">Repository name</label><input id="repo" maxlength="100" aria-describedby="destination-help input-error" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <p id="input-error" role="alert" hidden></p>
+  </section>
+  <section aria-labelledby="setup-title">
+    <h2 id="setup-title" data-t="setupTitle">3. Install and start the wizard</h2>
+    <p data-t="choose">Pick your operating system if the selection below is incorrect.</p>
+    <div class="tabs" role="tablist" aria-labelledby="setup-title">
+      <button id="windows" type="button" role="tab" aria-controls="setup-panel" aria-selected="true">Windows</button>
+      <button id="macos" type="button" role="tab" aria-controls="setup-panel" aria-selected="false" tabindex="-1">macOS</button>
+      <button id="linux" type="button" role="tab" aria-controls="setup-panel" aria-selected="false" tabindex="-1">Linux</button>
+    </div>
+    <div id="setup-panel" role="tabpanel" aria-labelledby="windows" tabindex="0">
+      <p id="os-help"></p>
+      <p data-t="whatRuns">The command downloads the public template, creates a new local folder and Python environment, installs the locked dependencies, and starts the wizard. Read the command before running it. It does not publish to GitHub.</p>
+      <p data-t="paste">Copy the line below, paste it into your terminal, and press Enter. When setup starts, open the local address printed in the terminal. Do not share that address.</p>
+      <pre><code id="command"></code></pre>
+      <button id="copy" type="button" data-t="copy" disabled>Copy setup command</button>
+      <p id="status" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const copy = {
+  'en-US': {
+    title:'Set up AI Job Radar', language:'Language', intro:'Use this guide to set up the radar on your computer. This page does not run commands, upload files, or ask for credentials.', accountTitle:'1. Check your GitHub account', account:'Already signed in to GitHub? Skip to Step 2.', beginner:'I don’t have an account yet', signupHelp:'Create a free account, verify your email, then sign in and return here.', signup:'Create a GitHub account', repoTitle:'2. Create your private copy', privacy:'On GitHub, choose Private before creating the repository. Do not select Public. The local wizard will independently verify that your copy is private before publishing anything.', create:'Create a copy on GitHub (new tab)', destination:'To set up optional publishing, enter the owner and repository name exactly as shown in your new GitHub URL. Leave both blank for local-only setup. Do not enter a password or token here.', owner:'Repository owner', repo:'Repository name', setupTitle:'3. Install and start the wizard', choose:'Pick your operating system if the selection below is incorrect.', whatRuns:'The command downloads the public template, creates a new local folder and Python environment, installs the locked dependencies, and starts the wizard. Read the command before running it. It does not publish to GitHub.', paste:'Copy the line below, paste it into your terminal, and press Enter. When setup starts, open the local address printed in the terminal. Do not share that address.', copy:'Copy setup command', copied:'Setup command copied.', copyFailed:'Could not copy automatically. Select and copy the command manually.', invalid:'Enter a valid GitHub owner and repository name, or leave both blank. Do not use the public template as your destination.', windows:'Open PowerShell from the Start menu. If Python 3.12 is missing, the command tries to install it with Windows Package Manager (winget). If prompted or not found afterward, install Python 3.12, reopen PowerShell, and try again.', macos:'Open Terminal from Applications → Utilities. Install Python 3.12 from python.org first if needed.', linux:'Open Terminal. Install Python 3.12 with venv support, curl, and unzip using your distribution’s package manager first if needed.'
+  },
+  'pt-BR': {
+    title:'Configure o AI Job Radar', language:'Idioma', intro:'Use este guia para configurar o radar no seu computador. A página não executa comandos, não envia arquivos e não pede credenciais.', accountTitle:'1. Confira sua conta no GitHub', account:'Já entrou no GitHub? Vá para a etapa 2.', beginner:'Ainda não tenho uma conta', signupHelp:'Crie uma conta gratuita, confirme seu e-mail, entre no GitHub e volte aqui.', signup:'Criar uma conta no GitHub', repoTitle:'2. Crie sua cópia privada', privacy:'No GitHub, escolha Private (privado) antes de criar o repositório. Não escolha Public. O assistente local verificará se sua cópia é privada antes de publicar qualquer arquivo.', create:'Criar uma cópia no GitHub (nova aba)', destination:'Para configurar a publicação opcional, informe o proprietário e o nome do repositório como aparecem na URL da sua nova cópia. Deixe os dois campos em branco para configurar apenas localmente. Não informe senhas nem tokens aqui.', owner:'Proprietário do repositório', repo:'Nome do repositório', setupTitle:'3. Instale e abra o assistente', choose:'Escolha seu sistema operacional se a seleção abaixo estiver incorreta.', whatRuns:'O comando baixa o template público, cria uma pasta e um ambiente Python novos, instala as dependências fixadas e abre o assistente. Leia o comando antes de executá-lo. Ele não publica no GitHub.', paste:'Copie a linha abaixo, cole no terminal e pressione Enter. Quando o assistente iniciar, abra o endereço local mostrado no terminal. Não compartilhe esse endereço.', copy:'Copiar comando de instalação', copied:'Comando de instalação copiado.', copyFailed:'Não foi possível copiar automaticamente. Selecione e copie o comando manualmente.', invalid:'Informe um proprietário e um nome de repositório válidos do GitHub ou deixe os dois campos em branco. Não use o template público como destino.', windows:'Abra o PowerShell no menu Iniciar. Se o Python 3.12 não estiver instalado, o comando tenta instalá-lo com o winget. Se precisar concluir a instalação ou se o Python continuar indisponível, instale o Python 3.12, reabra o PowerShell e tente novamente.', macos:'Abra o Terminal em Aplicativos → Utilitários. Se necessário, instale primeiro o Python 3.12 pelo python.org.', linux:'Abra o Terminal. Se necessário, use o gerenciador de pacotes da sua distribuição para instalar o Python 3.12 com suporte a venv, curl e unzip.'
+  },
+  'es-MX': {
+    title:'Configura AI Job Radar', language:'Idioma', intro:'Usa esta guía para configurar el radar en tu computadora. La página no ejecuta comandos, no sube archivos ni solicita credenciales.', accountTitle:'1. Revisa tu cuenta de GitHub', account:'¿Ya iniciaste sesión en GitHub? Ve al paso 2.', beginner:'Todavía no tengo una cuenta', signupHelp:'Crea una cuenta gratuita, verifica tu correo, inicia sesión y regresa aquí.', signup:'Crear una cuenta de GitHub', repoTitle:'2. Crea tu copia privada', privacy:'En GitHub, elige Private (privado) antes de crear el repositorio. No elijas Public. El asistente local verificará que tu copia sea privada antes de publicar cualquier archivo.', create:'Crear una copia en GitHub (pestaña nueva)', destination:'Para configurar la publicación opcional, escribe el propietario y el nombre del repositorio tal como aparecen en la URL de tu nueva copia. Deja ambos campos en blanco para configurar solo en tu equipo. No ingreses contraseñas ni tokens aquí.', owner:'Propietario del repositorio', repo:'Nombre del repositorio', setupTitle:'3. Instala y abre el asistente', choose:'Elige tu sistema operativo si la opción seleccionada no es la correcta.', whatRuns:'El comando descarga la plantilla pública, crea una carpeta y un entorno de Python nuevos, instala las dependencias con versiones fijas y abre el asistente. Lee el comando antes de ejecutarlo. No publica en GitHub.', paste:'Copia la línea de abajo, pégala en la terminal y presiona Enter. Cuando se inicie el asistente, abre la dirección local indicada en la terminal. No compartas esa dirección.', copy:'Copiar comando de instalación', copied:'Comando de instalación copiado.', copyFailed:'No se pudo copiar automáticamente. Selecciona y copia el comando de forma manual.', invalid:'Escribe un propietario y un nombre de repositorio válidos de GitHub o deja ambos campos en blanco. No uses la plantilla pública como destino.', windows:'Abre PowerShell desde el menú Inicio. Si no tienes Python 3.12, el comando intenta instalarlo con winget. Si necesitas terminar la instalación o si Python sigue sin estar disponible, instala Python 3.12, vuelve a abrir PowerShell e inténtalo otra vez.', macos:'Abre Terminal en Aplicaciones → Utilidades. Si lo necesitas, instala primero Python 3.12 desde python.org.', linux:'Abre Terminal. Si es necesario, instala Python 3.12 con soporte para venv, curl y unzip con el administrador de paquetes de tu distribución.'
+  }
+};
+const byId = id => document.getElementById(id);
+const systems = ['windows', 'macos', 'linux'];
+const platform = navigator.userAgentData?.platform || navigator.platform || '';
+let system = /win/i.test(platform) ? 'windows' : /mac/i.test(platform) ? 'macos' : /linux/i.test(platform) ? 'linux' : 'windows';
+const language = navigator.language.toLowerCase();
+byId('locale').value = language.startsWith('pt') ? 'pt-BR' : language.startsWith('es') ? 'es-MX' : 'en-US';
+const source = 'https://codeload.github.com/alexandrepezzini/ai-job-radar-template/zip/refs/heads/main';
+function windowsCommand(destination) {
+  return [
+    '& { $ErrorActionPreference="Stop"',
+    '$python = Join-Path $env:LOCALAPPDATA "Programs\\Python\\Python312\\python.exe"',
+    '$launcher = Get-Command py.exe -ErrorAction SilentlyContinue',
+    'if ($launcher) { $path = & $launcher.Source -3.12 -c "import sys; print(sys.executable)"; if ($LASTEXITCODE -eq 0) { $python = $path } }',
+    'if (!(Test-Path -LiteralPath $python)) { winget install --id Python.Python.3.12 --exact --source winget; if ($LASTEXITCODE -ne 0) { throw "Python 3.12 installation failed" } }',
+    'if (!(Test-Path -LiteralPath $python)) { throw "Reopen PowerShell after installing Python 3.12" }',
+    '$dir = Join-Path $HOME ("ai-job-radar-" + [guid]::NewGuid().ToString("N"))',
+    'New-Item -ItemType Directory -Path $dir | Out-Null',
+    '$zip = Join-Path $dir "template.zip"',
+    `Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -Uri '${source}' -OutFile $zip`,
+    'Expand-Archive -LiteralPath $zip -DestinationPath $dir',
+    'Remove-Item -LiteralPath $zip',
+    'Set-Location -LiteralPath (Join-Path $dir "ai-job-radar-template-main")',
+    '& $python -m venv .venv', 'if ($LASTEXITCODE -ne 0) { throw "venv setup failed" }',
+    '& .\\.venv\\Scripts\\python.exe -m pip install --require-hashes -r requirements.lock',
+    'if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }',
+    `$env:AI_JOB_RADAR_SETUP_REPO = '${destination}'`, '& .\\.venv\\Scripts\\python.exe web_setup.py }'
+  ].join('; ');
+}
+function unixCommand(destination) {
+  return [
+    "bash -c 'set -e", 'command -v python3.12 >/dev/null', 'command -v curl >/dev/null', 'command -v unzip >/dev/null',
+    'dir=$(mktemp -d "$HOME/ai-job-radar.XXXXXX")',
+    `curl -fSs --proto "=https" --max-time 120 "${source}" -o "$dir/template.zip"`,
+    'unzip -q "$dir/template.zip" -d "$dir"', 'rm "$dir/template.zip"',
+    'cd "$dir/ai-job-radar-template-main"', 'python3.12 -m venv .venv',
+    '.venv/bin/python -m pip install --require-hashes -r requirements.lock',
+    `AI_JOB_RADAR_SETUP_REPO="${destination}" .venv/bin/python web_setup.py'`
+  ].join('; ');
+}
+function render() {
+  const text = copy[byId('locale').value];
+  document.documentElement.lang = byId('locale').value;
+  document.title = text.title;
+  document.querySelectorAll('[data-t]').forEach(node => { node.textContent = text[node.dataset.t]; });
+  byId('os-help').textContent = text[system];
+  systems.forEach(id => {
+    byId(id).setAttribute('aria-selected', String(id === system));
+    byId(id).tabIndex = id === system ? 0 : -1;
+  });
+  byId('setup-panel').setAttribute('aria-labelledby', system);
+  const owner = byId('owner').value.trim();
+  const repo = byId('repo').value.trim();
+  const destination = `${owner}/${repo}`;
+  const invalid = Boolean(owner || repo) && (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(owner) ||
+    !/^[a-z0-9_.-]{1,100}$/i.test(repo) || ['.', '..'].includes(repo) ||
+    destination.toLowerCase() === 'alexandrepezzini/ai-job-radar-template');
+  for (const id of ['owner', 'repo']) byId(id).setAttribute('aria-invalid', String(invalid));
+  byId('input-error').hidden = !invalid;
+  byId('input-error').textContent = invalid ? text.invalid : '';
+  byId('copy').disabled = invalid;
+  byId('status').textContent = '';
+  const target = owner && repo ? destination : '';
+  byId('command').textContent = invalid ? '' : (system === 'windows' ? windowsCommand(target) : unixCommand(target));
+}
+for (const id of systems) {
+  byId(id).addEventListener('click', () => { system = id; render(); });
+  byId(id).addEventListener('keydown', event => {
+    const index = systems.indexOf(id);
+    const next = {ArrowLeft:(index+2)%3, ArrowRight:(index+1)%3, Home:0, End:2}[event.key];
+    if (typeof next !== 'number') return;
+    event.preventDefault(); system = systems[next]; render(); byId(system).focus();
+  });
+}
+byId('locale').addEventListener('change', render);
+for (const id of ['owner', 'repo']) byId(id).addEventListener('input', render);
+byId('copy').addEventListener('click', async () => {
+  let result = 'copied';
+  try { await navigator.clipboard.writeText(byId('command').textContent); }
+  catch { result = 'copyFailed'; }
+  byId('status').textContent = copy[byId('locale').value][result];
+});
+render();
+</script>
+</body>
+</html>

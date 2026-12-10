@@ -5,9 +5,18 @@
 
 Find remote job opportunities, compare them with your profile, and receive alerts by Telegram or Gmail. Python runs the monitor and weekly audit on GitHub Actions. Setup is available in English, Brazilian Portuguese, and Mexican Spanish.
 
+**New to Git or the terminal? Start with the [interactive setup guide](https://alexandrepezzini.github.io/ai-job-radar-template/)** (Windows, macOS, and Linux; English, Brazilian Portuguese, and Mexican Spanish). It can start the local wizard without Git. If Pages is not published yet, use the manual instructions below.
+
+The guide downloads the public template to a new local folder and never asks for credentials. The optional GitHub owner
+and repository name are passed to the wizard for that launch only. For a later launch without Git, set
+`AI_JOB_RADAR_SETUP_REPO` to `owner/repo` before starting `web_setup.py` again from the same folder. Publishing still
+requires a fine-grained token and explicit confirmation of the verified private destination and branch.
+
+<!-- Maintainers: publish the public guide from Settings > Pages > Deploy from a branch > main > /docs. -->
+
 ## Prerequisites and setup
 
-You need Python 3.12 or later, Git, a GitHub account, and a **private** repository created with **Use this template**. Keep the template itself free of personal data. Runtime workflows fail closed if GitHub cannot confirm your copy is private.
+For the manual setup below, you need Python 3.12 or later, Git, a GitHub account, and a **private** repository created with **Use this template**. Keep the template itself free of personal data. Runtime workflows fail closed if GitHub cannot confirm your copy is private.
 
 1. Clone your private copy, then create and activate a virtual environment:
    ```bash
