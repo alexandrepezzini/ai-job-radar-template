@@ -1,9 +1,11 @@
 import io
 import json
+import os
 import re
 import subprocess
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 from contextlib import ExitStack
 from email.message import Message
 from http.server import HTTPServer, ThreadingHTTPServer
@@ -283,3 +285,113 @@ class WebStage1Tests(unittest.TestCase):
                     verify.assert_not_called()
                     push.assert_not_called()
                     self.assertIn("configure secrets manually", text)
+
+
+@unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+class StaticThemeBrowserTests(unittest.TestCase):
+    def test_theme_follows_system_and_persists_localized_overrides(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        origin = "https://theme-test.invalid/"
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        key = "ai_job_radar_theme"
+        if TYPE_CHECKING:
+            from playwright.sync_api import Route
+
+        def serve(route: "Route") -> None:
+            url = route.request.url
+            if not url.startswith(origin):
+                route.abort()
+                return
+            path = (docs / url.removeprefix(origin)).resolve()
+            types = {".html": "text/html", ".mjs": "text/javascript", ".css": "text/css"}
+            if path.is_relative_to(docs) and path.suffix in types and path.is_file():
+                route.fulfill(path=path, content_type=types[path.suffix])
+            else:
+                route.fulfill(status=404)
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                context = browser.new_context(viewport={"width": 375, "height": 812}, color_scheme="dark",
+                                              service_workers="block", locale="en-US")
+                context.route("**/*", serve)
+                page = context.new_page()
+                page.set_default_timeout(2000)
+                page.goto(origin + "index.html")
+                theme = page.locator("#theme")
+                root = page.locator("html")
+                expect(theme).to_have_value("auto", timeout=2000)
+                expect(root).to_have_css("color-scheme", "dark")
+                dark = page.locator("body").evaluate("el => getComputedStyle(el).backgroundColor")
+                page.locator("#locale").press("Tab")
+                expect(theme).to_be_focused()
+                expect(theme).to_have_css("outline-style", "solid")
+                theme.select_option("light")
+                expect(root).to_have_css("color-scheme", "light")
+                expect(page.locator("body")).not_to_have_css("background-color", dark)
+                self.assertEqual(page.evaluate("() => Object.entries(localStorage)"), [[key, "light"]])
+                page.reload()
+                expect(theme).to_have_value("light")
+                page.get_by_role("link", name="Prepare a profile", exact=False).click()
+                expect(theme).to_have_value("light")
+                expect(root).to_have_css("color-scheme", "light")
+                axe = Path(__file__).with_name("vendor") / "axe-4.11.1.min.js"
+                for name in ("profile.html", "index.html"):
+                    page.goto(origin + name)
+                    initial = page.locator("body").evaluate("el => getComputedStyle(el).backgroundColor")
+                    for locale, label, options in (
+                        ("en-US", "Theme", ["Auto (system)", "Light", "Dark"]),
+                        ("pt-BR", "Tema", ["Automático (sistema)", "Claro", "Escuro"]),
+                        ("es-MX", "Tema", ["Automático (sistema)", "Claro", "Oscuro"]),
+                    ):
+                        with self.subTest(page=name, locale=locale):
+                            page.locator("#locale").select_option(locale)
+                            expect(page.get_by_label(label, exact=True)).to_have_attribute("id", "theme")
+                            self.assertEqual(theme.locator("option").all_text_contents(), options)
+                            for mode in ("light", "dark"):
+                                theme.select_option(mode)
+                                expect(root).to_have_css("color-scheme", mode)
+                                self.assertEqual(page.evaluate("window.innerWidth"), 375)
+                                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 375)
+                                box = theme.bounding_box()
+                                if box is None:
+                                    self.fail("Theme selector is not visible")
+                                self.assertGreaterEqual(min(box["width"], box["height"]), 24)
+                    expect(page.locator("body")).not_to_have_css("background-color", initial)
+                    for mode in ("light", "dark"):
+                        theme.select_option(mode)
+                        # DevTools evaluation keeps the production CSP in place.
+                        page.evaluate(axe.read_text(encoding="utf-8"))
+                        violations = page.evaluate("""async () => (await axe.run('label[for=theme], #theme', {
+                          runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}
+                        })).violations.map(v => v.id)""")
+                        self.assertEqual(violations, [], (name, mode))
+                    theme.select_option("auto")
+                    expect(root).to_have_css("color-scheme", "dark")
+                    page.emulate_media(color_scheme="light")
+                    expect(root).to_have_css("color-scheme", "light")
+                    page.emulate_media(color_scheme="dark")
+                    theme.select_option("light")
+                    expect(root).to_have_css("color-scheme", "light")
+                    page.emulate_media(color_scheme="light")
+                    page.emulate_media(color_scheme="dark")
+                    expect(root).to_have_css("color-scheme", "light")
+
+                    page.evaluate("key => localStorage.setItem(key, '__proto__')", key)
+                    page.reload()
+                    expect(theme).to_have_value("auto")
+                    expect(root).to_have_css("color-scheme", "dark")
+                    theme.select_option("light")
+
+                blocked = context.new_page()
+                blocked.add_init_script("""Object.defineProperty(window, 'localStorage', {
+                  get() { throw new DOMException('Storage denied', 'SecurityError'); }
+                })""")
+                for name in ("index.html", "profile.html"):
+                    blocked.goto(origin + name)
+                    expect(blocked.locator("#theme")).to_have_value("auto")
+                    blocked.locator("#theme").select_option("light")
+                    expect(blocked.locator("html")).to_have_css("color-scheme", "light")
+            finally:
+                browser.close()

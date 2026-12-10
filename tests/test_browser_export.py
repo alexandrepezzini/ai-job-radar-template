@@ -151,7 +151,9 @@ class BrowserExportTests(unittest.TestCase):
         self.assertIsNotNone(page.select_one('#publish[disabled]'))
         self.assertFalse(any(key.startswith("on") for node in page.find_all(True) for key in node.attrs))
         policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
-        self.assertIn("connect-src https://api.github.com;", str(policy))
+        self.assertIn(
+            "connect-src 'self' https://api.github.com https://generativelanguage.googleapis.com;", str(policy),
+        )
 
     @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
     def test_local_pdf_review_and_export(self) -> None:

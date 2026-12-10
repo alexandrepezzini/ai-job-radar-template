@@ -3,27 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tY8bx4+4BIE3MwwOw0Scr64lEvxr0twGG02iSF3Y04Y='; style-src 'sha256-l0Lidx1Q3iEbQoCviQrgVJNgRogmIwTBb2/1tRR08PM='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DM89OAh3MTWLzKJTPcUHN5mZJQeky0rtDPc2pmtxww0='; style-src 'sha256-xNsIyL0AfOVVI2ZbkP2Z8Wd8GGWeOdOlsKbspfCYSeo='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:,">
 <title>Set up AI Job Radar</title>
 <style>
 :root {
-  color-scheme: light dark;
-  --page: #eff5f4;
-  --surface: #fff;
-  --subtle: #f2f8f7;
-  --hero: #e2f2eb;
-  --ink: #132d2b;
-  --muted: #3e5754;
-  --line: #b7cfca;
-  --control: #53746e;
-  --accent: #00604d;
-  --on-accent: #fff;
-  --focus: #6a278d;
-  --danger: #a12033;
-  --radar: #00745a;
-  --radar-scan: #78ccad;
-  --shadow: 0 .45rem 1.4rem #17383212;
+  color-scheme: light;
+  --page: light-dark(#eff5f4, #0d191b);
+  --surface: light-dark(#fff, #142426);
+  --subtle: light-dark(#f2f8f7, #192e30);
+  --hero: light-dark(#e2f2eb, #15362f);
+  --ink: light-dark(#132d2b, #edf8f3);
+  --muted: light-dark(#3e5754, #bbd0cb);
+  --line: light-dark(#b7cfca, #3c5956);
+  --control: light-dark(#53746e, #83a29b);
+  --accent: light-dark(#00604d, #9ce8cb);
+  --on-accent: light-dark(#fff, #0c3025);
+  --focus: light-dark(#6a278d, #f0b5ff);
+  --danger: light-dark(#a12033, #ffabb7);
+  --radar: light-dark(#00745a, #95e9c9);
+  --radar-scan: light-dark(#78ccad, #27785f);
+  --shadow: 0 .45rem 1.4rem light-dark(#17383212, #0003);
   --radius: 1.15rem;
   --control-radius: .6rem;
   --gutter: clamp(.85rem, 3vw, 2rem);
@@ -35,24 +35,9 @@
   --terminal-focus: #ffd28e;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
+:root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --page: #0d191b;
-    --surface: #142426;
-    --subtle: #192e30;
-    --hero: #15362f;
-    --ink: #edf8f3;
-    --muted: #bbd0cb;
-    --line: #3c5956;
-    --control: #83a29b;
-    --accent: #9ce8cb;
-    --on-accent: #0c3025;
-    --focus: #f0b5ff;
-    --danger: #ffabb7;
-    --radar: #95e9c9;
-    --radar-scan: #27785f;
-    --shadow: 0 .45rem 1.4rem #0003;
-  }
+  :root:not([data-theme]) { color-scheme: dark; }
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -66,7 +51,8 @@ h3 { font-size: 1.1rem; }
 p { margin: .75rem 0; }
 a { color: var(--accent); text-underline-offset: .18em; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
-.locale-bar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block-end: 1rem; }
+.locale-bar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin-block-end: 1rem; }
+.preference { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .5rem; min-inline-size: 0; }
 .hero, section { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--gutter); min-inline-size: 0; }
 .hero {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 30%); align-items: center; gap: 1rem;
@@ -155,8 +141,16 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
 <body>
 <main>
   <div class="locale-bar">
-    <label for="locale" data-t="language">Language</label>
-    <select id="locale"><option value="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
+    <div class="preference"><label for="locale" data-t="language">Language</label>
+      <select id="locale"><option value="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
+    </div>
+    <div class="preference" id="theme-control" hidden><label for="theme" data-t="theme">Theme</label>
+      <select id="theme">
+        <option value="auto" data-t="themeAuto">Auto (system)</option>
+        <option value="light" data-t="themeLight">Light</option>
+        <option value="dark" data-t="themeDark">Dark</option>
+      </select>
+    </div>
   </div>
   <header class="hero">
     <div>
@@ -275,6 +269,26 @@ const copy = {
   }
 };
 const byId = id => document.getElementById(id);
+// Keep the same preference key and values as the browser profile builder.
+const themeKey = 'ai_job_radar_theme';
+const themes = ['auto', 'light', 'dark'];
+const themeSelect = byId('theme');
+function applyTheme(value) {
+  const theme = themes.includes(value) ? value : 'auto';
+  themeSelect.value = theme;
+  if (theme === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  return theme;
+}
+let savedTheme;
+try { savedTheme = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
+applyTheme(savedTheme);
+themeSelect.addEventListener('change', () => {
+  const theme = applyTheme(themeSelect.value);
+  try { localStorage.setItem(themeKey, theme); } catch { /* Keep the current page override. */ }
+});
+byId('theme-control').hidden = false;
+
 const systems = ['windows', 'macos', 'linux'];
 const platform = navigator.userAgentData?.platform || navigator.platform || '';
 let system = /win/i.test(platform) ? 'windows' : /mac/i.test(platform) ? 'macos' : /linux/i.test(platform) ? 'linux' : 'windows';
@@ -317,6 +331,7 @@ function render() {
   const locale = byId('locale').value;
   const guide = {
     'en-US': {
+      theme: 'Theme', themeAuto: 'Auto (system)', themeLight: 'Light', themeDark: 'Dark',
       noRun: 'Runs no commands', noUpload: 'Uploads no files', noCredentials: 'Asks for no credentials',
       optional: 'Optional for local setup', formatAccepted: 'Name format accepted', commandReady: 'Command ready',
       jumpSetup: 'Go to Step 3', terminal: 'Terminal',
@@ -327,6 +342,7 @@ function render() {
       browserProfile: 'Prepare a profile in your browser (no installation)',
     },
     'pt-BR': {
+      theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Escuro',
       noRun: 'Não executa comandos', noUpload: 'Não envia arquivos', noCredentials: 'Não pede credenciais',
       optional: 'Opcional para a configuração local', formatAccepted: 'Formato dos nomes aceito', commandReady: 'Comando pronto',
       jumpSetup: 'Ir para a etapa 3', terminal: 'Terminal',
@@ -337,6 +353,7 @@ function render() {
       browserProfile: 'Prepare seu perfil no navegador (sem instalação)',
     },
     'es-MX': {
+      theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Oscuro',
       noRun: 'No ejecuta comandos', noUpload: 'No sube archivos', noCredentials: 'No solicita credenciales',
       optional: 'Opcional para la configuración local', formatAccepted: 'Formato de nombres aceptado', commandReady: 'Comando listo',
       jumpSetup: 'Ir al paso 3', terminal: 'Terminal',

@@ -29,3 +29,9 @@ Stage only intended files, activate a Python 3.12 environment with the repositor
 The script runs Ruff, mypy, Bandit without a severity flag, a locked-dependency audit, offline zizmor, redacted Gitleaks checks of history and staged changes, and both unittest suites. The dependency audit requires access to a vulnerability database; unit tests must not use that network access. The script requires OS-level network isolation (`sandbox-exec` on macOS, or `unshare` with user and network namespaces on Linux) and stops if isolation cannot be established. Do not run the optional browser audit as a substitute for the unit suites. For UI changes, also run the separate Chromium/axe-core check described in `.github/workflows/tests.yml`.
 
 The script does not install dependencies, edit source files, or change Git state. It stops on the first failure. Re-run after addressing failures or changing the staged patch. A passing local gate does not replace required GitHub checks.
+
+## Context & Token-Efficiency Protocol
+
+1. Scope file discovery and edits to the active subsystem. For web onboarding or wizard tasks, start with `AGENTS.md`, the relevant `docs/` pages and assets, `web_setup.py`, `wizard_i18n.py`, and their corresponding UI and accessibility tests. Do not read unrelated collectors or evaluation modules. If a necessary contract falls outside an explicit scope boundary, ask before expanding that boundary.
+2. During red-green-refactor, run only the targeted unit or browser tests relevant to the change, offline with synthetic fixtures. Stage the final patch, then run `./scripts/preflight.sh` once at the end before committing or opening or updating the PR. If it fails, fix the failure and rerun the gate before publishing.
+3. Prefer `git grep`, scoped diffs, and line-ranged reads. Keep tool output focused; do not dump full files or broad logs when a small excerpt answers the question.

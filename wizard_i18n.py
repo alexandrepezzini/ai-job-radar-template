@@ -14,6 +14,10 @@ roles geo h_geo freq utc win_s win_e h_win s3 chan c_tg c_em next2 next3 prev sa
 # Keep each row together so that additions cannot omit one of the supported locales.
 _COPY = {
     "language": ("Language", "Idioma", "Idioma"),
+    "theme": ("Theme", "Tema", "Tema"),
+    "theme_auto": ("Auto", "Automático", "Automático"),
+    "theme_light": ("Light", "Claro", "Claro"),
+    "theme_dark": ("Dark", "Escuro", "Oscuro"),
     "missing_page": ("Page not found.", "Página não encontrada.", "Página no encontrada."),
     "method_not_allowed": ("Method not allowed.", "Método não permitido.", "Método no permitido."),
     "notification_result": (
