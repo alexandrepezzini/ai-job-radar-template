@@ -1,0 +1,57 @@
+:root {
+  color-scheme: light;
+  --page: #f3f6fa;
+  --surface: #fff;
+  --text: #192536;
+  --border: #6c788b;
+  --accent: #134a8e;
+  --selected: #dceaff;
+  --focus: #8d3206;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #101721;
+  --surface: #182332;
+  --text: #edf3fa;
+  --border: #9daec2;
+  --accent: #a7d0ff;
+  --selected: #243f5b;
+  --focus: #ffba90;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]), :root[data-theme='auto'] {
+    color-scheme: dark;
+    --page: #101721;
+    --surface: #182332;
+    --text: #edf3fa;
+    --border: #9daec2;
+    --accent: #a7d0ff;
+    --selected: #243f5b;
+    --focus: #ffba90;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--text); overflow-wrap: anywhere; }
+main { max-width: 62rem; margin-inline: auto; padding: 1rem; }
+h1 { line-height: 1.15; }
+h2, h3 { margin-block: .25rem .5rem; }
+a { color: var(--accent); display: inline-block; min-height: 24px; }
+.card { margin-block: 1rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: .75rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+.grid > div, fieldset { min-width: 0; }
+.preferences { max-width: 32rem; }
+label { display: block; font-weight: 600; }
+input, select, button { min-height: 2.75rem; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: .45rem; padding: .35rem .65rem; }
+input, select { width: 100%; }
+button { min-width: 2.75rem; cursor: pointer; }
+button[aria-selected='true'] { background: var(--selected); border-color: var(--accent); font-weight: 700; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: .75rem; }
+fieldset { margin: 0; padding: .75rem; border: 1px solid var(--border); border-radius: .45rem; }
+.results { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.results > li { padding: .75rem; border: 1px solid var(--border); border-radius: .45rem; }
+.results p { margin-block: .25rem; }
+#audit-results > section + section { margin-block-start: 1rem; }
+[id$='-status']:empty, .results:empty { margin: 0; }

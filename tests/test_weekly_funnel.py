@@ -397,7 +397,7 @@ class WeeklyFunnelTests(unittest.TestCase):
         report = REPORT.read_text(encoding="utf-8")
         self.assertIn("Fetched postings: 1", report)
         self.assertIn(
-            "| CareerPage (JSON-LD) | 1 | 1 | Not reported | Not reported | Not reported | "
+            "| CareerPage (JSON-LD) | 1 | 1 | partial | Not reported | Not reported | "
             "Not reported | Not reported | Not reported |",
             report,
         )

@@ -5,7 +5,7 @@ import logging
 from itertools import islice
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, NamedTuple, TypedDict
+from typing import Any, NamedTuple, NotRequired, TypedDict
 from datetime import datetime, UTC
 from bisect import bisect_right
 from collections import Counter, defaultdict
@@ -21,6 +21,9 @@ import config as cfg
 import job_monitor as mv
 from ats_registry import MAX_NEW_BOARDS_PER_RUN, load_registry, register_boards, valid_slug
 from core_setup import enforce_private_actions_guard, sanitize_untrusted_text
+from matches_export import (
+    AUDIT_PATH, DetailMode, SkillRow, SourceRow, SourceStatus, export_enabled, skill_row, write_audit,
+)
 from outbound_https import USER_AGENT, OutboundPolicyError, https_target
 from resume_optimizer import RESUME_MAX_CHARS, resolve_gemini_models, saved_gemini_consent
 from role_proposals import MAX_PENDING_ROLES, PENDING_ROLES_PATH, PendingRoles, validate_role_suggestions
@@ -69,21 +72,24 @@ def _description_hrefs(description: str, base_url: str) -> list[str]:
     return links
 
 
-def extract_jsonld_jobs(company: str, url: str) -> list[dict[str, Any]]:
+def extract_jsonld_jobs(company: str, url: str) -> mv.SourceJobs:
+    out = mv.SourceJobs()
     try:
         url, host, _ = https_target(url)
     except OutboundPolicyError:
-        return []
+        out.fail("invalid_url")
+        return out
     if not _robots_allow_career_page(url, host):
-        return []
+        out.fail("robots_disallowed_or_unavailable")
+        return out
     # Even same-origin redirects could reach a path the rules did not authorize.
     response = mv.safe_get(
         url, headers={"User-Agent": USER_AGENT}, timeout=15,
         host_policy={host}.__contains__, allow_redirects=False,
     )
-    if response is None or response.status_code != 200:
-        return []
-    out: list[dict[str, Any]] = []
+    if not out.ok(response):
+        return out
+    out.valid_listings = 1
     soup = BeautifulSoup(response.text, "html.parser")
     for script in soup.find_all("script", type="application/ld+json"):
         try:
@@ -663,9 +669,43 @@ def linkedin_post_leads() -> list[str]:
 class _LegacySourceHealth(TypedDict):
     jobs: int
     errors: int
+    collection_status: NotRequired[SourceStatus]
 
 
-def run_weekly_audit() -> None:
+def _export_audit(
+    health: Mapping[str, mv.SourceHealth | _LegacySourceHealth], sources: Mapping[str, SourceFunnel],
+    candidates: list[SkillCandidate], *, now: datetime,
+) -> None:
+    rows: list[SourceRow] = []
+    for label, funnel in sorted(sources.items()):
+        metrics = health.get(label)
+        status: SourceStatus = "complete"
+        mode: DetailMode = "title_location_only" if label in {"SmartRecruiters", "Workday"} else "description"
+        if metrics is not None:
+            reported = metrics.get("collection_status")
+            if reported == "partial" or reported == "unavailable":
+                status = reported
+            elif metrics["errors"] and reported != "complete":
+                status = "partial" if metrics["jobs"] else "unavailable"
+            details = metrics.get("description_counts")
+            if isinstance(details, dict) and metrics["jobs"] and not details.get("description"):
+                mode = "title_location_only"
+        rows.append({"source": label, "status": status, "detail_mode": mode,
+                     "fetched_count": funnel.fetched, "matched_count": funnel.eligible})
+    skills: list[SkillRow] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for candidate in candidates:
+        for skill in candidate.matched:
+            row = skill_row(skill, candidate.title, candidate.company, candidate.url)
+            if row is not None:
+                identity = (row["skill"], row["title"], row["company"], row.get("url", ""))
+                if identity not in seen:
+                    seen.add(identity)
+                    skills.append(row)
+    write_audit(AUDIT_PATH, rows, skills[:100], now=now)
+
+
+def run_weekly_audit(*, export_local: bool = False) -> None:
     enforce_private_actions_guard()
     profile = cfg.load_runtime_profile()
     run_time = datetime.now(UTC)
@@ -680,8 +720,9 @@ def run_weekly_audit() -> None:
             for cp in getattr(cfg, "DIRECT_CAREER_URLS", [])
         ]
         if direct_tasks:
-            legacy_counts: _LegacySourceHealth = {"jobs": 0, "errors": 0}
-            direct = health.setdefault("CareerPage (JSON-LD)", legacy_counts)
+            direct: _LegacySourceHealth = {"jobs": 0, "errors": 0, "collection_status": "complete"}
+            health["CareerPage (JSON-LD)"] = direct
+            direct_available = False
             for future in as_completed(direct_tasks):
                 try:
                     jobs = future.result()
@@ -691,8 +732,15 @@ def run_weekly_audit() -> None:
                     logger.warning("[SOURCE] CareerPage (JSON-LD) failed (%s)", type(exc).__name__)
                     direct["errors"] += 1
                     continue
+                if isinstance(jobs, mv.SourceJobs):
+                    direct["errors"] += jobs.errors
+                    direct_available |= bool(jobs.valid_listings)
+                else:
+                    direct_available = True
                 raw_jobs.extend(jobs)
                 direct["jobs"] += len(jobs)
+            if direct["errors"]:
+                direct["collection_status"] = "partial" if direct_available else "unavailable"
 
     reasons: Counter[str] = Counter()
     sources: dict[str, SourceFunnel] = defaultdict(SourceFunnel)
@@ -775,6 +823,8 @@ def run_weekly_audit() -> None:
     passed_age = sum(source.recent for source in sources.values())
     passed_filters = sum(source.mandatory for source in sources.values())
     met_fit = sum(source.eligible for source in sources.values())
+    if export_enabled(export_local):
+        _export_audit(health, sources, skill_candidates, now=run_time)
     new_boards = discover_new_ats_boards(raw_jobs)
     auto_added = auto_register_verified_boards(new_boards)
     funnel = [
@@ -907,4 +957,8 @@ def run_weekly_audit() -> None:
 
 
 if __name__ == "__main__":
-    run_weekly_audit()
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Run the weekly job funnel audit")
+    parser.add_argument("--export-local", action="store_true", help="Write the dashboard snapshot to local data/")
+    run_weekly_audit(export_local=parser.parse_args().export_local)

@@ -66,6 +66,17 @@ label { display: block; margin-top: .65rem; font-weight: 650; }
 input, textarea, select, button { font: inherit; min-height: 44px; max-width: 100%; margin: .25rem 0; padding: .45rem .65rem; border: 1px solid var(--control); border-radius: .5rem; color: var(--ink); background: var(--surface); }
 input:not([type=checkbox]), textarea { display: block; width: 100%; min-width: 0; }
 textarea { resize: vertical; }
+.review-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .25rem 1rem; }
+.review-stats { display: flex; flex-wrap: wrap; gap: .15rem 1rem; color: var(--muted); font-size: .9rem; }
+.review-tabs { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
+.review-tabs [aria-selected="true"] { background: var(--accent); color: var(--on-accent); text-decoration: underline; }
+#review, #review-highlight-panel { min-height: 260px; line-height: 1.55; }
+#review-highlight-panel { max-height: 34rem; overflow: auto; padding: .45rem .65rem; border: 1px solid var(--control); border-radius: .5rem; }
+#review-highlight-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+#review-highlight-text mark { color: light-dark(#382300, #fff1be); background: light-dark(#ffe69c, #473509); font-weight: 700; }
+@media (forced-colors: active) {
+  #review-highlight-text mark { color: HighlightText; background: Highlight; forced-color-adjust: none; }
+}
 button { padding-inline: .85rem; border-color: var(--accent); color: var(--accent); font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
 button:not(:disabled) { cursor: pointer; }
 button:disabled { opacity: .65; }

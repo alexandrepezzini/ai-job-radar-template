@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-These changes are not part of the `v3.0.0` tag.
+## v3.1.0 (pending publication)
+
+- Added a private browser reader for approved jobs and weekly audits. Match snapshots retain up to 100 distinct postings across runs, showing their first discovery date within the retained history. Filter by text, company, location, source or discovery window (3, 7 or 15 days), and sort by newest or internal triage priority. Notifications are optional.
+- Moved structured fields to the top of browser profile review. Added Atlassian export metadata cleanup, redaction highlighting, character and removal counts, and PDF line-break cleanup.
+- Promoted browser setup, added private repository URL input and optional cron synchronization, improved Gemini fallback and error guidance, and added a copyable token checklist and tab-only credential reuse. Storing a Gemini key for weekly audits requires its own opt-in.
+- Relicensed project-authored material from CC BY 4.0 to MIT. Vendored third-party assets retain their respective licenses.
 
 - [#9](https://github.com/alexandrepezzini/ai-job-radar-template/pull/9), [#10](https://github.com/alexandrepezzini/ai-job-radar-template/pull/10), [#11](https://github.com/alexandrepezzini/ai-job-radar-template/pull/11): Added the offline pilot labeling rubric, reviewer and collection templates, ranking sensitivity diagnostics, and sheet preflight validation. These do not change production matching.
 - [#12](https://github.com/alexandrepezzini/ai-job-radar-template/pull/12): Prioritized current Gemini structured-output models and added fallback to another advertised model after an HTTP 404.

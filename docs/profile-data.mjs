@@ -16,6 +16,36 @@ const PERSONAL_FIELDS = [
     "[ID_REMOVED]"],
 ];
 
+// Atlassian PDF footers can wrap at spaces. Match only a complete export record,
+// with bounded gaps and account ID, so ordinary prose beginning "Exported from" stays intact.
+const EXPORT_FOOTER = /^[ \t]*Exported[ \t\n]{1,64}from[ \t\n]{1,64}[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}[ \t\n]{1,64}by[ \t\n]{1,64}[\w:-]{1,128}[ \t\n]{1,64}on[ \t\n]{1,64}\d{4}-\d{2}-\d{2}[T \t\n]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[ \t]?(?:Z|UTC|GMT|[+-]\d{2}:?\d{2}))?[ \t]*(?:\n|$)/gim;
+const EXPORT_MARKER = /(?<![\p{L}\p{M}\p{N}_])exported_from_atlassian_cloud(?![\p{L}\p{M}\p{N}_])/giu;
+const REDACTION_MARKERS = /\[(?:URL|EMAIL|NAME|ADDRESS|DOB|ID|PHONE)_REMOVED\]/gu;
+
+/** @param {string} text */
+export function redactionMarkers(text) {
+  return text.matchAll(REDACTION_MARKERS);
+}
+
+/**
+ * Prepare bounded text locally. Count only removed metadata matches, never their contents.
+ * @param {string} text
+ * @param {boolean} isPdf
+ * @param {number} maxChars
+ * @returns {{text: string, metadataRemoved: number}}
+ */
+export function prepareReviewText(text, isPdf, maxChars) {
+  if (typeof text !== "string") throw new TypeError("Expected text");
+  let metadataRemoved = 0;
+  const removeMetadata = () => { metadataRemoved++; return ""; };
+  const clean = text.replace(/\r\n?/gu, "\n")
+    .replace(/^[ \t]*exported_from_atlassian_cloud[ \t]*(?:\n|$)/gim, removeMetadata)
+    .replace(EXPORT_MARKER, removeMetadata)
+    .replace(EXPORT_FOOTER, removeMetadata);
+  const normalized = isPdf ? clean.replace(/\n(?:[^\S\n]*\n)+/gu, "\n") : clean;
+  return { text: redactPersonalDetails(normalized.slice(0, maxChars)), metadataRemoved };
+}
+
 /**
  * Redact common contact details, identifiers and links in plain text, in memory only.
  * Best effort: not anonymization, HTML sanitization, or parity with the Python redactor.
@@ -24,7 +54,11 @@ const PERSONAL_FIELDS = [
  * @returns {string}
  */
 export function redactText(text) {
-  if (typeof text !== "string") throw new TypeError("Expected text");
+  return prepareReviewText(text, false, Infinity).text;
+}
+
+/** @param {string} text */
+function redactPersonalDetails(text) {
   // Match links first so a query or fragment containing an email is removed with the URL.
   let result = text.replace(URL_PATTERN, (url) => "[URL_REMOVED]" + (url.match(/[.,!?:;)']+$/u)?.[0] ?? ""));
   result = result.replace(EMAIL_PATTERN, "[EMAIL_REMOVED]");

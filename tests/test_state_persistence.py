@@ -29,6 +29,20 @@ class FrozenDateTime(datetime.datetime):
 
 if sys.argv[1] == "-":  # Let the shell wrapper validate its event normally.
     os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+if sys.argv[1] == "-c":  # Replace the GitHub privacy API with a synthetic outcome.
+    import json
+    from pathlib import Path
+    assert "enforce_private_actions_guard()" in sys.argv[2]
+    assert os.environ.get("GITHUB_TOKEN")
+    control = json.loads((Path(os.environ["FIXTURE"]) / "control").read_text())
+    sys.exit(0 if control.get("verified_private") else 2)
+if sys.argv[1:3] == ["-m", "matches_export"]:
+    from pathlib import Path
+    validator = str(Path(os.environ["FIXTURE"]).parent.parent / "matches_export.py")
+    sys.path.insert(0, str(Path(validator).parent))
+    sys.argv = [validator, *sys.argv[3:]]
+    runpy.run_path(validator, run_name="__main__")
+    sys.exit(0)
 datetime.datetime = FrozenDateTime
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
@@ -327,6 +341,19 @@ class CommitStateTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertNotEqual(self.run_script(*paths).returncode, 0)
                 self.assertEqual(self.calls(), [])
+
+    def test_private_export_requires_private_event_and_live_verification(self):
+        path = "data/latest_matches.json"
+        self.write("local", path, {"schema_version": 1, "generated_at": "2026-12-10T12:00:00Z", "matches": []})
+        for private, verified in ((False, False), (True, False), (True, True)):
+            with self.subTest(private=private, verified=verified):
+                self.event.write_text(json.dumps({"repository": {
+                    "full_name": "example/radar", "default_branch": "release/radar", "private": private,
+                }}))
+                result = self.run_script(path, verified_private=verified)
+                self.assertEqual(result.returncode == 0, private and verified, result.stderr)
+                if not verified:
+                    self.assertEqual(self.calls(), [])
 
     def test_feature_branch_and_mismatched_event_repository_are_rejected(self):
         self.env["GITHUB_REF"] = "refs/heads/something-else"
