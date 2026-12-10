@@ -139,7 +139,12 @@ class BrowserExportTests(unittest.TestCase):
                                 'aria-describedby', 'private-copy-help',
                             )
                             expect(page.locator('#telegram-credential-help')).to_contain_text('@BotFather')
-                            expect(page.locator('#telegram-credential-help')).to_contain_text('@userinfobot')
+                            telegram = page.locator('#telegram-credential-help')
+                            expect(telegram).to_contain_text('/newbot')
+                            expect(telegram).to_contain_text('api.telegram.org')
+                            expect(telegram).to_contain_text('getUpdates')
+                            expect(telegram).to_contain_text('message.chat.id')
+                            expect(telegram).not_to_contain_text('@userinfobot')
                             expect(page.locator('#gmail-credential-help')).to_contain_text('16')
                             expect(page.locator("#combined-token-help")).to_contain_text(reentry)
                             expect(page.locator('#github-repo + .token-checklist')).to_be_visible()

@@ -29,6 +29,7 @@ def make_handler(path, headers=(), body=b""):
     handler.server = Mock(
         spec=web_setup.SetupServer, server_port=8765, setup_token=TOKEN,
         mutation_lock=Lock(), role_search_lock=Lock(), preview_generation=0, optimized_preview="",
+        review_secret=b"synthetic offline review signing fixture",
     )
     handler.path = path
     handler.headers = Message()

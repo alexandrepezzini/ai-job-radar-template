@@ -4,6 +4,10 @@
 
 ## v3.1.0 (pending publication)
 
+- Organized browser setup into five steps with backward navigation, clearer alerts and credential guidance, and exact-run tracking when GitHub returns an execution ID. Added a two-hour UTC cadence (`17 */2 * * *`) as an optional schedule.
+- Improved skill-tenure inference across dated employment without counting overlapping months twice. Added editable redacted previews to the local wizard and re-sanitization before saving, including removal of recognized Atlassian export metadata.
+- Added semantic status banners and an offline Lighthouse, Pa11y, and axe-core quality gate across desktop and mobile layouts in light and dark schemes.
+
 - Added a private browser reader for approved jobs and weekly audits. Match snapshots retain up to 100 distinct postings across runs, showing their first discovery date within the retained history. Filter by text, company, location, source or discovery window (3, 7 or 15 days), and sort by newest or internal triage priority. Notifications are optional.
 - Moved structured fields to the top of browser profile review. Added Atlassian export metadata cleanup, redaction highlighting, character and removal counts, and PDF line-break cleanup.
 - Promoted browser setup, added private repository URL input and optional cron synchronization, improved Gemini fallback and error guidance, and added a copyable token checklist and tab-only credential reuse. Storing a Gemini key for weekly audits requires its own opt-in.

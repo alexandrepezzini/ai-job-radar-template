@@ -221,7 +221,7 @@
 <p id="secrets-help" data-t="secretsHelp">These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.</p>
 <fieldset id="telegram-secrets" hidden>
 <legend>Telegram</legend>
-<p id="telegram-credential-help" data-t="telegramCredentialHelp">Send /newbot to @BotFather and copy the bot token. For a personal chat, send /start to @userinfobot and copy your numeric ID. Then open your own bot and send /start so it can message you.</p>
+<p id="telegram-credential-help" data-t="telegramCredentialHelp">Send /newbot to @BotFather and copy your bot token. Open a private chat with your new bot and send /start or another message. From a trusted local client, call getUpdates on the official Telegram Bot API (api.telegram.org) and copy the numeric message.chat.id from your message. Never give the bot token to a third-party bot or site to find your chat ID.</p>
 <label for="telegram-token" data-t="telegramToken">Telegram bot token</label>
 <input id="telegram-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="telegram-credential-help">
 <label for="telegram-chat-id" data-t="telegramChatId">Telegram chat ID</label>

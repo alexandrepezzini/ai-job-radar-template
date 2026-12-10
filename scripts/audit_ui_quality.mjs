@@ -55,7 +55,24 @@ async function serveDocs() {
   return server;
 }
 
-async function wizardURL(child) {
+async function checkWizardContract(url, token) {
+  const headers = {'X-Setup-Token': token};
+  for (const [options, expected] of [
+    [{}, 403],
+    [{headers: {'X-Setup-Token': 'invalid'}}, 403],
+    [{headers: {...headers, 'Sec-Fetch-Site': 'cross-site'}}, 403],
+    [{headers, method: 'POST'}, 405],
+    [{headers}, 200],
+  ]) {
+    const response = await fetch(url, {...options, redirect: 'error', signal: AbortSignal.timeout(5_000)});
+    await response.body?.cancel();
+    if (response.status !== expected) {
+      throw new Error(`Synthetic wizard contract: expected HTTP ${expected}, got ${response.status}`);
+    }
+  }
+}
+
+async function wizardStartup(child) {
   const lines = createInterface({input: child.stdout});
   let timer;
   try {
@@ -65,8 +82,9 @@ async function wizardURL(child) {
       lines.once('close', () => reject(new Error('Synthetic wizard exited; check Python and locked runtime dependencies')));
       lines.once('line', line => {
         const match = /^(\d{1,5}) ([\w-]{43})$/.exec(line);
-        if (!match) return reject(new Error('Invalid synthetic wizard startup response'));
-        resolve(`http://127.0.0.1:${match[1]}/?token=${match[2]}`);
+        const port = Number(match?.[1]);
+        if (!match || port < 1 || port > 65_535) return reject(new Error('Invalid synthetic wizard startup response'));
+        resolve({url: `http://127.0.0.1:${port}/`, token: match[2]});
       });
     });
   } finally {
@@ -135,7 +153,12 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
       const allowed = ['data:', 'blob:'].includes(target.protocol) ||
         (request.method() === 'GET' && origins.has(target.origin));
       if (!allowed) blocked.add(`${request.method()} ${target.origin}`);
-      void (allowed ? request.continue() : request.abort()).catch(() => {
+      // Never send the fixture token to other paths, origins, or methods.
+      const overrides = state.wizardToken && request.method() === 'GET' &&
+        target.href === state.url && request.isNavigationRequest()
+        ? {headers: {...request.headers(), 'x-setup-token': state.wizardToken}}
+        : {};
+      void (allowed ? request.continue(overrides) : request.abort()).catch(() => {
         problems.push('Browser request interception failed');
       });
     });
@@ -231,6 +254,30 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
   return problems.length === 0;
 }
 
+async function launchAuditBrowser(puppeteer, scratch) {
+  try {
+    return await puppeteer.launch({
+      executablePath: chrome, headless: true, userDataDir: join(scratch, 'chrome-profile'),
+      // Linux Chrome puts its singleton socket under TMPDIR (107 usable path bytes).
+      // Keep that path short while keeping HOME and the data profile private.
+      env: {
+        PATH: process.env.PATH, HOME: scratch, LANG: 'en_US.UTF-8',
+        TMPDIR: process.platform === 'linux' ? process.env.TMPDIR || '/tmp' : scratch,
+      },
+      args: ['--disable-background-networking', '--disable-component-update', '--disable-sync',
+        '--lang=en-US', '--proxy-server=http://127.0.0.1:1', '--proxy-bypass-list=127.0.0.1',
+        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+    });
+  } catch (error) {
+    // Report known launch categories without dumping raw Chrome output.
+    const message = error instanceof Error ? error.message : '';
+    const reason = /Socket path too long|SingletonSocket/i.test(message) ? 'Chrome singleton socket failed' :
+      /No usable sandbox|Failed to move to new namespace|SUID sandbox helper|namespace sandbox/i.test(message)
+        ? 'Chrome sandbox initialization failed' : 'check executable and OS dependencies';
+    throw new Error(`Cannot launch CHROME_PATH browser: ${reason}`);
+  }
+}
+
 async function main() {
   if (!chrome) throw new Error('Set CHROME_PATH to an installed Chrome or Chromium executable');
   let lighthouse, puppeteer, pa11y;
@@ -250,7 +297,8 @@ async function main() {
     wizard = spawn(process.env.PYTHON ?? 'python3', ['-B', '-m', 'scripts.ui-quality.serve_wizard'], {
       cwd: scratch, env: {PATH: process.env.PATH, PYTHONPATH: root}, stdio: ['ignore', 'pipe', 'ignore'],
     });
-    const wizardUrl = await wizardURL(wizard);
+    const {url: wizardUrl, token: wizardToken} = await wizardStartup(wizard);
+    await checkWizardContract(wizardUrl, wizardToken);
     const origin = `http://127.0.0.1:${docs.address().port}`;
     const origins = new Set([origin, new URL(wizardUrl).origin]);
     const cases = [
@@ -261,20 +309,10 @@ async function main() {
         select: index ? `#setup-stepper [data-step="${index + 1}"]` : null,
       })),
       ...wizardPanels.map((panel, index) => ({
-        name: `local-wizard/${panel}`, url: wizardUrl, panel, wizardStep: index + 1,
+        name: `local-wizard/${panel}`, url: wizardUrl, wizardToken, panel, wizardStep: index + 1,
       })),
     ];
-    try {
-      browser = await puppeteer.launch({
-        executablePath: chrome, headless: true, userDataDir: join(scratch, 'chrome-profile'),
-        env: {PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, LANG: 'en_US.UTF-8'},
-        args: ['--disable-background-networking', '--disable-component-update', '--disable-sync',
-          '--lang=en-US', '--proxy-server=http://127.0.0.1:1', '--proxy-bypass-list=127.0.0.1',
-          '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
-      });
-    } catch (error) {
-      throw new Error(`Cannot launch CHROME_PATH browser (${error.name}); check executable and sandbox support`);
-    }
+    browser = await launchAuditBrowser(puppeteer, scratch);
     console.log(`UI quality audit: ${await browser.version()}, Lighthouse 13.0.3, Pa11y 9.0.1, axe-core 4.11.1`);
     let passed = 0;
     for (const dimensions of viewports) {

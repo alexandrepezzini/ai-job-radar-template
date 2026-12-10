@@ -64,6 +64,10 @@ jobs:
         env:
           RUN_A11Y: '1'
         run: python -m unittest discover -s tests -p test_a11y.py -v
+      - name: Check local wizard status banners
+        env:
+          RUN_A11Y: '1'
+        run: python -m unittest discover -s tests -p test_local_status_banners.py -v
       - name: Check onboarding guide accessibility
         env:
           RUN_A11Y: '1'
@@ -106,7 +110,8 @@ jobs:
           sudo unshare --net -- bash -euc '
             ip link set lo up
             exec setpriv --reuid "$1" --regid "$2" --clear-groups -- \
-              env -i PATH=/usr/bin:/bin CHROME_PATH="$3" PYTHON="$4" "$5" scripts/audit_ui_quality.mjs
+              env -i PATH=/usr/bin:/bin CHROME_PATH="$3" TMPDIR=/tmp \
+                PYTHON="$4" "$5" scripts/audit_ui_quality.mjs
           ' -- "$(id -u)" "$(id -g)" "$chrome" "$python" "$node"
 
   workflow-lint:

@@ -8,7 +8,7 @@ Find remote job opportunities and review them in your browser, with optional Tel
 1. **[Set up your profile in the browser](https://hunter.p3zz1n1.com/profile.html).** Review and publish your profile to your private copy, or download it for manual upload.
 2. **[Open the private jobs and audit reader](https://hunter.p3zz1n1.com/jobs.html).** After the first successful workflow runs, connect your private copy with a separate fine-grained token scoped to that copy with `Contents: Read` and `Metadata: Read`. Browse up to 100 approved jobs, ordered by when they were first found within the retained history. Filter by text, company, location, source, or discovery date (last 3, 7, or 15 days), and sort by newest or internal triage priority. That priority is a heuristic, not a universal ATS score or hiring guarantee. Audit suggestions are for manual review only.
 
-The Python 3.12 instructions below are an alternative. `v3.1.0` is pending publication; see [Releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) for published versions.
+The Python 3.12 instructions below are an alternative. The local wizard also lets you review and edit redacted résumé and Growth text before saving. Redaction is not anonymization: review your text before publishing. `v3.1.0` is pending publication; see [Releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) for published versions.
 
 **New to Git or the terminal? Start with the [interactive setup guide](https://hunter.p3zz1n1.com/)** (Windows, macOS, and Linux; English, Brazilian Portuguese, and Mexican Spanish). It can start the local wizard without Git. If Pages is not published yet, use the manual instructions below.
 
