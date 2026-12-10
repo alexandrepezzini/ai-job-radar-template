@@ -98,8 +98,9 @@
 </div>
 </details>
 <section class="card" aria-labelledby="export-title">
-<div class="card-heading"><h2 id="export-title" data-t="exportTitle">3. Download reviewed files</h2><span id="export-badge" class="badge" hidden></span></div>
-<label class="confirm"><input id="confirmed" type="checkbox"><span data-t="confirm">I reviewed the text and profile settings and removed any details I do not want to share.</span></label>
+<div class="card-heading"><h2 id="export-title" tabindex="-1" data-t="exportTitle">3. Confirm your review</h2><span id="export-badge" class="badge" hidden></span></div>
+<p id="review-confirm-help" data-t="reviewConfirmHelp">This confirmation is required to download or publish your files. Gemini and downloading the files are optional; you can publish directly after confirming your review.</p>
+<label class="confirm"><input id="confirmed" type="checkbox" aria-describedby="review-confirm-help"><span data-t="confirm">I reviewed the text and profile settings and removed any details I do not want to share.</span></label>
 <div class="actions">
 <button id="download-profile" type="button" disabled data-t="profile">Download user_profile.json</button>
 <button id="download-resume" type="button" disabled data-t="markdown">Download sanitized_resume.md</button>
@@ -125,7 +126,8 @@
 <label class="confirm"><input id="publish-consent" type="checkbox" aria-describedby="privacy-help"><span data-t="consent">I understand how my data will be handled and consent to publishing these files to the verified private destination.</span></label>
 <label class="confirm"><input id="sync-cron" type="checkbox" aria-describedby="cron-help" disabled><span data-t="syncCron">Also update the job scan schedule on GitHub Actions</span></label>
 <p id="cron-help" data-t="cronHelp">Updates only the scan schedule in .github/workflows/job_monitor.yml. For this optional change only, add Workflows: Read and write to the publication token. If GitHub refuses the change, no profile files are published. Leave unchecked to publish only the reviewed files.</p>
-<button id="publish" class="primary" type="button" disabled data-t="publish">Publish reviewed files</button>
+<p id="review-required"><span data-t="reviewRequired">Before publishing, confirm your review in Step 3.</span> <a href="#export-title" data-t="goToReview">Go to Step 3</a></p>
+<button id="publish" class="primary" type="button" aria-describedby="review-required" disabled data-t="publish">Publish reviewed files</button>
 </div>
 </section>
 <p id="publication-status" aria-live="polite" tabindex="-1"></p>
