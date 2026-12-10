@@ -325,7 +325,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             self.page.locator('#github-token').fill(self.credential)
             self.page.locator('#gemini-key').fill('synthetic-gemini-key')
             expect(self.page.locator('#gemini-session-status')).to_contain_text('Gemini key available')
-            expect(self.page.locator('#gemini-generate + #gemini-session')).to_be_visible()
+            expect(self.page.locator('#gemini-generate + #gemini-status + #gemini-session')).to_be_visible()
             if event == 'click':
                 self.page.locator('#clear-session-tokens').click()
             else:

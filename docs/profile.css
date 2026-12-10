@@ -70,14 +70,36 @@ textarea { resize: vertical; }
 .review-stats { display: flex; flex-wrap: wrap; gap: .15rem 1rem; color: var(--muted); font-size: .9rem; }
 .review-tabs { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
 .review-tabs [aria-selected="true"] { background: var(--accent); color: var(--on-accent); text-decoration: underline; }
-#review, #review-highlight-panel { min-height: 260px; line-height: 1.55; }
-#review-highlight-panel {
-  max-height: 34rem;
-  overflow: auto;
-  padding: clamp(.85rem, 3vw, 1.75rem);
+.document-sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 72ch;
+  min-height: 260px;
+  margin-inline: auto;
+  padding: 20px 24px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   border: 1px solid var(--control);
   border-radius: .5rem;
   background: var(--surface);
+  box-shadow: 0 .25rem .9rem light-dark(#18203022, #0006);
+}
+#review-highlight-panel { max-height: 34rem; overflow: auto; }
+#gemini-print-sheet { display: none; }
+@media print {
+  body.printing-gemini { margin: 0; padding: 0; background: #fff; color: #000; }
+  body.printing-gemini > :not(#gemini-print-sheet) { display: none !important; }
+  body.printing-gemini > #gemini-print-sheet {
+    display: block;
+    margin: 12mm auto;
+    max-width: 170mm;
+    font: 11pt/1.5 system-ui, sans-serif;
+    color: #000;
+    background: #fff;
+  }
+  #gemini-print-title { break-after: avoid; }
+  #gemini-print-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 #review-highlight-text {
   max-width: 72ch;

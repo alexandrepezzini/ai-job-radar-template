@@ -26,7 +26,20 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
         def serve(route: Route) -> None:
             path = docs / unquote(urlsplit(route.request.url).path).lstrip("/")
             kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html"}
-            if (route.request.url.startswith(f"{origin}/") and path.resolve().is_relative_to(docs.resolve())
+            if route.request.url.startswith('https://generativelanguage.googleapis.com/'):
+                headers = {'access-control-allow-origin': origin,
+                           'access-control-allow-headers': 'content-type, x-goog-api-key'}
+                if route.request.method == 'OPTIONS':
+                    route.fulfill(status=204, headers=headers)
+                elif route.request.method == 'GET':
+                    route.fulfill(json={'models': [{'name': 'models/gemini-3-flash-preview',
+                                                    'supportedGenerationMethods': ['generateContent']}]},
+                                  headers=headers)
+                else:
+                    route.fulfill(json={'candidates': [{'finishReason': 'STOP',
+                                                       'content': {'parts': [{'text': 'Synthetic draft'}]}}]},
+                                  headers=headers)
+            elif (route.request.url.startswith(f"{origin}/") and path.resolve().is_relative_to(docs.resolve())
                 and path.suffix in kinds and path.is_file()):
                 route.fulfill(path=path, content_type=kinds[path.suffix])
             else:
@@ -103,6 +116,40 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
                     expect(review).to_have_value(expected)
                     expect(titles).to_have_value("Manual title")
                     expect(skills).to_have_value("Linux=8")
+
+                    page.locator('#gemini summary').click()
+                    page.locator('#gemini-key').fill('synthetic-key')
+                    page.locator('#gemini-consent').check()
+                    page.locator('#gemini-generate').click()
+                    draft = page.locator('#gemini-draft')
+                    expect(draft).to_have_value('Synthetic draft')
+                    expect(page.locator('#gemini-generate + #gemini-status + #gemini-session')).to_be_visible()
+                    for editor in (review, draft):
+                        expect(editor).to_have_class('document-sheet')
+                        self.assertLessEqual(editor.evaluate('el => el.getBoundingClientRect().width'), 375)
+                        self.assertEqual(editor.evaluate('el => getComputedStyle(el).padding'), '20px 24px')
+                    text = '<img src=x onerror=alert(1)> fixture@example.test\nEdited draft'
+                    draft.fill(text)
+                    download = page.locator('#gemini-download-md')
+                    download.focus()
+                    with page.expect_download() as downloaded:
+                        page.keyboard.press('Enter')
+                    self.assertEqual(downloaded.value.suggested_filename, 'resume_draft.md')
+                    self.assertEqual(downloaded.value.path().read_text(), text)
+                    self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+                    self.assertEqual(page.evaluate('async () => (await axe.run()).violations.map(v => v.id)'), [])
+                    page.evaluate('() => { window.print = () => {}; }')
+                    page.locator('#gemini-print').click()
+                    page.emulate_media(media='print')
+                    expect(page.locator('main')).to_be_hidden()
+                    sheet = page.locator('#gemini-print-sheet')
+                    expect(sheet).to_be_visible()
+                    self.assertEqual(sheet.locator('#gemini-print-text').text_content(), text)
+                    self.assertEqual(sheet.locator('img').count(), 0)
+                    expect(review).to_have_value(expected)
+                    page.evaluate("() => window.dispatchEvent(new Event('afterprint'))")
+                    expect(sheet).to_be_hidden()
+                    expect(sheet.locator('#gemini-print-text')).to_be_empty()
         self.assertEqual(external, [])
 
 

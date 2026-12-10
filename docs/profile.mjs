@@ -16,7 +16,7 @@ const interfaceCopy = {
     filePrompt: 'Choose or drop a file', noFile: 'No file selected', singleFile: 'Drop one file at a time in each box.',
     documentsBadge: 'Text extracted', reviewBadge: 'Review confirmed', exportBadge: 'Ready to download',
     geminiSessionActive: 'Gemini key available in this tab.', clearGeminiKey: 'Clear Gemini key',
-    suggestionsHelp: 'After extraction, suggestions from the redacted text fill only empty fields. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.',
+    suggestionsHelp: 'Extraction fills or refreshes suggestions from the redacted text without replacing your entered titles or edited skills. Dates can suggest whole years when a role clearly lists or uses a skill. In suggestions, 0 means unknown, not zero experience. Review the results before exporting.',
     linkedinTitle: 'Search for remote jobs on LinkedIn',
     linkedinHelp: 'The search uses only your selected job titles and remote region. LinkedIn receives these terms only when you open the link. No GitHub token is needed.',
     linkedinEmpty: 'Enter at least one valid title to build a search link.', linkedinLink: 'Open LinkedIn search (new tab)',
@@ -28,7 +28,7 @@ const interfaceCopy = {
     filePrompt: 'Escolha ou solte um arquivo', noFile: 'Nenhum arquivo selecionado', singleFile: 'Solte apenas um arquivo de cada vez em cada caixa.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisão confirmada', exportBadge: 'Pronto para baixar',
     geminiSessionActive: 'Chave do Gemini disponível nesta aba.', clearGeminiKey: 'Limpar chave do Gemini',
-    suggestionsHelp: 'Após a extração, as sugestões do texto tratado preenchem somente campos vazios. Revise os cargos e os anos antes de exportar. Nas sugestões, 0 significa que o tempo é desconhecido, não que você não tem experiência.',
+    suggestionsHelp: 'A extração preenche ou atualiza as sugestões do texto tratado sem substituir os cargos que você informou ou as competências que editou. As datas podem sugerir anos completos quando um cargo lista claramente uma competência ou descreve seu uso. Nas sugestões, 0 significa que o tempo é desconhecido, não que você não tem experiência. Revise os resultados antes de exportar.',
     linkedinTitle: 'Busque vagas remotas no LinkedIn',
     linkedinHelp: 'A busca usa apenas os cargos e a região remota selecionados. O LinkedIn só recebe esses termos quando você abre o link. Não é preciso usar um token do GitHub.',
     linkedinEmpty: 'Informe pelo menos um cargo válido para gerar o link de busca.', linkedinLink: 'Abrir LinkedIn para buscar vagas (nova aba)',
@@ -40,7 +40,7 @@ const interfaceCopy = {
     filePrompt: 'Elige o suelta un archivo', noFile: 'No se seleccionó ningún archivo', singleFile: 'Suelta un solo archivo a la vez en cada recuadro.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisión confirmada', exportBadge: 'Listo para descargar',
     geminiSessionActive: 'Clave de Gemini disponible en esta pestaña.', clearGeminiKey: 'Borrar clave de Gemini',
-    suggestionsHelp: 'Después de extraer el texto, las sugerencias del texto tratado solo rellenan campos vacíos. Revisa los puestos y los años antes de exportar. En las sugerencias, 0 significa que no se conoce la duración, no que te falte experiencia.',
+    suggestionsHelp: 'La extracción rellena o actualiza las sugerencias del texto tratado sin reemplazar los puestos que ingresaste ni las habilidades que editaste. Las fechas pueden sugerir años completos cuando un puesto enumera claramente una habilidad o describe su uso. En las sugerencias, 0 significa que no se conoce la duración, no que te falte experiencia. Revisa los resultados antes de exportar.',
     linkedinTitle: 'Busca empleos remotos en LinkedIn',
     linkedinHelp: 'La búsqueda solo usa los puestos y la región remota que elegiste. LinkedIn recibe esos términos únicamente cuando abres el enlace. No necesitas un token de GitHub.',
     linkedinEmpty: 'Ingresa al menos un puesto válido para generar el enlace de búsqueda.', linkedinLink: 'Abrir LinkedIn para buscar empleos (pestaña nueva)',
@@ -293,14 +293,28 @@ function renderSearch() {
   get('linkedin-empty').hidden = Boolean(url);
 }
 
-/** @param {string} text Redacted, bounded extraction output. */
+/** @type {('titles'|'skills')[]} */
+const suggestionFields = ['titles', 'skills'];
+/** @type {Map<'titles'|'skills', string>} */
+const lastSuggestions = new Map();
+/** @param {string} text Redacted, bounded extraction output. @returns {void} */
 function useSuggestions(text) {
-  const fields = ['titles', 'skills'].filter(id => !get(id).value.trim());
+  const fields = suggestionFields.filter(id => {
+    const value = get(id).value;
+    return !value.trim() || value === lastSuggestions.get(id);
+  });
   if (!fields.length) return;
   const {titles, experienceYears} = suggestProfile(text);
   const values = {titles: titles.join(', '), skills: Object.entries(experienceYears).map(([skill, years]) => `${skill}=${years}`).join('\n')};
-  for (const id of fields) get(id).value = values[id];
+  for (const id of fields) {
+    get(id).value = values[id];
+    lastSuggestions.set(id, values[id]);
+  }
 }
+
+for (const id of suggestionFields) get(id).addEventListener('input', () => {
+  lastSuggestions.delete(id);
+});
 
 function updateButtons() {
   get('extract').disabled = pending;

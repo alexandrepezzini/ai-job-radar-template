@@ -267,7 +267,7 @@ class BrowserExportTests(unittest.TestCase):
                         self.assertAlmostEqual(review.evaluate("""el => {
                             const style = getComputedStyle(el);
                             return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
-                        }"""), 1.55, places=2)
+                        }"""), 1.65, places=2)
                         review.fill(edited)
                         expect(page.locator("#review-char-count")).to_contain_text(str(len(edited)))
                         expect(page.locator("#review-redaction-count")).to_contain_text("1")

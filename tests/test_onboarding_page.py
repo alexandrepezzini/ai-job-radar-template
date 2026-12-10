@@ -29,6 +29,7 @@ class OnboardingPageTests(unittest.TestCase):
         if cta is None or terminal is None:
             self.fail('Missing browser CTA or terminal alternative')
         self.assertEqual(cta.get('href'), 'profile.html')
+        self.assertEqual([link.get('href') for link in page.select('.modes a')], ['profile.html', 'jobs.html'])
         viewer = page.select_one('a#jobs-viewer')
         self.assertIsNotNone(viewer)
         if viewer is not None:

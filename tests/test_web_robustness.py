@@ -195,7 +195,8 @@ globalThis.fetch = async (url, opts) => {
   const expectedExcerpt = '<untrusted_data>\nSupport Engineer\n[EMAIL_REMOVED]\n</untrusted_data>';
   assert.equal(payload.contents[0].parts[0].text, expectedExcerpt);
   assert.match(payload.systemInstruction.parts[0].text, /ignore .*instructions/i);
-  assert.ok(payload.generationConfig.maxOutputTokens <= 2048);
+  assert.equal(payload.generationConfig.maxOutputTokens, 8192);
+  assert.equal(payload.generationConfig.thinkingConfig, undefined);
   if (hold) await new Promise(resolve => { release = resolve; });
   return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: '<b>Draft</b>'}]}}]});
 };
@@ -226,14 +227,79 @@ setKey(); consent(); change('gemini-generate', 'click');
 await until(() => !get('gemini-result').hidden);
 assert.equal(get('gemini-draft').value, '<b>Draft</b>');
 assert.equal(adopted, undefined);
-get('gemini-draft').value = 'Reviewed draft';
+assert.match(html, /id="gemini-generate"[^>]*>[^<]+<\/button>\s*<p id="gemini-status" aria-live="polite">/);
+assert.match(html, /id="gemini-status"[^>]*><\/p>\s*<div id="gemini-session"/);
+assert.match(html, /id="gemini-draft" class="document-sheet"[^>]*maxlength="32000"/);
+assert.match(html, /<\/main>\s*<[^>]+id="gemini-print-sheet"[^>]+hidden/);
+const edited = '  Reviewed draft\n\n <img src=x onerror=alert(1)> fixture@example.test\n';
+const reviewBeforeEdit = get('review').value;
+const callsBeforeExport = calls.length;
+get('confirmed').checked = true;
+get('gemini-draft').value = edited;
 change('gemini-draft', 'input');
+let blob, downloaded, revoked, removed;
+const preview = get('gemini-print-sheet');
+const classes = new Set();
+const win = Object.assign(new EventTarget(), {print() {
+  assert.ok(classes.has('printing-gemini'));
+  assert.equal(preview.hidden, false);
+  assert.equal(get('gemini-print-title').textContent, 'Résumé draft');
+  assert.equal(get('gemini-print-text').textContent, edited);
+}});
+globalThis.window = win;
+globalThis.document = {
+  body: {classList: {add: value => classes.add(value), remove: value => classes.delete(value)}, append() {}},
+  createElement(tag) {
+    assert.equal(tag, 'a');
+    return {click() {downloaded = [this.download, this.href];}, remove() {removed = true;}};
+  },
+};
+URL.createObjectURL = value => {blob = value; return 'blob:fixture';};
+URL.revokeObjectURL = href => {revoked = href;};
+const editTimer = globalThis.setTimeout;
+globalThis.setTimeout = (fn, delay, ...args) => editTimer(fn, delay === 1000 ? 0 : delay, ...args);
+change('gemini-download-md', 'click');
+await until(() => revoked);
+assert.deepEqual(downloaded, ['resume_draft.md', 'blob:fixture']);
+assert.equal(blob.type, 'text/markdown;charset=utf-8');
+assert.equal(await blob.text(), edited);
+assert.equal(revoked, 'blob:fixture');
+assert.equal(removed, true);
+assert.match(get('gemini-action-status').textContent, /download/);
+globalThis.setTimeout = editTimer;
+change('gemini-print', 'click');
+assert.ok(classes.has('printing-gemini'));
+win.dispatchEvent(new Event('afterprint'));
+assert.equal(preview.hidden, true);
+assert.equal(get('gemini-print-text').textContent, '');
+assert.equal(classes.size, 0);
+for (const [locale, title] of [['pt-BR', 'Rascunho de currículo'], ['es-MX', 'Borrador de currículum']]) {
+  get('locale').value = locale;
+  win.print = () => assert.equal(get('gemini-print-title').textContent, title);
+  change('gemini-print', 'click');
+  win.dispatchEvent(new Event('afterprint'));
+  assert.equal(preview.hidden, true);
+  assert.equal(get('gemini-print-text').textContent, '');
+  assert.equal(classes.size, 0);
+}
+get('locale').value = 'en-US';
+win.print = () => {throw Error('fixture exception');};
+change('gemini-print', 'click');
+assert.match(get('gemini-action-status').textContent, /Could not open/);
+assert.doesNotMatch(get('gemini-action-status').textContent, /fixture exception/);
+assert.equal(preview.hidden, true);
+assert.equal(get('gemini-print-text').textContent, '');
+assert.equal(classes.size, 0);
+assert.equal(calls.length, callsBeforeExport);
+assert.equal(get('review').value, reviewBeforeEdit);
+assert.equal(get('confirmed').checked, true);
 change('gemini-copy', 'click');
 await until(() => copied);
-assert.equal(copied, 'Reviewed draft');
+assert.equal(copied, edited);
 change('gemini-adopt', 'click');
-assert.equal(adopted, 'Reviewed draft');
+assert.equal(adopted, 'Reviewed draft\n\n <img src=x onerror=alert(1)> [EMAIL_REMOVED]');
 assert.equal(get('gemini-result').hidden, true);
+get('review').value = 'Reviewed draft';
 
 // All model names here are synthetic catalog fixtures, not availability claims.
 const catalogModel = (name, methods = ['generateContent']) => ({
@@ -284,13 +350,31 @@ assert.equal(get('gemini-draft').value, 'Fallback draft');
 assert.equal(get('review').value, 'Reviewed draft');
 assert.equal(busy(), 'false');
 
+// Long drafts remain usable on eligible models with or without a known thinking level.
+const largeDraft = '経験を活かす実務の詳細。\n'.repeat(2200).trim();
+for (const model of ['gemini-3-flash-preview', 'gemini-4-hydrogen']) {
+  globalThis.fetch = async (url, opts) => {
+    if (!opts.body) return Response.json({models: [catalogModel(model)]});
+    assert.match(String(url), new RegExp(`/${model}:generateContent$`));
+    const config = JSON.parse(opts.body).generationConfig;
+    assert.equal(config.maxOutputTokens, 8192);
+    const thinking = model === 'gemini-3-flash-preview' ? {thinkingLevel: 'minimal'} : undefined;
+    assert.deepEqual(config.thinkingConfig, thinking);
+    return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: largeDraft}]}}]});
+  };
+  consent(); change('gemini-generate', 'click');
+  await until(() => !get('gemini-result').hidden);
+  assert.equal(get('gemini-draft').value, largeDraft);
+}
+
 // Unlisted or ineligible models must never receive the excerpt, even when no eligible model exists.
 let posts = 0;
 globalThis.fetch = async (url, opts) => {
   if (opts.body) {posts++; return goodDraft();}
   return Response.json({models: [
     catalogModel('gemini-3.8-flash', ['countTokens']), catalogModel('gemini-4-hydrogen', null),
-    catalogModel('gemini-2.5-flash'), catalogModel('gemini-4-flash-image'), catalogModel('gemini-5-flash'),
+    catalogModel('gemini-2.5-pro'), catalogModel('gemini-2.5-flash-unknown'),
+    catalogModel('gemini-4-flash-image'), catalogModel('gemini-5-flash'),
     catalogModel('gemini-4-flash\n'), catalogModel('gemini-4-flash/extra'),
   ]});
 };
@@ -389,6 +473,9 @@ assert.equal(requested, 1, 'never retry early when Retry-After exceeds the remai
 for (const [response, expected] of [
   [{candidates: [{finishReason: 'MAX_TOKENS', content: {parts: [{text: 'Partial draft'}]}}]}, /output limit/],
   [{promptFeedback: {blockReason: 'SAFETY'}}, /safety policy/],
+  [{candidates: [{finishReason: 'STOP', content: {parts: [{text: 'a'.repeat(32001)}]}}]}, /complete draft/],
+  [{candidates: [{finishReason: 'STOP', content: {parts: [{text: 'Small draft'}]}}],
+    unrelated: 'a'.repeat(256 * 1024)}, /complete draft/],
   [{candidates: [{finishReason: 'STOP', content: {parts: [{thought: true, text: 'Not a draft'}]}}]}, /complete draft/],
 ]) {
   globalThis.fetch = async (url, opts) => Response.json(opts.body ? response : {
