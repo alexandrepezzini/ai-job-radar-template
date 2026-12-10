@@ -370,16 +370,33 @@ for (const id of ['review', 'titles', 'region', 'skills', 'channel', 'schedule',
   if (id === 'titles' || id === 'region') renderSearch();
   resetReview();
 });
-const publication = setupPublication({get, reviewed, files});
+// Tab-only credential state. No storage, URL, event payload or rendered value carries a key.
+let geminiKey = '';
+const geminiSession = {
+  get: () => geminiKey,
+  set(value) {
+    geminiKey = value.trim();
+    if (geminiKey.length > 512 || /\s/u.test(geminiKey)) geminiKey = '';
+    publication.resetGeminiOptIn();
+  },
+};
+const publication = setupPublication({get, reviewed, files, geminiSession});
 const gemini = setupGemini({
-  get,
+  get, session: geminiSession,
   available: () => ready && !pending,
   adopt(text) {
     get('review').value = text;
     resetReview();
   },
 });
-window.addEventListener('pagehide', gemini.reset);
+function clearSession() {
+  geminiSession.set('');
+  gemini.reset();
+  publication.clearSession();
+}
+get('clear-session-tokens').addEventListener('click', clearSession);
+window.addEventListener('pagehide', clearSession);
+window.addEventListener('beforeunload', clearSession);
 get('confirmed').addEventListener('change', () => { publication.reset(); updateButtons(); });
 get('extract').addEventListener('click', extract);
 get('download-profile').addEventListener('click', () => download('profile'));
