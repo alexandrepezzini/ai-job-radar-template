@@ -248,7 +248,7 @@ globalThis.fetch = async (url, opts) => {
   return new Response(null, {status: [404, 503, 404, 503][attempted.length - 1], headers: {'Retry-After': '0'}});
 };
 setKey(); consent(); change('gemini-generate', 'click');
-await until(() => /could not provide/.test(get('gemini-status').textContent));
+await until(() => /temporarily unavailable/.test(get('gemini-status').textContent));
 assert.deepEqual(attempted, [
   'gemini-3.2-pro:generateContent', 'gemini-3.1-flash:generateContent',
   'gemini-3.1-flash:generateContent', 'gemini-3.0-flash-lite:generateContent',
@@ -264,7 +264,8 @@ globalThis.fetch = async (url, opts) => {
   return new Response('untrusted secret detail', {status: 429});
 };
 setKey(); consent(); change('gemini-generate', 'click');
-await until(() => /could not provide/.test(get('gemini-status').textContent));
+await until(() => /quota or rate limit/.test(get('gemini-status').textContent));
+assert.equal(get('review').value, 'Reviewed draft');
 assert.deepEqual(denied, ['GET', 'POST']);
 assert.doesNotMatch(get('gemini-status').textContent, /untrusted secret detail/);
 
@@ -274,8 +275,31 @@ globalThis.fetch = async () => {
   return new Response(null, {status: 503, headers: {'Retry-After': '60'}});
 };
 setKey(); consent(); change('gemini-generate', 'click');
-await until(() => /could not provide/.test(get('gemini-status').textContent));
+await until(() => /temporarily unavailable/.test(get('gemini-status').textContent));
 assert.equal(requested, 1, 'never retry early when Retry-After exceeds the remaining budget');
+
+for (const [response, expected] of [
+  [{candidates: [{finishReason: 'MAX_TOKENS', content: {parts: [{text: 'Partial draft'}]}}]}, /output limit/],
+  [{promptFeedback: {blockReason: 'SAFETY'}}, /safety policy/],
+  [{candidates: [{finishReason: 'STOP', content: {parts: [{thought: true, text: 'Not a draft'}]}}]}, /complete draft/],
+]) {
+  globalThis.fetch = async (url, opts) => Response.json(opts.body ? response : {
+    models: [{name: 'models/gemini-3.1-flash', supportedGenerationMethods: ['generateContent']}],
+  });
+  setKey(); consent(); change('gemini-generate', 'click');
+  await until(() => expected.test(get('gemini-status').textContent));
+  assert.equal(get('review').value, 'Reviewed draft');
+  assert.equal(get('gemini-result').hidden, true);
+}
+
+for (const [locale, expected] of [['pt-BR', /negou o acesso/], ['es-MX', /denegó el acceso/]]) {
+  get('locale').value = locale;
+  globalThis.fetch = async () => new Response('untrusted secret detail', {status: 403});
+  setKey(); consent(); change('gemini-generate', 'click');
+  await until(() => expected.test(get('gemini-status').textContent));
+  assert.doesNotMatch(get('gemini-status').textContent, /untrusted secret detail/);
+  assert.equal(get('review').value, 'Reviewed draft');
+}
 """
         result = subprocess.run(  # noqa: S603
             [node, "--input-type=module", "-"], input=script, capture_output=True,
