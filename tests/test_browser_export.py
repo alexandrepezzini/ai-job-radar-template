@@ -170,7 +170,8 @@ class BrowserExportTests(unittest.TestCase):
                             expect(create).to_have_attribute('target', '_blank')
                             expect(create).to_have_attribute('rel', 'noopener noreferrer')
                             expect(create).to_have_attribute(
-                                'href', 'https://github.com/alexandrepezzini/ai-job-radar-template/generate',
+                                'href', 'https://github.com/new?template_owner=alexandrepezzini'
+                                '&template_name=ai-job-radar-template&visibility=private',
                             )
                             token_link = page.locator('#create-token-link')
                             expect(token_link).to_have_attribute(

@@ -1,6 +1,6 @@
 import {renderStatusBanner} from './status-banner.mjs';
 import { extractPdf } from './pdf-extract.mjs';
-import { makeProfile, prepareReviewText, redactionMarkers } from './profile-data.mjs';
+import { makeProfile, prepareReviewText, readConnectionsFile, redactionMarkers } from './profile-data.mjs';
 import { setupPublication } from './profile-publication.mjs';
 import { setupGemini } from './profile-gemini.mjs';
 import {
@@ -140,7 +140,6 @@ const stepCopy = {
     stepNav: 'Setup steps', stepDocuments: '1. Documents', stepProfile: '2. Profile', stepSave: '3. Save', stepAlerts: '4. Alerts', stepScan: '5. First scan',
     manualProfile: 'Enter your profile manually', nextSave: 'Continue to review confirmation', nextAlerts: 'Continue to optional alerts', skipAlerts: 'Skip to the first scan',
     alertsHeading: '4. Alerts and audit (optional)', scanHeading: '5. First scan and next steps', noAlerts: 'None, use the job viewer',
-    channelHelp: 'Changing the channel updates your profile. Go back to Step 3 to confirm and publish it again before running a scan.',
     scanPrerequisite: 'Publish your reviewed profile first. Choose no alerts or save credentials for the selected channel to run the scan here.',
     openPrivateViewer: 'Open Private Job Viewer', everyTwoHours: 'Every 2 hours (12x daily)',
     fastScheduleHelp: 'Runs every two hours can use more Actions minutes and hit source rate limits. Check your account quota. This setting does not change the weekly Gemini audit.',
@@ -149,7 +148,6 @@ const stepCopy = {
     stepNav: 'Etapas da configuração', stepDocuments: '1. Documentos', stepProfile: '2. Perfil', stepSave: '3. Salvar', stepAlerts: '4. Alertas', stepScan: '5. Primeira busca',
     manualProfile: 'Preencher o perfil manualmente', nextSave: 'Continuar para confirmar a revisão', nextAlerts: 'Continuar para alertas opcionais', skipAlerts: 'Pular para a primeira busca',
     alertsHeading: '4. Alertas e auditoria (opcional)', scanHeading: '5. Primeira busca e próximos passos', noAlerts: 'Nenhum, usar o leitor de vagas',
-    channelHelp: 'Mudar o canal altera seu perfil. Volte à etapa 3 para confirmar e publicar novamente antes de executar a busca.',
     scanPrerequisite: 'Publique o perfil revisado primeiro. Escolha não receber alertas ou salve as credenciais do canal para executar a busca aqui.',
     openPrivateViewer: 'Abrir leitor privado de vagas', everyTwoHours: 'A cada 2 horas (12 vezes por dia)',
     fastScheduleHelp: 'Buscas a cada duas horas podem consumir mais minutos do Actions e atingir limites das fontes. Confira a franquia da sua conta. A configuração não altera a auditoria semanal do Gemini.',
@@ -158,7 +156,6 @@ const stepCopy = {
     stepNav: 'Pasos de configuración', stepDocuments: '1. Documentos', stepProfile: '2. Perfil', stepSave: '3. Guardar', stepAlerts: '4. Alertas', stepScan: '5. Primera búsqueda',
     manualProfile: 'Completar el perfil manualmente', nextSave: 'Continuar para confirmar la revisión', nextAlerts: 'Continuar a las alertas opcionales', skipAlerts: 'Ir a la primera búsqueda',
     alertsHeading: '4. Alertas y auditoría (opcional)', scanHeading: '5. Primera búsqueda y próximos pasos', noAlerts: 'Ninguno, usar el lector de vacantes',
-    channelHelp: 'Cambiar el canal modifica tu perfil. Vuelve al paso 3 para confirmar y publicar de nuevo antes de iniciar la búsqueda.',
     scanPrerequisite: 'Publica primero el perfil revisado. Elige no recibir alertas o guarda las credenciales del canal para iniciar la búsqueda aquí.',
     openPrivateViewer: 'Abrir el lector privado de vacantes', everyTwoHours: 'Cada 2 horas (12 veces al día)',
     fastScheduleHelp: 'Buscar cada dos horas puede consumir más minutos de Actions y alcanzar los límites de las fuentes. Revisa la cuota de tu cuenta. Este ajuste no cambia la auditoría semanal de Gemini.',
@@ -221,9 +218,57 @@ const navigationCopy = {
   },
 };
 
+const filterCopy = {
+  'en-US': {
+    connectionsLabel: 'LinkedIn Connections.csv (optional)',
+    connectionsHelp: 'Up to 10 MiB. This browser reads the CSV locally and never uploads it. Your profile includes only company names and counts for the top 150 companies. Check these counts before sharing.',
+    clearConnections: 'Remove company counts', connectionsReading: 'Reading company counts locally…',
+    connectionsReady: '{count} companies added to your profile.', connectionsEmpty: 'No eligible company names found.',
+    connectionsCleared: 'Company counts removed.', connectionsSize: 'Connections.csv exceeds 10 MiB.',
+    connectionsInvalid: 'Could not read the file. Choose an original LinkedIn Connections.csv in UTF-8.',
+    advancedFilters: 'Advanced job filters', careerPreset: 'Career preset', autoResume: 'From résumé', supportSre: 'Support / SRE',
+    softwareEng: 'Software engineering', cybersecurity: 'Cybersecurity', generalRemote: 'General remote',
+    minFit: 'Minimum fit (%)', fitHelp: 'Fit helps prioritize jobs. It is not a universal ATS score or hiring guarantee.',
+    maxAge: 'Maximum posting age (days)', minUsd: 'Minimum salary (USD)', minBrl: 'Minimum salary (BRL)',
+    startHour: 'Earliest start hour (0 to 23)', endHour: 'Latest end hour (0 to 23)',
+    hoursHelp: 'These are local availability limits, not the length of your shift.', seniorOnly: 'Senior roles only',
+    badFilters: 'Check the advanced job filters. Use whole numbers within the allowed ranges.',
+  },
+  'pt-BR': {
+    connectionsLabel: 'Connections.csv do LinkedIn (opcional)',
+    connectionsHelp: 'Até 10 MiB. O navegador lê o CSV localmente e nunca envia o arquivo. O perfil inclui apenas os nomes e totais das até 150 empresas com mais conexões. Confira os totais antes de compartilhar.',
+    clearConnections: 'Remover totais por empresa', connectionsReading: 'Contando conexões por empresa localmente…',
+    connectionsReady: 'Total de empresas adicionadas ao perfil: {count}.', connectionsEmpty: 'Nenhum nome de empresa válido foi encontrado.',
+    connectionsCleared: 'Totais por empresa removidos.', connectionsSize: 'O Connections.csv ultrapassa 10 MiB.',
+    connectionsInvalid: 'Não foi possível ler o arquivo. Escolha um Connections.csv original do LinkedIn em UTF-8.',
+    advancedFilters: 'Filtros avançados de vagas', careerPreset: 'Perfil de carreira', autoResume: 'A partir do currículo', supportSre: 'Suporte / SRE',
+    softwareEng: 'Engenharia de software', cybersecurity: 'Segurança cibernética', generalRemote: 'Remoto geral',
+    minFit: 'Compatibilidade mínima (%)', fitHelp: 'A compatibilidade ajuda a priorizar vagas. Não é uma pontuação universal de ATS nem garante contratação.',
+    maxAge: 'Idade máxima do anúncio (dias)', minUsd: 'Salário mínimo (USD)', minBrl: 'Salário mínimo (BRL)',
+    startHour: 'Horário mais cedo para iniciar (0 a 23)', endHour: 'Horário mais tarde para terminar (0 a 23)',
+    hoursHelp: 'São limites de disponibilidade no horário local, não a duração do turno.', seniorOnly: 'Apenas vagas de nível sênior',
+    badFilters: 'Verifique os filtros avançados de vagas. Use números inteiros dentro dos limites permitidos.',
+  },
+  'es-MX': {
+    connectionsLabel: 'Connections.csv de LinkedIn (opcional)',
+    connectionsHelp: 'Hasta 10 MiB. El navegador lee el CSV localmente y nunca sube el archivo. El perfil solo incluye los nombres y los totales de hasta 150 empresas con más contactos. Revisa los totales antes de compartirlos.',
+    clearConnections: 'Quitar totales por empresa', connectionsReading: 'Contando los contactos por empresa localmente…',
+    connectionsReady: 'Total de empresas agregadas al perfil: {count}.', connectionsEmpty: 'No se encontraron nombres de empresas válidos.',
+    connectionsCleared: 'Se quitaron los totales por empresa.', connectionsSize: 'Connections.csv supera los 10 MiB.',
+    connectionsInvalid: 'No se pudo leer el archivo. Elige un Connections.csv original de LinkedIn en UTF-8.',
+    advancedFilters: 'Filtros avanzados de empleo', careerPreset: 'Perfil profesional', autoResume: 'A partir del currículo', supportSre: 'Soporte / SRE',
+    softwareEng: 'Ingeniería de software', cybersecurity: 'Ciberseguridad', generalRemote: 'Remoto general',
+    minFit: 'Coincidencia mínima (%)', fitHelp: 'La coincidencia ayuda a priorizar vacantes. No es una puntuación universal de ATS ni garantiza la contratación.',
+    maxAge: 'Antigüedad máxima de la publicación (días)', minUsd: 'Salario mínimo (USD)', minBrl: 'Salario mínimo (BRL)',
+    startHour: 'Hora más temprana de inicio (0 a 23)', endHour: 'Hora más tardía de término (0 a 23)',
+    hoursHelp: 'Son límites de disponibilidad en horario local, no la duración del turno.', seniorOnly: 'Solo puestos de nivel sénior',
+    badFilters: 'Revisa los filtros avanzados de empleo. Usa números enteros dentro de los límites permitidos.',
+  },
+};
+
 function copy() {
   const locale = get('locale').value;
-  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...stepCopy[locale], ...navigationCopy[locale]};
+  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...stepCopy[locale], ...navigationCopy[locale], ...filterCopy[locale]};
 }
 
 const reviewTabs = [get('review-tab-edit'), get('review-tab-highlight')];
@@ -420,7 +465,7 @@ function updateButtons() {
   get('recalculate-suggestions').disabled = !canRecalculateSuggestions();
   get('documents').setAttribute('aria-busy', String(pending));
   get('profile-review').setAttribute('aria-busy', String(pending));
-  const allowed = ready && !pending && get('confirmed').checked;
+  const allowed = reviewed();
   get('download-profile').disabled = !allowed;
   get('download-resume').disabled = !allowed;
   const text = copy();
@@ -445,6 +490,7 @@ function render() {
   });
   get('setup-stepper').setAttribute('aria-label', text.stepNav);
   fileInputs.forEach(renderFile);
+  renderConnections();
   get('review-tabs').setAttribute('aria-label', text.reviewViews);
   renderReview();
   renderSearch();
@@ -507,8 +553,70 @@ async function extract() {
   }
 }
 
+const filterInputs = ['career-preset', 'min-fit', 'max-age', 'min-usd', 'min-brl', 'start-hour', 'end-hour', 'senior-only'];
+const connectionsInput = get('connections-file');
+/** @type {Record<string, number>} */
+let networkConnections = {};
+let connectionsStatus = '';
+let connectionsRevision = 0;
+
+function renderConnections() {
+  const locale = get('locale').value;
+  const count = Object.keys(networkConnections).length;
+  get('connections-status').textContent = connectionsStatus
+    ? filterCopy[locale][connectionsStatus].replace('{count}', new Intl.NumberFormat(locale).format(count)) : '';
+  const reading = connectionsStatus === 'connectionsReading';
+  connectionsInput.setAttribute('aria-busy', String(reading));
+  connectionsInput.setAttribute('aria-invalid', String(['connectionsInvalid', 'connectionsSize'].includes(connectionsStatus)));
+  get('clear-connections').hidden = !count && !reading;
+}
+
+connectionsInput.addEventListener('change', async () => {
+  const file = connectionsInput.files[0];
+  const action = ++connectionsRevision;
+  // Retain neither the raw selection nor its filename in the form or application state.
+  connectionsInput.value = '';
+  networkConnections = {};
+  connectionsStatus = file ? 'connectionsReading' : '';
+  resetReview();
+  renderConnections();
+  if (!file) return;
+  try {
+    const counts = await readConnectionsFile(file);
+    if (action !== connectionsRevision) return;
+    networkConnections = counts;
+    connectionsStatus = Object.keys(counts).length ? 'connectionsReady' : 'connectionsEmpty';
+  } catch (error) {
+    if (action !== connectionsRevision) return;
+    connectionsStatus = error?.message === 'connectionsSize' ? 'connectionsSize' : 'connectionsInvalid';
+  }
+  resetReview();
+  renderConnections();
+});
+
+get('clear-connections').addEventListener('click', () => {
+  connectionsRevision++;
+  networkConnections = {};
+  connectionsStatus = 'connectionsCleared';
+  connectionsInput.focus();
+  renderConnections();
+  resetReview();
+});
+
+/** @returns {boolean} */
+function validateAdvancedFilters() {
+  const field = filterInputs.map(get).find(input => !input.validity.valid);
+  if (!field) return true;
+  goToStep(2);
+  get('advanced-filters').open = true;
+  field.reportValidity();
+  field.focus();
+  announce('badFilters');
+  return false;
+}
+
 function reviewed() {
-  return ready && !pending && get('confirmed').checked;
+  return ready && !pending && connectionsStatus !== 'connectionsReading' && get('confirmed').checked;
 }
 
 function files() {
@@ -518,13 +626,18 @@ function files() {
     announce('needsReview');
     return;
   }
+  if (!validateAdvancedFilters()) return null;
   let profile;
   try {
     profile = makeProfile({ titles: get('titles').value, region: get('region').value, language: get('locale').value,
       skills: get('skills').value, channel: get('channel').value,
-      schedule: get('schedule').value, utcOffset: Number(offsetSelect.value) });
-  } catch {
-    announce('badSkills');
+      schedule: get('schedule').value, utcOffset: Number(offsetSelect.value), careerPreset: get('career-preset').value,
+      minFitPercent: get('min-fit').valueAsNumber, maxJobAgeDays: get('max-age').valueAsNumber,
+      minSalaryUsd: get('min-usd').valueAsNumber, minSalaryBrl: get('min-brl').valueAsNumber,
+      startHour: get('start-hour').valueAsNumber, endHour: get('end-hour').valueAsNumber,
+      seniorOnly: get('senior-only').checked, networkConnections });
+  } catch (error) {
+    announce(error?.message === 'badFilters' ? 'badFilters' : 'badSkills');
     return;
   }
   return {profile: `${JSON.stringify(profile, null, 2)}\n`, resume: `${text}\n`};
@@ -607,7 +720,10 @@ for (const id of fileInputs) {
     input.dispatchEvent(new Event('change', {bubbles: true}));
   });
 }
-for (const id of ['review', 'titles', 'region', 'skills', 'channel', 'schedule', 'utc-offset']) get(id).addEventListener('input', () => {
+get('channel').addEventListener('input', () => {
+  if (!publication.changeChannel()) resetReview();
+});
+for (const id of ['review', 'titles', 'region', 'skills', 'schedule', 'utc-offset', ...filterInputs]) get(id).addEventListener('input', () => {
   if (id === 'titles' || id === 'region') renderSearch();
   if (id === 'review') renderReview();
   resetReview();
@@ -630,6 +746,8 @@ const gemini = setupGemini({
   adopt(text) {
     get('review').value = text;
     resetReview();
+    useSuggestions(text);
+    renderSearch();
     renderReview();
   },
 });

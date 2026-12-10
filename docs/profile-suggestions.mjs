@@ -114,6 +114,11 @@ const invalidText = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 const linkLike = /^(?:www\.)|[a-z0-9-]+\.[a-z]{2,}\//iu;
 
 /** @param {string} line A single line of reviewed text. */
+export function isEmploymentHeading(line) {
+  return workHeading.test(folded(line.trim().replace(/^[#* ]+|[* :]+$/gu, '')));
+}
+
+/** @param {string} line A single line of reviewed text. */
 export function reviewHeading(line) {
   const trimmed = line.trim();
   const markdown = /^#{1,6}[ \t]+(.+)$/u.exec(trimmed);

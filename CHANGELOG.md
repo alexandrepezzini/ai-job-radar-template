@@ -4,6 +4,9 @@
 
 ## v3.1.0 (pending publication)
 
+- Added browser-local LinkedIn Connections import (top 150 company counts only), advanced profile filters, and additional identifier, name and address redaction. Adopting a Gemini draft refreshes automatic profile suggestions without overwriting manual values.
+- Selecting Telegram or Gmail after publishing no-alert settings no longer requires restarting publication: after explicit confirmation and successful encrypted secret writes, the wizard updates only the saved notification channel. Added offline schema-parity and Chromium journey tests.
+
 - Organized browser setup into five steps with backward navigation, clearer alerts and credential guidance, and exact-run tracking when GitHub returns an execution ID. Added a two-hour UTC cadence (`17 */2 * * *`) as an optional schedule.
 - Improved skill-tenure inference across dated employment without counting overlapping months twice. Added editable redacted previews to the local wizard and re-sanitization before saving, including removal of recognized Atlassian export metadata.
 - Added semantic status banners and an offline Lighthouse, Pa11y, and axe-core quality gate across desktop and mobile layouts in light and dark schemes.

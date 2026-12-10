@@ -74,6 +74,43 @@ export function updateJobCron(source, frequency) {
   return source.slice(0, start) + block.replace(schedule, () => replaced) + source.slice(start + block.length);
 }
 
+// Stage only the canonical profile at the exact published parent. A preflight HEAD
+// check plus a non-force ref update rejects ordinary concurrent branch advances.
+export async function publishNotificationChannel(target, credential, profile, signal) {
+  const git = `/repos/${repositoryName(target.name)}/git`;
+  const branch = target.branch.split('/').map(encodeURIComponent).join('/');
+  const request = (path, method, body, expected) => api(path, credential, method, body, expected, true, signal);
+  async function checkHead(expected) {
+    const current = await verifyRepository(target.name, credential, signal);
+    if (current.id !== target.id || current.branch !== target.branch) throw new Error('targetChanged');
+    const ref = await request(`${git}/ref/heads/${branch}`);
+    if (!matchesRef(ref, target.branch, expected)) throw new Error('targetChanged');
+  }
+  const head = sha(target.commit);
+  await checkHead(head);
+  const parent = await request(`${git}/commits/${head}`);
+  if (sha(parent?.sha) !== head) throw new Error('githubRequest');
+  const tree = sha(parent?.tree?.sha);
+  await checkHead(head);
+  const created = await request(`${git}/trees`, 'POST', {
+    base_tree: tree, tree: [{path: FILES[0], mode: '100644', type: 'blob', content: profile}],
+  }, [201]);
+  await checkHead(head);
+  const commit = await request(`${git}/commits`, 'POST', {
+    message: 'Update Job Radar notification channel', tree: sha(created?.sha), parents: [head],
+  }, [201]);
+  const next = sha(commit?.sha);
+  await checkHead(head);
+  const ref = await request(`${git}/refs/heads/${branch}`, 'PATCH', {sha: next, force: false});
+  if (!matchesRef(ref, target.branch, next)) throw new Error('githubRequest');
+  await checkHead(next);
+  return next;
+}
+
+function matchesRef(ref, branch, expected) {
+  return ref?.ref === `refs/heads/${branch}` && ref?.object?.type === 'commit' && ref.object.sha === expected;
+}
+
 export async function publishProfile(target, credential, profile, resume, schedule = null, signal) {
   const request = (path, method, body, expected) => api(path, credential, method, body, expected, true, signal);
   async function reverify() {

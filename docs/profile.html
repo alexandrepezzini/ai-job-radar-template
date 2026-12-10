@@ -62,6 +62,11 @@
     <p class="file-info" id="growth-file" aria-live="polite"></p>
   </div>
 </div>
+<label for="connections-file" data-t="connectionsLabel">LinkedIn Connections.csv (optional)</label>
+<p id="connections-help" class="note" data-t="connectionsHelp">Up to 10 MiB. This browser reads the CSV locally and never uploads it. Your profile includes only company names and counts for the top 150 companies. Check these counts before sharing.</p>
+<input id="connections-file" type="file" accept=".csv" aria-describedby="connections-help connections-status">
+<button id="clear-connections" type="button" data-t="clearConnections" hidden>Remove company counts</button>
+<p id="connections-status" role="status" aria-atomic="true"></p>
 <button id="extract" class="primary" type="button" data-t="extract">Extract and redact</button>
 <button id="manual-profile" type="button" data-t="manualProfile">Enter your profile manually</button>
 </section>
@@ -107,6 +112,32 @@
 <label for="utc-offset" data-t="utcOffset">Time zone (fixed UTC offset)</label>
 <select id="utc-offset" aria-describedby="schedule-help"><option value="">UTC−05:00</option></select>
 <p data-t="fastScheduleHelp">Runs every two hours can use more Actions minutes and hit source rate limits. Check your account quota. This setting does not change the weekly Gemini audit.</p>
+<details id="advanced-filters">
+  <summary data-t="advancedFilters">Advanced job filters</summary>
+  <label for="career-preset" data-t="careerPreset">Career preset</label>
+  <select id="career-preset">
+    <option value="auto_resume" data-t="autoResume">From résumé</option>
+    <option value="support_sre" data-t="supportSre">Support / SRE</option>
+    <option value="software_eng" data-t="softwareEng">Software engineering</option>
+    <option value="cybersecurity" data-t="cybersecurity">Cybersecurity</option>
+    <option value="general_remote" data-t="generalRemote">General remote</option>
+  </select>
+  <label for="min-fit" data-t="minFit">Minimum fit (%)</label>
+  <input id="min-fit" type="number" min="10" max="95" value="40" required aria-describedby="fit-help">
+  <p id="fit-help" class="note" data-t="fitHelp">Fit helps prioritize jobs. It is not a universal ATS score or hiring guarantee.</p>
+  <label for="max-age" data-t="maxAge">Maximum posting age (days)</label>
+  <input id="max-age" type="number" min="1" max="90" value="30" required>
+  <label for="min-usd" data-t="minUsd">Minimum salary (USD)</label>
+  <input id="min-usd" type="number" min="0" max="9007199254740991" value="0" required>
+  <label for="min-brl" data-t="minBrl">Minimum salary (BRL)</label>
+  <input id="min-brl" type="number" min="0" max="9007199254740991" value="0" required>
+  <label for="start-hour" data-t="startHour">Earliest start hour (0 to 23)</label>
+  <input id="start-hour" type="number" min="0" max="23" value="6" required aria-describedby="hours-help">
+  <label for="end-hour" data-t="endHour">Latest end hour (0 to 23)</label>
+  <input id="end-hour" type="number" min="0" max="23" value="22" required aria-describedby="hours-help">
+  <p id="hours-help" class="note" data-t="hoursHelp">These are local availability limits, not the length of your shift.</p>
+  <label class="confirm"><input id="senior-only" type="checkbox" checked><span data-t="seniorOnly">Senior roles only</span></label>
+</details>
 <p id="schedule-help" data-t="scheduleHelp">These settings are saved in your profile. The GitHub Actions schedule changes only if you opt in when publishing. Runs use fixed UTC times; daylight saving time is not applied.</p>
 </div>
 <details class="card" id="gemini">
@@ -156,7 +187,7 @@
 <p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and any notification secrets there.</p>
 <details class="card" id="publication">
 <summary data-t="publishGroup">4 to 6. Set up your private GitHub repository (optional)</summary>
-<p><a id="create-private-copy" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" target="_blank" rel="noopener noreferrer" data-t="createPrivateCopy" aria-describedby="private-copy-help">Create a copy on GitHub (new tab)</a></p>
+<p><a id="create-private-copy" href="https://github.com/new?template_owner=alexandrepezzini&amp;template_name=ai-job-radar-template&amp;visibility=private" target="_blank" rel="noopener noreferrer" data-t="createPrivateCopy" aria-describedby="private-copy-help">Create a copy on GitHub (new tab)</a></p>
 <p id="private-copy-help" class="note" data-t="privateCopyHelp">Select Private, never Public, when creating your copy. The wizard automatically blocks public repositories.</p>
 <p id="combined-token-help" class="note" data-t="combinedTokenHelp">Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab. To use different permissions for a later step, enter a replacement token there.</p>
 <section class="subcard" aria-labelledby="publication-title">
@@ -215,10 +246,10 @@
 <h2 id="alerts-heading" data-t="alertsHeading">4. Alerts and audit (optional)</h2>
 <label for="channel" data-t="channel">Notification channel</label>
 <select id="channel" aria-describedby="channel-help"><option value="none" data-t="noAlerts">None, use the job viewer</option><option value="telegram">Telegram</option><option value="email">Gmail</option></select>
-<p id="channel-help" data-t="channelHelp">Changing the channel updates your profile. Go back to Step 3 to confirm and publish it again before running a scan.</p>
+<p id="channel-help" data-t="channelHelp">Choose your notification channel. After publishing, save changes here before running a scan. Selecting a channel alone does not change GitHub.</p>
 <section class="subcard" id="notification-secrets" aria-labelledby="secrets-title" hidden>
-<h2 id="secrets-title" data-t="secretsTitle">5. Save notification secrets (optional)</h2>
-<p id="secrets-help" data-t="secretsHelp">These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.</p>
+<h2 id="secrets-title" data-t="secretsTitle">Save notification settings (optional)</h2>
+<p id="secrets-help" data-t="secretsHelp">If the channel changed, saving updates only the notification channel in your published profile. Credentials are encrypted in your browser and saved as GitHub Actions secrets in this private repository. Existing secrets may be replaced. Choosing None does not delete secrets. The fields clear on submission. No test message is sent.</p>
 <fieldset id="telegram-secrets" hidden>
 <legend>Telegram</legend>
 <p id="telegram-credential-help" data-t="telegramCredentialHelp">Send /newbot to @BotFather and copy your bot token. Open a private chat with your new bot and send /start or another message. From a trusted local client, call getUpdates on the official Telegram Bot API (api.telegram.org) and copy the numeric message.chat.id from your message. Never give the bot token to a third-party bot or site to find your chat ID.</p>
@@ -235,7 +266,7 @@
 <label for="gmail-app-password" data-t="gmailPassword">Gmail app password</label>
 <input id="gmail-app-password" type="password" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="gmail-credential-help">
 </fieldset>
-<p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write, Contents: Read, and Metadata: Read.</p>
+<p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived token scoped to this private repository with Metadata: Read and Contents: Read. Grant Contents: Read and write to change the channel, and Secrets: Read and write to save credentials.</p>
 <div id="secrets-token-entry">
 <label for="secrets-github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="secrets-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="secrets-token-help">
@@ -245,14 +276,14 @@
 <button id="change-secrets-token" type="button" aria-controls="secrets-token-entry" aria-expanded="false" data-t="changeToken">Change token</button>
 <button id="clear-secrets-session" type="button" data-t="clearSessionTokens">Clear session tokens</button>
 </div>
-<label class="confirm"><input id="secrets-consent" type="checkbox" aria-describedby="secrets-help"><span data-t="secretsConsent">I consent to encrypting and saving the selected channel’s credentials as GitHub Actions secrets in this private repository.</span></label>
+<label class="confirm"><input id="secrets-consent" type="checkbox" aria-describedby="secrets-help"><span data-t="secretsConsent">I consent to updating the changed notification channel and saving any selected encrypted credentials in this private repository.</span></label>
 <label class="confirm"><input id="save-gemini-key" type="checkbox" aria-describedby="gemini-secret-help"><span data-t="saveGeminiKey">Also save my session Gemini API key as GEMINI_API_KEY for weekly AI audits</span></label>
 <p id="gemini-secret-help" data-t="geminiSecretHelp">Optional. This encrypts and saves the key in this private repository, replacing any existing GEMINI_API_KEY. Clearing this tab does not delete saved secrets. Remove the secret in GitHub or revoke the key in Google to stop using it.</p>
 <div id="setup-gemini-field" hidden>
 <label for="setup-gemini-key" data-t="setupGeminiKey">Gemini API key for weekly audits</label>
 <input id="setup-gemini-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="gemini-secret-help" disabled>
 </div>
-<button id="save-secrets" type="button" disabled data-t="saveSecrets">Save notification secrets</button>
+<button id="save-secrets" type="button" disabled data-t="saveSecrets">Save notification settings</button>
 </section>
 <div class="actions">
 <button type="button" data-go="3" aria-controls="save-step" data-t="backSave">Back to Save</button>

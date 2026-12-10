@@ -52,7 +52,7 @@ class BrowserNotificationMarkupTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium")
-class BrowserNotificationSetupTests(unittest.TestCase):
+class NotificationBrowserFixture(unittest.TestCase):
     def setUp(self) -> None:
         from nacl.public import PrivateKey, SealedBox
         from playwright.sync_api import sync_playwright
@@ -67,7 +67,10 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         self.page_errors: list[str] = []
         self.credential = "synthetic-github-credential"
         self.head, self.tree, self.new_tree, self.commit = (letter * 40 for letter in "abcd")
+        self.channel_commit, self.channel_tree = (letter * 40 for letter in "ef")
         self.current = self.head
+        self.pending_commit = self.commit
+        self.advance_on_ref_update = False
 
         pw = self.enterContext(sync_playwright())
         browser = pw.chromium.launch(args=["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"])
@@ -141,12 +144,19 @@ class BrowserNotificationSetupTests(unittest.TestCase):
                 return 200, self.git_ref()
             case "GET", commit if commit == f"/git/commits/{self.head}":
                 return 200, {"sha": self.head, "tree": {"sha": self.tree}}
+            case "GET", commit if commit == f"/git/commits/{self.commit}":
+                return 200, {"sha": self.commit, "tree": {"sha": self.new_tree}}
             case "POST", "/git/trees":
-                return 201, {"sha": self.new_tree}
+                return 201, {"sha": self.new_tree if self.current == self.head else self.channel_tree}
             case "POST", "/git/commits":
-                return 201, {"sha": self.commit}
+                self.pending_commit = self.commit if self.current == self.head else self.channel_commit
+                return 201, {"sha": self.pending_commit}
             case "PATCH", ref if ref == f"/git/refs/heads/{BRANCH}":
-                self.current = self.commit
+                if self.advance_on_ref_update:
+                    self.current = "0" * 40
+                    if json.loads(self.calls[-1].body).get("force") is False:
+                        return 422, None
+                self.current = self.pending_commit
                 return 200, self.git_ref()
             case "GET", key if key == KEY_PATH:
                 return 200, {"key_id": "fixture-key", "key": base64.b64encode(bytes(self.key.public_key)).decode()}
@@ -161,7 +171,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             case "GET", run if run == RUN_PATH and self.return_run_details:
                 return 200, {
                     "id": RUN_ID, "repository": {"id": 123, "private": True, "full_name": REPO},
-                    "event": "workflow_dispatch", "head_branch": BRANCH, "head_sha": self.commit,
+                    "event": "workflow_dispatch", "head_branch": BRANCH, "head_sha": self.current,
                     "path": ".github/workflows/job_monitor.yml", "status": "completed", "conclusion": "success",
                 }
         return None
@@ -235,7 +245,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         key_fetch = next(index for index, call in enumerate(calls) if call[:2] == ("GET", KEY_PATH))
         self.assertIn(GitHubCall("GET", "", ""), calls[:key_fetch], "must recheck privacy before getting the key")
         puts = [(index, call) for index, call in enumerate(calls) if call.method == "PUT"]
-        self.assertCountEqual(self.writes(calls), [("PUT", ACTIONS_PREFIX + name) for name in expected])
+        self.assertCountEqual([call[:2] for _, call in puts], [("PUT", ACTIONS_PREFIX + name) for name in expected])
         for index, call in puts:
             self.assertGreater(index, key_fetch)
             body = json.loads(call.body)
@@ -248,6 +258,8 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             for plaintext in expected.values():
                 self.assertNotIn(plaintext, call.body)
 
+
+class BrowserNotificationSetupTests(NotificationBrowserFixture):
     def test_public_template_and_public_repo_cannot_unlock_provisioning(self) -> None:
         from playwright.sync_api import expect
 
@@ -283,7 +295,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         start = len(self.calls)
         self.rejected_name = "GMAIL_APP_PASSWORD"
         self.save_secrets("email", GMAIL_FIXTURE)
-        expect(self.page.locator("#publication-status")).to_contain_text("The first scan is blocked.")
+        expect(self.page.locator("#publication-status")).to_contain_text("The first scan is blocked")
         self.assert_cleared(*CREDENTIAL_FIELDS["email"], "#secrets-github-token")
         expect(self.page.locator("#run-first-scan")).to_be_disabled()
         calls = self.calls[start:]
@@ -383,6 +395,61 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             self.page.mouse.up()
             expect(self.page.locator('#publication-status')).to_contain_text('token')
         self.assertEqual(self.calls, [])
+
+    def test_changing_channel_after_publication_keeps_review_and_blocks_scan_until_saved(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("none")
+        start = len(self.calls)
+        self.page.locator("#channel").select_option("telegram")
+        expect(self.page.locator("#telegram-secrets")).to_be_visible()
+        expect(self.page.locator("#confirmed")).to_be_checked()
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        self.assertEqual(self.calls[start:], [])
+
+    def test_channel_switch_partial_save_keeps_published_profile_unchanged(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("none")
+        self.page.locator("#channel").select_option("telegram")
+        start = len(self.calls)
+        self.rejected_name = "TELEGRAM_CHAT_ID"
+        self.save_secrets("telegram", TELEGRAM_FIXTURE)
+        expect(self.page.locator("#publication-status")).to_contain_text("The first scan is blocked")
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        self.assert_cleared(*CREDENTIAL_FIELDS["telegram"])
+        self.assertEqual(self.current, self.commit)
+        self.assertEqual(self.writes(self.calls[start:]), [
+            ("PUT", ACTIONS_PREFIX + "TELEGRAM_TOKEN"), ("PUT", ACTIONS_PREFIX + "TELEGRAM_CHAT_ID"),
+        ])
+
+    def test_changed_head_blocks_channel_switch_before_any_write(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("none")
+        self.page.locator("#channel").select_option("telegram")
+        start = len(self.calls)
+        self.current = "0" * 40
+        self.save_secrets("telegram", TELEGRAM_FIXTURE)
+        expect(self.page.locator("#publication-status")).to_contain_text("published revision could not be confirmed")
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        self.assert_cleared(*CREDENTIAL_FIELDS["telegram"])
+        self.assertEqual(self.calls[start:], [GitHubCall("GET", "", ""),
+                                              GitHubCall("GET", f"/git/ref/heads/{BRANCH}", "")])
+
+    def test_branch_advance_during_ref_update_keeps_scan_blocked(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("none")
+        self.page.locator("#channel").select_option("telegram")
+        self.advance_on_ref_update = True
+        start = len(self.calls)
+        self.save_secrets("telegram", TELEGRAM_FIXTURE)
+        expect(self.page.locator("#publication-status")).to_contain_text("did not confirm the full save")
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        self.assertEqual(self.current, "0" * 40)
+        ref = next(call for call in self.calls[start:] if call.method == "PATCH")
+        self.assertEqual(json.loads(ref.body), {"sha": self.channel_commit, "force": False})
 
     def test_telegram_save_does_not_dispatch_until_first_scan_clicked(self) -> None:
         from playwright.sync_api import expect
