@@ -16,6 +16,12 @@ This policy describes the current code. See the [tagged security policy](https:/
 
 The maintainer aims to acknowledge reports within **7 days** and complete initial triage within **14 days**. Please coordinate disclosure with the maintainer while a fix is being prepared.
 
+## Dependency monitoring
+
+- Enable Dependency Graph, Dependabot alerts, and Dependabot security updates in repository settings, and enable GitHub Actions failure notifications. Repeat these settings on private copies you maintain.
+- The **Daily dependency advisory audit** checks `requirements.lock` with pip-audit and exact vendored npm versions against [OSV](https://osv.dev/). It runs daily on the default branch and on manual request. It uses no repository secrets, does not alter files, and does not run the job monitor. The run fails both for reported advisories and for an incomplete scan; inspect the logs to distinguish the two. The OSV request contains only public package names and versions, plus service-issued pagination cursors.
+- When replacing or adding a vendored bundle, update `scripts/vendored_dependencies.json` along with the upstream artifact and checksum documentation. The daily scan does not cover every runner component or advisory database; keep Dependabot enabled for recognized packages and GitHub Actions. Apply updates to private copies separately.
+
 ## Scope
 
 In scope: security defects in the local setup wizards, GitHub Actions workflows and state persistence, Telegram authorization and commands, résumé and profile handling, and how the radar validates outbound requests and handles third-party responses. Issues in GitHub, Telegram, Gmail, Gemini, LinkedIn, or a job board itself belong with that provider unless radar code causes or exposes the issue. Do not test against private copies or third-party services without authorization.

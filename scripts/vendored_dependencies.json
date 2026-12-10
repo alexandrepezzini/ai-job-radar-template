@@ -1,0 +1,6 @@
+[
+  {"name": "pdfjs-dist", "version": "6.5.438", "files": ["docs/vendor/pdfjs-6.5.438/pdf.min.mjs", "docs/vendor/pdfjs-6.5.438/pdf.worker.min.mjs"]},
+  {"name": "libsodium", "version": "0.8.4", "files": ["docs/vendor/libsodium-0.8.4/libsodium.js"]},
+  {"name": "libsodium-wrappers", "version": "0.8.4", "files": ["docs/vendor/libsodium-0.8.4/libsodium-wrappers.js"]},
+  {"name": "axe-core", "version": "4.11.1", "files": ["tests/vendor/axe-4.11.1.min.js"]}
+]
