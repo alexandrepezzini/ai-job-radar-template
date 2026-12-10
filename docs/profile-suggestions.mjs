@@ -62,7 +62,7 @@ const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const alternatives = Object.keys(SKILL_VOCABULARY).sort((a, b) => b.length - a.length).map(escapeRegex).join("|");
 const skillPattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_+#])(?:${alternatives})(?![\\p{L}\\p{M}\\p{N}_+#])`, "gu");
 const skill = `(?<skill>${alternatives})`;
-const years = "(?<years>[1-9]\\d?)";
+const years = "(?<years>0|[1-9]\\d?)";
 const unit = "(?:years?|yrs?|anos?|años?)";
 const explicitDurations = [
   new RegExp(`^${skill}\\s*=\\s*${years}(?: ${unit})?$`, "u"),
@@ -77,12 +77,23 @@ const titleLabel = /^(?:job title|position|role|title|cargo|puesto|funci[oó]n|f
 const bullet = /^(?:[-*•●▪◦·]\s+|\d+[.)]\s+)/u;
 const englishRole = /^(?:(?:senior|staff|principal|lead|junior|mid|associate|enterprise|technical|application|product|security|software|backend|frontend|full[- ]stack|devops|sre|data|qa|solutions?|customer|incident|site|systems?|network|it|support|cloud|platform|escalation|reliability|test|integration|implementation|service|success|program|project|business|quality|assurance|database|research|design|operations) ){1,5}(?:engineer|developer|analyst|architect|specialist|manager|administrator|consultant|lead|technician|designer|scientist)$/u;
 const romanceRole = /^(?:engenheir[oa]|ingenier[oa]|analista|desenvolvedor[a]?|desarrollador[a]?|especialista|consultor[a]?|tecnic[oa]|gerente)(?: (?:de|em|en|del))? (?:(?:suporte|soporte|tecnic[oa]|software|dados|datos|sistemas|redes|seguranca|seguridad|nuvem|nube|qualidade|calidad|projetos|proyectos|aplicacoes|aplicaciones|senior|junior|pleno)(?: |$)){1,4}$/u;
-const month = "(?:jan|january|janeiro|ene|enero|feb|february|fev|fevereiro|febrero|mar|march|março|marco|marzo|"
-  + "apr|april|abr|abril|may|mai|maio|mayo|jun|june|junho|junio|jul|july|julho|julio|aug|august|ago|agosto|"
-  + "sep|sept|september|set|setembro|septiembre|setiembre|oct|october|out|outubro|octubre|"
-  + "nov|november|novembro|noviembre|dec|december|dez|dezembro|dic|diciembre)";
+const months = [
+  "jan january janeiro ene enero", "feb february fev fevereiro febrero", "mar march marco marzo",
+  "apr april abr abril", "may mai maio mayo", "jun june junho junio", "jul july julho julio",
+  "aug august ago agosto", "sep sept september set setembro septiembre setiembre",
+  "oct october out outubro octubre", "nov november novembro noviembre", "dec december dez dezembro dic diciembre",
+];
+const monthNumbers = new Map(months.flatMap((names, index) => names.split(" ").map(name => [name, index])));
+const month = `(?:${[...monthNumbers.keys()].join("|")})`;
 const date = `(?:(?:${month}\\.? (?:de )?|(?:0?[1-9]|1[0-2])\\/)?(?:19|20)\\d{2})`;
-const period = new RegExp(`(?:^|[ |,(])${date}(?: *[-–—] *| (?:to|a|at[eé]|hasta) )(?:${date}|present|current|atual|presente|actualidad)\\)?$`, "iu");
+const ongoing = "present|current|now|atual|presente|hoje|o presente|o momento|hoy|actualidad|la actualidad";
+const period = new RegExp(`(?:^|[ |,(])(${date})(?: *[-–—] *| (?:to|a|ate|hasta) )(${date}|${ongoing})\\)?$`, "u");
+const endpoint = new RegExp(`^(?:(?:(${month})\\.? (?:de )?|([0-9]{1,2})\\/))?((?:19|20)\\d{2})$`, "u");
+const directUsage = new RegExp(
+  `^(?:(?:tools|technologies|tech stack|ferramentas|tecnologias|herramientas): ?|`
+  + `(?:used|worked with|built [\\p{L} ]{1,40} with|usou|usei|utilizou|utilizei|us[oó]|utiliz[oó]|trabalhou com|trabaj[oó] con) )`
+  + `((?:${alternatives})(?:(?:[,;/] *(?:(?:and|e|y) )?| (?:and|e|y) )(?:${alternatives}))*)[.!]?$`, "u",
+);
 const titleChars = /^[\p{L}\p{M}\p{N} .&+'’/#()\p{Pd}]+$/u;
 const invalidText = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 const linkLike = /^(?:www\.)|[a-z0-9-]+\.[a-z]{2,}\//iu;
@@ -96,42 +107,101 @@ export function reviewHeading(line) {
   return workHeading.test(heading) || otherHeading.test(heading) ? trimmed : null;
 }
 
-/** @param {string[]} lines */
-function recognizedRoles(lines) {
-  const titles = new Set();
-  let section = "unmarked";
-  const first = lines.findIndex(line => line.trim());
-  for (const [index, raw] of lines.entries()) {
-    const line = compact(raw);
-    const heading = folded((reviewHeading(line) ?? line).replace(/^[#* ]+|[* :]+$/gu, ""));
-    if (workHeading.test(heading)) {
-      section = "work";
-      continue;
-    }
-    if (otherHeading.test(heading.split(":", 1)[0]) || /^#/u.test(line)) {
-      section = "other";
-      continue;
-    }
-    if (!line || section === "other" || line.length > 200) continue;
-    const bulleted = bullet.test(line);
-    if (bulleted && section !== "work") continue;
-    const entry = line.replace(bullet, "");
-    const labeled = titleLabel.test(entry);
-    const contactHeader = index === first && /^[^|]+\|\s*\[(?:EMAIL|PHONE|URL)_REMOVED\]$/u.test(entry);
-    let candidate = entry.replace(titleLabel, "");
-    const dated = period.exec(candidate);
-    if (dated) candidate = candidate.slice(0, dated.index).replace(/[\s,|:–—(-]+$/u, "");
-    if (bulleted && !labeled && !dated && !/\|\s*\S/u.test(candidate)) continue;
-    if (!labeled && !dated && !contactHeader && section !== "work") continue;
-    // Extract the complete first field, never an internal job phrase from prose.
-    candidate = key(candidate.split(/\s+(?:at|na|no)\s+|\s*\|\s*|\s+[-–—]\s+/iu, 1)[0]);
-    if (englishRole.test(folded(candidate)) || romanceRole.test(folded(candidate))) titles.add(candidate);
-    if (titles.size === 3) break;
-  }
-  return [...titles];
+/** @typedef {[number, number]} MonthInterval */
+
+/** @param {string} value @returns {number|null} */
+function monthIndex(value) {
+  const match = endpoint.exec(value);
+  if (!match) return null;
+  const [, named, numeric, year] = match;
+  const offset = (named ? monthNumbers.get(named) : numeric ? Number(numeric) - 1 : 0) ?? 0;
+  return Number(year) * 12 + offset;
 }
 
-function skillYears(lines) {
+/** @param {RegExpExecArray} match @param {number} currentMonth @returns {MonthInterval|null} */
+function roleInterval(match, currentMonth) {
+  const start = monthIndex(match[1]);
+  const end = monthIndex(match[2]) ?? currentMonth;
+  return start !== null && start < end && end <= currentMonth ? [start, end] : null;
+}
+
+/** @param {string[]} lines @param {number} currentMonth
+ * @returns {{titles: string[], intervals: Map<string, MonthInterval[]>}}
+ */
+function roleEvidence(lines, currentMonth) {
+  const titles = new Set();
+  /** @type {Map<string, MonthInterval[]>} */
+  const intervals = new Map();
+  /** @type {MonthInterval|null} */
+  let active = null;
+  let section = "unmarked";
+  let adjacentDateIndex = -1;
+  const first = lines.findIndex(line => line.trim());
+  for (const [index, raw] of lines.entries()) {
+    if (index === adjacentDateIndex) continue;
+    const line = compact(raw);
+    const heading = folded((reviewHeading(line) ?? line).replace(/^[#* ]+|[* :]+$/gu, ""));
+    // Extraction appends the optional Growth document after this heading. Its content
+    // is not résumé role evidence, even if it contains another work section.
+    if (/^growth(?: & achievements)?$/u.test(heading)) break;
+    if (workHeading.test(heading) || otherHeading.test(heading.split(":", 1)[0]) || /^#/u.test(line)) {
+      section = workHeading.test(heading) ? "work" : "other";
+      active = null;
+      continue;
+    }
+    if (!line || section === "other") continue;
+    const bulleted = bullet.test(line);
+    const entry = line.replace(bullet, "");
+    let candidate = entry.replace(titleLabel, "");
+    const dated = candidate.length <= 200 ? period.exec(folded(candidate)) : null;
+    if (dated) candidate = candidate.slice(0, dated.index).replace(/[\s,|:–—(-]+$/u, "");
+    const title = key(candidate.split(/\s+(?:at|na|no)\s+|\s*\|\s*|\s+[-–—]\s+/iu, 1)[0]);
+    if (englishRole.test(folded(title)) || romanceRole.test(folded(title))) {
+      active = null;
+      const labeled = titleLabel.test(entry);
+      const contactHeader = index === first && /^[^|]+\|\s*\[(?:EMAIL|PHONE|URL)_REMOVED\]$/u.test(entry);
+      const next = section === "work" && !dated ? folded(lines[index + 1] ?? "") : "";
+      const standalone = period.exec(next);
+      const adjacent = standalone?.index === 0 && standalone[0] === next ? standalone : null;
+      if ((section === "work" || (!bulleted && (labeled || dated || contactHeader))) &&
+          (!bulleted || labeled || dated || adjacent || /\|\s*\S/u.test(candidate))) {
+        if (titles.size < 3) titles.add(title);
+        const dates = dated ?? adjacent;
+        if (adjacent) adjacentDateIndex = index + 1;
+        active = dates ? roleInterval(dates, currentMonth) : null;
+      }
+      continue;
+    }
+    const usage = !dated && entry.length <= 500 ? directUsage.exec(key(entry)) : null;
+    if (!active || !usage) {
+      if (!bulleted || dated) active = null;
+      continue;
+    }
+    for (const match of usage[1].matchAll(skillPattern)) {
+      const canonical = SKILL_VOCABULARY[match[0]];
+      if (!intervals.has(canonical)) intervals.set(canonical, []);
+      intervals.get(canonical).push(active);
+    }
+  }
+  return { titles: [...titles], intervals };
+}
+
+/** @param {MonthInterval[]} intervals @returns {number} */
+function unionYears(intervals) {
+  let total = 0;
+  let end = 0;
+  for (const [start, stop] of intervals.toSorted(([a], [b]) => a - b)) {
+    total += Math.max(0, stop - Math.max(start, end));
+    end = Math.max(end, stop);
+  }
+  const years = Math.floor(total / 12);
+  return years <= 35 ? years : 0;
+}
+
+/** @param {string[]} lines @param {Map<string, MonthInterval[]>} intervals
+ * @returns {Record<string, number>}
+ */
+function skillYears(lines, intervals) {
   const matches = new Map();
   for (const line of lines) {
     // A duration applies only to a whole skill-duration clause, never to surrounding prose or another skill.
@@ -150,23 +220,25 @@ function skillYears(lines) {
       }
     }
   }
-  return Object.fromEntries([...matches].map(([name, counts]) => [name, counts.size === 1 ? [...counts][0] : 0]));
+  return Object.fromEntries([...matches].map(([name, counts]) => [name,
+    counts.size ? (counts.size === 1 ? [...counts][0] : 0) : unionYears(intervals.get(name) ?? []),
+  ]));
 }
 
 /**
- * Suggest editable fields from reviewed plain text in memory. Role lines require a
- * recognizable title and structural evidence from a work section, title field,
- * dates, or a document header paired with a redacted contact marker.
- * Skills use the config taxonomy, preferring the longest match. Only a directly
- * stated, unambiguous whole-year count (1–35) is suggested; 0 means unknown.
- * No tenure is calculated and this intentionally does not replicate Python inference.
+ * Suggest editable fields from reviewed plain text in memory. Explicit whole-year
+ * counts take precedence; conflicting counts stay unknown. Otherwise use the union
+ * of dated résumé roles with direct skill evidence. Dates are half-open month ranges,
+ * bare years use January, and partial years round down. Zero means unknown.
  * @param {string} text Reviewed résumé text, not a file or URL.
+ * @param {Date} [now] UTC date for ongoing roles.
  * @returns {{titles: string[], experienceYears: Record<string, number>}}
  */
-export function suggestProfile(text) {
+export function suggestProfile(text, now = new Date()) {
   if (typeof text !== "string") throw new TypeError("Expected profile text");
   const lines = text.split(/\r\n?|\n/u);
-  return { titles: recognizedRoles(lines), experienceYears: skillYears(lines) };
+  const {titles, intervals} = roleEvidence(lines, now.getUTCFullYear() * 12 + now.getUTCMonth());
+  return {titles, experienceYears: skillYears(lines, intervals)};
 }
 
 /**

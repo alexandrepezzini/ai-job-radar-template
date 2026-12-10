@@ -1,6 +1,7 @@
 """Offline Node tests for the browser profile suggestion and LinkedIn helpers."""
 
 import json
+import os
 import shutil
 import subprocess
 import unittest
@@ -96,7 +97,7 @@ Platform Engineer | [EMAIL_REMOVED]
 `).titles, []);
 """)
 
-    def test_skill_years_are_explicit_unambiguous_and_never_inferred(self) -> None:
+    def test_explicit_skill_years_and_role_evidence_remain_distinct(self) -> None:
         self.run_js(r"""
 const { experienceYears } = suggestProfile(`
 Work Experience
@@ -120,11 +121,144 @@ Node.js = 0
 Javascript and Dockerfile
 `);
 assert.deepEqual(experienceYears, {
-  support: 0, aws: 5, 'sql server': 0, 'rest api': 0, python: 0, jira: 0,
+  support: 0, aws: 5, 'sql server': 8, 'rest api': 8, python: 0, jira: 0,
   linux: 4, kubernetes: 3, java: 2, api: 11, docker: 0, splunk: 0,
   terraform: 0, security: 0, oracle: 0, node: 0,
 });
 """)
+
+    def test_skill_tenure_unions_localized_role_intervals_and_prefers_explicit_years(self) -> None:
+        self.run_js(r"""
+const result = suggestProfile(`
+Experiência profissional
+Analista de Suporte | Example Org | 2018 - 2022
+- Ferramentas: Jira, Linux e K8s
+Engenheira de Software | Example Studio | 2020 até 2024
+- Usou Jira e Kubernetes.
+Ingeniera de Software | Example Lab
+2024 a presente
+- Usó Linux, K8s y Docker.
+Skills
+Jira: 2 years
+`, new Date('2026-01-01T00:00:00Z'));
+assert.equal(result.experienceYears.kubernetes, 8);
+assert.equal(result.experienceYears.linux, 6);
+assert.equal(result.experienceYears.docker, 2);
+assert.equal(result.experienceYears.jira, 2);
+assert.deepEqual(result.titles, ['analista de suporte', 'engenheira de software', 'ingeniera de software']);
+assert.equal(suggestProfile(`
+Work Experience
+Software Engineer | Jan 2022 - Jul 2023
+- Used Python.
+Platform Engineer | Enero de 2024 hasta Julio de 2025
+- Worked with Python.
+`, new Date('2026-01-01T00:00:00Z')).experienceYears.python, 3);
+const ongoing = suggestProfile(`
+Experience
+Software Engineer | 2024 - Present
+- Used Python.
+Analista de Suporte | 2024 até o momento
+- Ferramentas: Jira
+Ingeniera de Software | 2024 hasta la actualidad
+- Herramientas: Docker
+Platform Engineer | 2020 - 2021
+- Used Linux.
+`, new Date('2026-01-01T00:00:00Z'));
+assert.equal(ongoing.titles.length, 3);
+assert.equal(ongoing.experienceYears.python, 2);
+assert.equal(ongoing.experienceYears.jira, 2);
+assert.equal(ongoing.experienceYears.docker, 2);
+assert.equal(ongoing.experienceYears.linux, 1);
+""")
+
+    def test_skill_tenure_rejects_unscoped_or_ambiguous_evidence(self) -> None:
+        self.run_js(r"""
+const {experienceYears} = suggestProfile(`
+Summary
+Used Java since 2015.
+Experience
+Software Engineer | 2020 - Present
+- Built systems with AWS, SQL Server, and RESTful APIs.
+- Migrated from Oracle to Python.
+- Partnered with a Jira team.
+- Used Splunk for six months.
+- Used Linux only briefly.
+- Used Docker, not Terraform.
+- Tools: K8s, DNS
+- K8s: 2 years; K8s: 3 years
+- DNS = 0
+Platform Engineer
+- Used React.
+Data Analyst | 2025 - 2020
+- Used Observability.
+Quality Assurance Engineer | 2030 - Present
+- Used Webhooks.
+Site Reliability Engineer | 2024 - 2024
+- Used SIEM.
+Projects
+Software Engineer | 2012 - 2017
+- Used Java.
+# Growth
+Experience
+Cloud Architect | 2010 - 2020
+- Used Node.js.
+`, new Date('2026-01-01T00:00:00Z'));
+assert.equal(experienceYears.aws, 6);
+assert.equal(experienceYears['sql server'], 6);
+assert.equal(experienceYears['rest api'], 6);
+for (const name of ['java', 'oracle', 'python', 'jira', 'splunk', 'linux', 'docker',
+    'terraform', 'kubernetes', 'dns', 'react', 'observability', 'webhook', 'siem', 'node']) {
+  assert.equal(experienceYears[name], 0, name);
+}
+""")
+
+    @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium")
+    def test_new_extraction_refreshes_only_autofilled_fields(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            context = browser.new_context(viewport={"width": 375, "height": 812}, service_workers="block")
+            external: list[str] = []
+            context.route("**/*", lambda route: serve_profile(route, external))
+            page = context.new_page()
+            page.goto(f"{ORIGIN}/profile.html")
+            page.locator("#locale").select_option("en-US")
+            titles = page.locator("#titles")
+            skills = page.locator("#skills")
+            region = page.locator("#region")
+            review = page.locator("#review")
+
+            def extract(text: str) -> None:
+                page.locator("#resume").set_input_files({
+                    "name": "fixture.txt", "mimeType": "text/plain", "buffer": text.encode(),
+                })
+                page.locator("#extract").click()
+                expect(page.locator("#documents-badge")).to_be_visible()
+
+            extract("Experience\nSoftware Engineer | 2020 - 2023\n- Used Python.")
+            expect(titles).to_have_value("software engineer")
+            expect(skills).to_have_value("python=3")
+            page.locator("#confirmed").check()
+            extract("Experience\nPlatform Engineer | 2021 - 2023\n- Used Docker.")
+            expect(titles).to_have_value("platform engineer")
+            expect(skills).to_have_value("docker=2")
+            expect(page.locator("#confirmed")).not_to_be_checked()
+            expect(page.locator("#download-profile")).to_be_disabled()
+            titles.fill("Data Analyst")
+            region.fill("México")
+            skills.fill("")
+            extract("Experience\nSoftware Engineer | 2018 - 2023\n- Used Python.\n"  # Local synthetic input.
+                    "<img src=x onerror=alert(1)> fixture@example.test")
+            expect(titles).to_have_value("Data Analyst")
+            expect(region).to_have_value("México")
+            expect(skills).to_have_value("python=5")
+            self.assertNotIn("fixture@example.test", review.input_value())
+            page.locator("#review-tab-highlight").click()
+            expect(page.locator("#review-highlight-text img")).to_have_count(0)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            self.assertEqual(external, [])
 
     def test_every_config_skill_and_equivalent_alias_is_recognized(self) -> None:
         vocabulary = config.skill_alias_index() | {skill: skill for skill in config.SKILL_WEIGHTS}

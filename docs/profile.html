@@ -56,7 +56,7 @@
 <section class="card" id="profile-review" aria-labelledby="review-title" aria-busy="false">
 <div class="card-heading"><h2 id="review-title" data-t="reviewTitle">2. Review and complete your profile</h2><span id="review-badge" class="badge" hidden></span></div>
 <p id="review-help" data-t="reviewHelp">Remove personal or confidential details that remain. Enter job titles separated by commas and enter each skill and its years on a separate line, for example Jira=3.</p>
-<p id="suggestions-help" class="note" data-t="suggestionsHelp">After extraction, suggestions from the redacted text fill only empty fields. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.</p>
+<p id="suggestions-help" class="note" data-t="suggestionsHelp">Extraction fills or refreshes suggestions from the redacted text without replacing your entered titles or edited skills. Dates can suggest whole years when a role clearly lists or uses a skill. In suggestions, 0 means unknown, not zero experience. Review the results before exporting.</p>
 <label for="titles" data-t="titles">Target job titles (required)</label>
 <input id="titles" maxlength="4000" aria-describedby="suggestions-help" required>
 <label for="region" data-t="region">Remote region (blank means Worldwide)</label>
@@ -77,9 +77,9 @@
 <p id="review-highlight-help" data-t="highlightHelp">The preview highlights redaction markers only. Check both views for sensitive details that may remain.</p>
 <div id="review-edit-panel" role="tabpanel" aria-labelledby="review-tab-edit">
   <label id="review-editor-label" for="review" data-t="review">Redacted text to review</label>
-  <textarea id="review" rows="8" aria-describedby="review-help review-highlight-help review-char-count" autocomplete="off" spellcheck="false"></textarea>
+  <textarea id="review" class="document-sheet" rows="8" aria-describedby="review-help review-highlight-help review-char-count" autocomplete="off" spellcheck="false"></textarea>
 </div>
-<div id="review-highlight-panel" role="tabpanel" aria-labelledby="review-tab-highlight" aria-describedby="review-highlight-help" tabindex="0" hidden>
+<div id="review-highlight-panel" class="document-sheet" role="tabpanel" aria-labelledby="review-tab-highlight" aria-describedby="review-highlight-help" tabindex="0" hidden>
   <p id="review-highlight-empty" data-t="highlightEmpty">No text to preview.</p>
   <div id="review-highlight-text"></div>
 </div>
@@ -106,20 +106,23 @@
 <p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.</p>
 <label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
 <button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
+<p id="gemini-status" aria-live="polite"></p>
 <div id="gemini-session" hidden>
 <p id="gemini-session-status" role="status" data-t="geminiSessionActive">Gemini key available in this tab.</p>
 <button id="clear-gemini-key" type="button" data-t="clearGeminiKey">Clear Gemini key</button>
 </div>
 </div>
-<p id="gemini-status" aria-live="polite"></p>
 <div id="gemini-result" hidden>
-<p id="gemini-draft-help" data-gemini="draftHelp">Check every claim and remove private details before copying or replacing the reviewed text. A draft can contain errors and is never adopted or published automatically. Replacing the text requires a new review before download or publication.</p>
+<p id="gemini-draft-help" data-gemini="draftHelp">Check every claim and remove private details before copying, exporting, or replacing the reviewed text. Markdown and PDF use your current edits as-is and do not upload them. A draft can contain errors and is never adopted or published automatically. Replacing the reviewed text redacts the draft again and requires a new review.</p>
 <label for="gemini-draft" data-gemini="draft">Editable draft preview</label>
-<textarea id="gemini-draft" rows="8" maxlength="8000" aria-describedby="gemini-draft-help"></textarea>
+<textarea id="gemini-draft" class="document-sheet" rows="8" maxlength="32000" aria-describedby="gemini-draft-help" autocomplete="off" spellcheck="false"></textarea>
 <div class="actions">
 <button id="gemini-copy" type="button" disabled data-gemini="copy">Copy draft</button>
+<button id="gemini-download-md" type="button" disabled data-gemini="markdown">Download draft Markdown</button>
+<button id="gemini-print" type="button" disabled data-gemini="print">Print or save draft as PDF</button>
 <button id="gemini-adopt" type="button" disabled data-gemini="adopt">Replace reviewed text with this draft</button>
 </div>
+<p id="gemini-action-status" aria-live="polite"></p>
 </div>
 </details>
 <section class="card" aria-labelledby="export-title">
@@ -242,5 +245,10 @@
 <p id="linkedin-empty" data-t="linkedinEmpty">Enter at least one valid title to build a search link.</p>
 <a id="linkedin-search" target="_blank" rel="noopener noreferrer" aria-describedby="linkedin-help" data-t="linkedinLink" hidden>Open LinkedIn search (new tab)</a>
 </section>
-</main></body>
+</main>
+<section id="gemini-print-sheet" aria-labelledby="gemini-print-title" hidden>
+<h2 id="gemini-print-title"></h2>
+<div id="gemini-print-text"></div>
+</section>
+</body>
 </html>

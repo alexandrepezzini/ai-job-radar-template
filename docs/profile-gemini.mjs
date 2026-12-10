@@ -1,13 +1,18 @@
 import {redactText} from './profile-data.mjs';
 
 // Trust boundary: the reviewed excerpt and in-memory key go only to Google's API.
-// The key stays in tab memory; no requests or provider errors are logged. Exports change only after adoption.
+// The key and editable draft stay in tab memory. No draft edit is sent or saved by this page.
+// Local exports use only the draft; adopting it redacts it again and resets the profile review.
 const MODELS = 'https://generativelanguage.googleapis.com/v1beta/models';
 const DEADLINE_MS = 90_000;
 const DISCOVERY_ATTEMPT_MS = 5_000;
 const GENERATION_ATTEMPT_MS = 15_000;
 const MAX_INPUT = 12_000;
-const MAX_DRAFT = 8_000;
+// The token budget includes model-dependent overhead and does not guarantee a complete draft.
+// Bound decoded text separately from the wire response, which may contain UTF-8, JSON escapes and metadata.
+const MAX_OUTPUT_TOKENS = 8_192;
+const MAX_DRAFT = 32_000;
+const MAX_DRAFT_RESPONSE_BYTES = 256 * 1024;
 const MAX_PAGES = 3;
 const MAX_MODELS = 5;
 const TEXT_MODEL_ID = /^models\/gemini-([34])(?:\.(\d{1,2}))?-(flash(?:-lite)?|pro)(-preview)?$/u;
@@ -16,7 +21,7 @@ const PREFERRED_MODELS = [
   'models/gemini-3.8-flash', 'models/gemini-3.6-flash', 'models/gemini-3.5-flash-lite',
   'models/gemini-3-flash-preview', 'models/gemini-4-hydrogen',
 ];
-// Model listing does not advertise thinking levels. Do not infer them from family or version.
+// Gemini 3 uses thinking levels; do not send a zero budget to models that do not support it.
 // https://ai.google.dev/gemini-api/docs/thinking#thinking-levels
 const THINKING_LEVELS = new Map([
   ['models/gemini-3-flash-preview', 'minimal'], ['models/gemini-3.1-pro-preview', 'low'],
@@ -31,8 +36,12 @@ const copy = {
     keyHelp: 'Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.',
     consent: 'I reviewed this excerpt and consent to sending it to Google Gemini for this draft.',
     generate: 'Generate draft',
-    draftHelp: 'Check every claim and remove private details before copying or replacing the reviewed text. A draft can contain errors and is never adopted or published automatically. Replacing the text requires a new review before download or publication.',
+    draftHelp: 'Check every claim and remove private details before copying, exporting, or replacing the reviewed text. Markdown and PDF use your current edits as-is and do not upload them. A draft can contain errors and is never adopted or published automatically. Replacing the reviewed text redacts the draft again and requires a new review.',
     draft: 'Editable draft preview', copy: 'Copy draft', adopt: 'Replace reviewed text with this draft',
+    markdown: 'Download draft Markdown', print: 'Print or save draft as PDF', printTitle: 'Résumé draft',
+    markdownRequested: 'The browser was asked to download the draft.', markdownError: 'Could not download the draft Markdown.',
+    printRequested: 'Choose Save as PDF in the print dialog to save a copy.', printError: 'Could not open the draft print dialog.',
+    adoptError: 'No text remains after redaction. Your reviewed text was not changed.',
     waiting: 'Extract and review your text above to prepare the excerpt.',
     running: 'Requesting a draft from Gemini…',
     ready: 'Draft ready for review.', copied: 'Draft copied.', adopted: 'Reviewed text replaced. Review it again before downloading or publishing.',
@@ -54,8 +63,12 @@ const copy = {
     keyHelp: 'Use uma chave restrita à API do Gemini em um navegador confiável. O campo é limpo ao enviar, mas a chave permanece nesta aba até você limpar os tokens da sessão ou sair da página.',
     consent: 'Revisei este trecho e autorizo o envio ao Google Gemini para gerar este rascunho.',
     generate: 'Gerar rascunho',
-    draftHelp: 'Confira todas as informações e remova dados privados antes de copiar o rascunho ou substituir o texto revisado. O rascunho pode conter erros e nunca é aplicado ou publicado automaticamente. Revise novamente o texto substituído antes de baixar ou publicar.',
+    draftHelp: 'Confira todas as informações e remova dados privados antes de copiar, exportar ou substituir o texto revisado. As exportações em Markdown e PDF usam suas edições sem alterações e não as enviam. O rascunho pode conter erros e nunca é aplicado ou publicado automaticamente. Ao substituir o texto revisado, os dados do rascunho são ocultados novamente, e uma nova revisão é necessária.',
     draft: 'Prévia editável do rascunho', copy: 'Copiar rascunho', adopt: 'Substituir o texto revisado por este rascunho',
+    markdown: 'Baixar rascunho em Markdown', print: 'Imprimir ou salvar rascunho como PDF', printTitle: 'Rascunho de currículo',
+    markdownRequested: 'Foi solicitado ao navegador que baixe o rascunho.', markdownError: 'Não foi possível baixar o rascunho em Markdown.',
+    printRequested: 'Escolha Salvar como PDF na janela de impressão para salvar uma cópia.', printError: 'Não foi possível abrir a janela de impressão do rascunho.',
+    adoptError: 'Não sobrou texto após ocultar os dados. O texto revisado não mudou.',
     waiting: 'Extraia e revise o texto acima para preparar o trecho.',
     running: 'Solicitando um rascunho ao Gemini…',
     ready: 'Rascunho pronto para revisão.', copied: 'Rascunho copiado.', adopted: 'Texto revisado substituído. Revise-o novamente antes de baixar ou publicar.',
@@ -77,8 +90,12 @@ const copy = {
     keyHelp: 'Usa una clave restringida a la API de Gemini en un navegador de confianza. El campo se borra al enviar, pero la clave permanece en esta pestaña hasta que borres los tokens de la sesión o salgas de la página.',
     consent: 'Revisé el fragmento y autorizo su envío a Google Gemini para generar este borrador.',
     generate: 'Generar borrador',
-    draftHelp: 'Verifica toda la información y elimina los datos privados antes de copiar o reemplazar el texto revisado. El borrador puede contener errores y nunca se aplica ni se publica de forma automática. Vuelve a revisar el texto reemplazado antes de descargarlo o publicarlo.',
+    draftHelp: 'Verifica toda la información y elimina los datos privados antes de copiar, exportar o reemplazar el texto revisado. Las exportaciones en Markdown y PDF usan tus cambios tal como están y no los suben. El borrador puede contener errores y nunca se aplica ni se publica automáticamente. Al reemplazar el texto revisado, se vuelven a ocultar los datos del borrador y se requiere una nueva revisión.',
     draft: 'Vista previa editable del borrador', copy: 'Copiar borrador', adopt: 'Reemplazar el texto revisado con este borrador',
+    markdown: 'Descargar borrador en Markdown', print: 'Imprimir o guardar borrador como PDF', printTitle: 'Borrador de currículum',
+    markdownRequested: 'Se solicitó al navegador que descargue el borrador.', markdownError: 'No se pudo descargar el borrador en Markdown.',
+    printRequested: 'Elige Guardar como PDF en la ventana de impresión para guardar una copia.', printError: 'No se pudo abrir la ventana de impresión del borrador.',
+    adoptError: 'No quedó texto después de ocultar los datos. El texto revisado no cambió.',
     waiting: 'Extrae y revisa el texto de arriba para preparar el fragmento.',
     running: 'Solicitando un borrador a Gemini…',
     ready: 'El borrador está listo para revisión.', copied: 'Borrador copiado.', adopted: 'Se reemplazó el texto revisado. Revísalo de nuevo antes de descargarlo o publicarlo.',
@@ -266,18 +283,16 @@ async function generate(key, source, locale, signal) {
   let lastFailure;
   for (const model of await discover(key, signal)) {
     const thinkingLevel = THINKING_LEVELS.get(model);
+    const thinkingConfig = thinkingLevel ? {thinkingLevel} : undefined;
     const body = JSON.stringify({
       ...prompt,
-      generationConfig: {
-        candidateCount: 1, maxOutputTokens: 2048, temperature: 0.2,
-        ...(thinkingLevel ? {thinkingConfig: {thinkingLevel}} : {}),
-      },
+      generationConfig: {candidateCount: 1, maxOutputTokens: MAX_OUTPUT_TOKENS, temperature: 0.2, thinkingConfig},
     });
     const url = `${MODELS}/${model.slice('models/'.length)}:generateContent`;
     let res;
     try {
       res = await attempt(signal, GENERATION_ATTEMPT_MS,
-        attemptSignal => requestJson(key, url, attemptSignal, 64 * 1024, body));
+        attemptSignal => requestJson(key, url, attemptSignal, MAX_DRAFT_RESPONSE_BYTES, body));
     } catch (error) {
       signal.throwIfAborted();
       if (!(error instanceof DraftFailure) || error.reason !== 'timeout') throw error;
@@ -323,10 +338,27 @@ export function setupGemini({get, available, adopt, session}) {
   let active;
   let revision = 0;
   let status = '';
+  let actionStatus = '';
   let approved;
+  let printing = false;
   const locale = () => get('locale').value;
   const currentSource = () => available() ? excerpt(get('review').value) : '';
-  const draftText = () => result.hidden ? '' : draft.value.trim();
+  const draftText = () => !result.hidden && draft.value.length <= MAX_DRAFT && draft.value.trim() ? draft.value : '';
+
+  function clearPrint() {
+    if (!printing) return;
+    printing = false;
+    field('print-sheet').hidden = true;
+    field('print-title').textContent = '';
+    field('print-text').textContent = '';
+    document.body.classList.remove('printing-gemini');
+    window.removeEventListener('afterprint', clearPrint);
+  }
+
+  function finishAction(outcome) {
+    actionStatus = outcome;
+    render();
+  }
 
   function render() {
     const text = copy[locale()];
@@ -341,11 +373,12 @@ export function setupGemini({get, available, adopt, session}) {
     consent.disabled = !enabled || !credentials.get();
     field('generate').disabled = consent.disabled || !consent.checked || approved !== next;
     field('controls').setAttribute('aria-busy', String(Boolean(active)));
-    const noDraft = !draftText() || draft.value.length > MAX_DRAFT;
-    field('copy').disabled = noDraft;
-    field('adopt').disabled = noDraft;
+    const noDraft = !draftText();
+    for (const action of ['copy', 'adopt', 'download-md', 'print']) field(action).disabled = noDraft;
     const message = status ? text[status] : next ? '' : text.waiting;
     if (field('status').textContent !== message) field('status').textContent = message;
+    const feedback = actionStatus ? text[actionStatus] : '';
+    if (field('action-status').textContent !== feedback) field('action-status').textContent = feedback;
   }
 
   function clearConsent() {
@@ -359,9 +392,11 @@ export function setupGemini({get, available, adopt, session}) {
     active = undefined;
     key.value = '';
     clearConsent();
+    clearPrint();
     draft.value = '';
     result.hidden = true;
     status = '';
+    actionStatus = '';
     render();
   }
 
@@ -371,7 +406,7 @@ export function setupGemini({get, available, adopt, session}) {
     approved = !consent.disabled && consent.checked && source.value === currentSource() ? source.value : undefined;
     render();
   });
-  draft.addEventListener('input', () => { revision++; status = ''; render(); });
+  draft.addEventListener('input', () => { revision++; clearPrint(); status = ''; finishAction(''); });
   field('generate').addEventListener('click', async () => {
     if (active) return;
     const secret = credentials.get();
@@ -413,17 +448,58 @@ export function setupGemini({get, available, adopt, session}) {
   });
   field('copy').addEventListener('click', async () => {
     const text = draftText();
-    if (!text || text.length > MAX_DRAFT) return;
+    if (!text) return;
     const action = ++revision;
     let outcome = 'copied';
     try { await navigator.clipboard.writeText(text); }
     catch { outcome = 'copyError'; }
-    if (revision === action) { status = outcome; render(); }
+    if (revision === action) finishAction(outcome);
+  });
+  field('download-md').addEventListener('click', () => {
+    const text = draftText();
+    if (!text) return;
+    revision++;
+    let href;
+    let link;
+    try {
+      href = URL.createObjectURL(new Blob([text], {type: 'text/markdown;charset=utf-8'}));
+      link = document.createElement('a');
+      link.href = href;
+      link.download = 'resume_draft.md';
+      document.body.append(link);
+      link.click();
+      finishAction('markdownRequested');
+    } catch {
+      finishAction('markdownError');
+    } finally {
+      link?.remove();
+      if (href) setTimeout(() => URL.revokeObjectURL(href), 1_000);
+    }
+  });
+  field('print').addEventListener('click', () => {
+    const text = draftText();
+    if (!text || printing) return;
+    revision++;
+    try {
+      printing = true;
+      window.addEventListener('afterprint', clearPrint, {once: true});
+      field('print-title').textContent = copy[locale()].printTitle;
+      field('print-text').textContent = text;
+      field('print-sheet').hidden = false;
+      document.body.classList.add('printing-gemini');
+      window.print();
+      finishAction('printRequested');
+    } catch {
+      clearPrint();
+      finishAction('printError');
+    }
   });
   field('adopt').addEventListener('click', () => {
     const text = draftText();
-    if (!text || text.length > MAX_DRAFT || !available()) return;
-    adopt(text);
+    if (!text || !available()) return;
+    const safeText = redactText(clean(text)).trim();
+    if (!safeText) { finishAction('adoptError'); return; }
+    adopt(safeText);
     reset();
     status = 'adopted';
     render();
