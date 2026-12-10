@@ -64,6 +64,10 @@ jobs:
         env:
           RUN_A11Y: '1'
         run: python -m unittest discover -s tests -p test_a11y.py -v
+      - name: Check onboarding guide accessibility
+        env:
+          RUN_A11Y: '1'
+        run: python -m unittest discover -s tests -p test_onboarding_page.py -v
 
   workflow-lint:
     runs-on: ubuntu-latest

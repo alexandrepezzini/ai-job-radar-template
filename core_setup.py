@@ -323,7 +323,12 @@ def is_safe_public_host(hostname: str) -> bool:
 
 
 def get_github_repo() -> str:
-    """Read only the origin URL; never invoke a credential helper."""
+    """Resolve an explicit setup destination or read the Git origin without credentials."""
+    explicit = os.environ.get("AI_JOB_RADAR_SETUP_REPO")
+    if explicit is not None:
+        if re.fullmatch(_REPO_NAME, explicit) and explicit.rsplit("/", 1)[-1] not in (".", ".."):
+            return explicit
+        return ""
     try:
         git = shutil.which("git")
         if git is None or not os.path.isabs(git):
