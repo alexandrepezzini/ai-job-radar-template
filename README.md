@@ -5,7 +5,7 @@
 
 Find remote job opportunities, compare them with your profile, and receive alerts by Telegram or Gmail. Python runs the monitor and weekly audit on GitHub Actions. Setup is available in English, Brazilian Portuguese, and Mexican Spanish.
 
-**New to Git or the terminal? Start with the [interactive setup guide](https://alexandrepezzini.github.io/ai-job-radar-template/)** (Windows, macOS, and Linux; English, Brazilian Portuguese, and Mexican Spanish). It can start the local wizard without Git. If Pages is not published yet, use the manual instructions below.
+**New to Git or the terminal? Start with the [interactive setup guide](https://p3zz1n1.com/)** (Windows, macOS, and Linux; English, Brazilian Portuguese, and Mexican Spanish). It can start the local wizard without Git. If Pages is not published yet, use the manual instructions below.
 
 The terminal-based option downloads the public template to a new local folder. The guide itself never asks for credentials.
 Local setup does not require a GitHub account. Scheduled searches require your own private copy with GitHub Actions
@@ -16,7 +16,7 @@ requires a fine-grained token and explicit confirmation of the verified private 
 
 <!-- Maintainers: publish the public guide from Settings > Pages > Deploy from a branch > main > /docs. -->
 
-**Prefer not to install anything?** Use the [browser profile builder](https://alexandrepezzini.github.io/ai-job-radar-template/profile.html). It reads PDF, Markdown, and plain text on your device, then downloads your reviewed `user_profile.json` and `sanitized_resume.md`. Enter skills and years manually. It does not publish to GitHub, request credentials, or call Gemini. For scheduled searches, upload only the reviewed files to the default branch of your own private copy and configure Actions and notification secrets there. Redaction is not anonymization.
+**Prefer not to install anything?** Use the [browser profile builder](https://p3zz1n1.com/profile.html). It reads PDF, Markdown, and plain text on your device, then downloads your reviewed `user_profile.json` and `sanitized_resume.md`. Enter skills and years manually. It does not publish to GitHub, request credentials, or call Gemini. For scheduled searches, upload only the reviewed files to the default branch of your own private copy and configure Actions and notification secrets there. Redaction is not anonymization.
 
 ## Prerequisites and setup
 
