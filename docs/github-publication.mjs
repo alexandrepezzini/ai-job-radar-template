@@ -12,8 +12,12 @@ export function repositoryName(value) {
   return name;
 }
 
-async function api(path, credential, method = 'GET', body, expected = 200) {
-  const response = await fetch(`${API}${path}`, {
+export async function api(path, credential, method = 'GET', body, expected = [200], readJson = true) {
+  const url = new URL(path, API);
+  if (url.origin !== API || !url.pathname.startsWith('/repos/') || url.username || url.password) {
+    throw new Error('githubRequest');
+  }
+  const response = await fetch(url, {
     method, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
     signal: AbortSignal.timeout(10_000),
     headers: {
@@ -22,8 +26,8 @@ async function api(path, credential, method = 'GET', body, expected = 200) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (response.status !== expected) throw new Error('githubRequest');
-  return response.json();
+  if (!expected.includes(response.status)) throw new Error('githubRequest');
+  return readJson ? response.json() : undefined;
 }
 
 export async function verifyRepository(value, credential) {
@@ -68,14 +72,15 @@ export async function publishProfile(target, credential, profile, resume) {
   const update = FILES.map((path, index) => ({
     path, mode: '100644', type: 'blob', content: index === 0 ? profile : resume,
   }));
-  const created = await api(`${git}/trees`, credential, 'POST', {base_tree: tree, tree: update}, 201);
+  const created = await api(`${git}/trees`, credential, 'POST', {base_tree: tree, tree: update}, [201]);
   const commit = await api(`${git}/commits`, credential, 'POST', {
     message: 'Publish Job Radar profile', tree: sha(created?.sha), parents: [head],
-  }, 201);
+  }, [201]);
   const next = sha(commit?.sha);
   await reverify();
   if (await readHead() !== head) throw new Error('targetChanged');
   const ref = await api(`${git}/refs/heads/${branch}`, credential, 'PATCH', {sha: next, force: false});
   if (ref?.ref !== `refs/heads/${target.branch}` || ref?.object?.type !== 'commit' ||
       sha(ref.object.sha) !== next || await readHead() !== next) throw new Error('githubRequest');
+  return next;
 }

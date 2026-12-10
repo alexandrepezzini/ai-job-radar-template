@@ -21,7 +21,8 @@ class BrowserExportTests(unittest.TestCase):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
         self.assertEqual(len(page.select("[role=status]")), 1)
-        self.assertEqual(len(page.select("[disabled]")), 3)
+        for control in ("download-profile", "download-resume", "publish", "save-secrets", "run-first-scan"):
+            self.assertIsNotNone(page.select_one(f"#{control}[disabled]"))
         token_field = page.select_one('#github-token[type="password"]')
         if token_field is None:
             self.fail("Missing GitHub password field")

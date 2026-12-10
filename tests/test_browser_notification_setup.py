@@ -1,0 +1,272 @@
+"""Offline browser contract for optional notification provisioning and first scan."""
+
+import base64
+import json
+import os
+import unittest
+from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
+from urllib.parse import unquote, urlsplit
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page, Route
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+ORIGIN = "https://notification-test.invalid"
+REPO = "example-user/private-radar"
+API_ORIGIN = "https://api.github.com"
+REPO_PATH = f"/repos/{REPO}"
+BRANCH = "radar/setup"
+KEY_PATH = "/actions/secrets/public-key"
+ACTIONS_PREFIX = "/actions/secrets/"
+DISPATCH = "/actions/workflows/job_monitor.yml/dispatches"
+CREDENTIAL_FIELDS = {
+    "telegram": ("#telegram-token", "#telegram-chat-id"),
+    "email": ("#gmail-email", "#gmail-app-password"),
+}
+TELEGRAM_FIXTURE = ("123456789:FAKE_not_a_real_bot_credential_123456", "-1009876543210")
+GMAIL_FIXTURE = ("fixture@gmail.com", "uvwx yzab cdef ghij")
+
+
+class GitHubCall(NamedTuple):
+    method: str
+    path: str
+    body: str
+
+
+class BrowserNotificationMarkupTests(unittest.TestCase):
+    def test_setup_exposes_separate_actions_and_status(self) -> None:
+        from bs4 import BeautifulSoup
+
+        page = BeautifulSoup((DOCS / "profile.html").read_text(encoding="utf-8"), "html.parser")
+        for fields in CREDENTIAL_FIELDS.values():
+            for field in fields:
+                with self.subTest(field=field):
+                    self.assertEqual(len(page.select(f'{field}[type="password"][autocomplete="off"]')), 1)
+        for selector in ("#save-secrets", "#run-first-scan"):
+            with self.subTest(selector=selector):
+                self.assertEqual(len(page.select(f"button{selector}[disabled]")), 1)
+        self.assertIsNotNone(page.select_one('#publication-status[aria-live="polite"]'))
+
+
+@unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium")
+class BrowserNotificationSetupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from nacl.public import PrivateKey, SealedBox
+        from playwright.sync_api import sync_playwright
+
+        self.private = True
+        self.rejected_name = ""
+        self.key = PrivateKey.generate()
+        self.decrypt = SealedBox(self.key).decrypt
+        self.calls: list[GitHubCall] = []
+        self.unexpected: list[tuple[str, str]] = []
+        self.page_errors: list[str] = []
+        self.credential = "synthetic-github-credential"
+        self.head, self.tree, self.new_tree, self.commit = (letter * 40 for letter in "abcd")
+        self.current = self.head
+
+        pw = self.enterContext(sync_playwright())
+        browser = pw.chromium.launch(args=["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"])
+        self.addCleanup(browser.close)
+        context = browser.new_context(locale="en-US", viewport={"width": 375, "height": 900}, service_workers="block")
+        context.route("**/*", self.route)
+        self.addCleanup(lambda: self.assertEqual(self.unexpected, []))
+        self.addCleanup(lambda: self.assertEqual(self.page_errors, []))
+        self.page: Page = context.new_page()
+        self.page.set_default_timeout(4000)
+        self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
+        self.page.goto(f"{ORIGIN}/profile.html")
+        self.page.locator("#publication summary").click()
+
+    def route(self, route: "Route") -> None:
+        request = route.request
+        url = urlsplit(request.url)
+        origin = f"{url.scheme}://{url.netloc}"
+        if origin == ORIGIN and request.method == "GET" and not url.query:
+            asset = (DOCS / unquote(url.path).lstrip("/")).resolve()
+            types = {".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript", ".css": "text/css"}
+            if asset.is_relative_to(DOCS) and asset.is_file() and asset.suffix in types:
+                route.fulfill(path=asset, content_type=types[asset.suffix])
+                return
+        elif origin == API_ORIGIN and not url.query and (url.path == REPO_PATH or url.path.startswith(REPO_PATH + "/")):
+            path = unquote(url.path[len(REPO_PATH):])
+            headers = {"access-control-allow-origin": ORIGIN}
+            if request.method == "OPTIONS":
+                route.fulfill(status=204, headers={
+                    **headers, "access-control-allow-methods": "GET, POST, PATCH, PUT",
+                    "access-control-allow-headers": "accept, authorization, content-type, x-github-api-version",
+                })
+                return
+            self.calls.append(GitHubCall(request.method, path, request.post_data or ""))
+            reply = self.github_reply(request.method, path)
+            if reply is not None and request.headers.get("authorization") == f"Bearer {self.credential}":
+                status, payload = reply
+                route.fulfill(status=status, headers=headers, json=payload)
+                return
+        self.unexpected.append((request.method, request.url))
+        route.abort()
+
+    def github_reply(self, method: str, path: str) -> tuple[int, dict[str, object] | None] | None:
+        match method, path:
+            case "GET", "":
+                return 200, {"private": self.private, "visibility": "private" if self.private else "public",
+                             "default_branch": BRANCH, "id": 123, "full_name": REPO}
+            case "GET", ref if ref == f"/git/ref/heads/{BRANCH}":
+                return 200, self.git_ref()
+            case "GET", commit if commit == f"/git/commits/{self.head}":
+                return 200, {"sha": self.head, "tree": {"sha": self.tree}}
+            case "POST", "/git/trees":
+                return 201, {"sha": self.new_tree}
+            case "POST", "/git/commits":
+                return 201, {"sha": self.commit}
+            case "PATCH", ref if ref == f"/git/refs/heads/{BRANCH}":
+                self.current = self.commit
+                return 200, self.git_ref()
+            case "GET", key if key == KEY_PATH:
+                return 200, {"key_id": "fixture-key", "key": base64.b64encode(bytes(self.key.public_key)).decode()}
+            case "PUT", secret if secret.startswith(ACTIONS_PREFIX):
+                if secret.removeprefix(ACTIONS_PREFIX) == self.rejected_name:
+                    return 403, {"message": "Synthetic denial"}
+                return 204, None
+            case "POST", dispatch if dispatch == DISPATCH:
+                return 204, None
+        return None
+
+    def git_ref(self) -> dict[str, object]:
+        return {"ref": f"refs/heads/{BRANCH}", "object": {"type": "commit", "sha": self.current}}
+
+    def verify_destination(self, repo: str = REPO) -> None:
+        self.page.locator("#github-repo").fill(repo)
+        self.page.locator("#github-token").fill(self.credential)
+        self.page.locator("#verify-repo").click()
+
+    def publish_profile(self, channel: str) -> None:
+        from playwright.sync_api import expect
+
+        self.page.locator("#resume").set_input_files({
+            "name": "fixture.txt", "mimeType": "text/plain", "buffer": b"Support Engineer | Updated runbooks.",
+        })
+        self.page.locator("#extract").click()
+        expect(self.page.locator("#status")).to_have_text("Text is ready to review.")
+        self.page.locator("#titles").fill("Support Engineer")
+        self.page.locator("#channel").select_option(channel)
+        self.page.locator("#confirmed").check()
+        self.verify_destination()
+        expect(self.page.locator("#verified-destination")).to_contain_text(f"{REPO} ({BRANCH})")
+        self.page.locator("#publish-consent").check()
+        self.page.locator("#github-token").fill(self.credential)
+        self.page.locator("#publish").click()
+        expect(self.page.locator("#publication-status")).to_contain_text("published in one commit")
+        expect(self.page.locator("#github-token")).to_have_value("")
+        tree = next(json.loads(call.body)["tree"] for call in self.calls if call.path == "/git/trees")
+        self.assertEqual([entry["path"] for entry in tree], ["user_profile.json", "sanitized_resume.md"])
+        self.assertEqual(json.loads(tree[0]["content"])["notification_channel"], channel)
+        self.assertEqual(self.writes(self.calls), [
+            ("POST", "/git/trees"), ("POST", "/git/commits"), ("PATCH", f"/git/refs/heads/{BRANCH}"),
+        ])
+        self.assertFalse(any(call.path.startswith("/actions/") for call in self.calls))
+
+    def save_secrets(self, channel: str, values: tuple[str, str]) -> None:
+        from playwright.sync_api import expect
+
+        for selector, value in zip(CREDENTIAL_FIELDS[channel], values, strict=True):
+            self.page.locator(selector).fill(value)
+        self.page.locator("#secrets-github-token").fill(self.credential)
+        expect(self.page.locator("#save-secrets")).to_be_disabled()
+        self.page.locator("#secrets-consent").check()
+        self.page.locator("#save-secrets").click()
+
+    def assert_cleared(self, *selectors: str) -> None:
+        from playwright.sync_api import expect
+
+        for selector in selectors:
+            expect(self.page.locator(selector)).to_have_value("")
+
+    @staticmethod
+    def writes(calls: list[GitHubCall]) -> list[tuple[str, str]]:
+        return [(call.method, call.path) for call in calls if call.method != "GET"]
+
+    def assert_encrypted(self, calls: list[GitHubCall], expected: dict[str, str]) -> None:
+        key_fetch = next(index for index, call in enumerate(calls) if call[:2] == ("GET", KEY_PATH))
+        self.assertIn(GitHubCall("GET", "", ""), calls[:key_fetch], "must recheck privacy before getting the key")
+        puts = [(index, call) for index, call in enumerate(calls) if call.method == "PUT"]
+        self.assertCountEqual(self.writes(calls), [("PUT", ACTIONS_PREFIX + name) for name in expected])
+        for index, call in puts:
+            self.assertGreater(index, key_fetch)
+            body = json.loads(call.body)
+            self.assertEqual(set(body), {"key_id", "encrypted_value"})
+            self.assertEqual(body["key_id"], "fixture-key")
+            ciphertext = base64.b64decode(body["encrypted_value"], validate=True)
+            self.assertEqual(self.decrypt(ciphertext).decode(), expected[call.path.removeprefix(ACTIONS_PREFIX)])
+        for call in calls:
+            self.assertNotIn(self.credential, call.body)
+            for plaintext in expected.values():
+                self.assertNotIn(plaintext, call.body)
+
+    def test_public_template_and_public_repo_cannot_unlock_provisioning(self) -> None:
+        from playwright.sync_api import expect
+
+        self.verify_destination("AlexandrePezzini/AI-Job-Radar-Template")
+        expect(self.page.locator("#publication-status")).to_contain_text("public template is not allowed")
+        self.assertEqual(self.calls, [])
+        self.private = False
+        self.verify_destination()
+        expect(self.page.locator("#publication-status")).to_contain_text("Publication is blocked")
+        expect(self.page.locator("#publish")).to_be_disabled()
+        expect(self.page.locator("#save-secrets")).to_be_disabled()
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        expect(self.page.locator("#github-token")).to_have_value("")
+        self.assertEqual(self.calls, [GitHubCall("GET", "", "")])
+
+    def test_repo_that_becomes_public_after_publish_cannot_save_secrets(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("telegram")
+        start = len(self.calls)
+        self.private = False
+        self.save_secrets("telegram", TELEGRAM_FIXTURE)
+        expect(self.page.locator("#publication-status")).to_contain_text("private destination")
+        self.assert_cleared(*CREDENTIAL_FIELDS["telegram"], "#secrets-github-token")
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        self.assertEqual(self.calls[start:], [GitHubCall("GET", "", "")])
+
+    def test_gmail_partial_save_blocks_first_scan(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("email")
+        start = len(self.calls)
+        self.rejected_name = "GMAIL_APP_PASSWORD"
+        self.save_secrets("email", GMAIL_FIXTURE)
+        expect(self.page.locator("#publication-status")).to_contain_text("The first scan is blocked.")
+        self.assert_cleared(*CREDENTIAL_FIELDS["email"], "#secrets-github-token")
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        calls = self.calls[start:]
+        expected = {"GMAIL_USER": GMAIL_FIXTURE[0], "GMAIL_APP_PASSWORD": GMAIL_FIXTURE[1].replace(" ", "")}
+        self.assert_encrypted(calls, expected)
+        for call in calls:
+            self.assertNotIn(GMAIL_FIXTURE[1], call.body)
+
+    def test_telegram_save_does_not_dispatch_until_first_scan_clicked(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("telegram")
+        expect(self.page.locator("#run-first-scan")).to_be_disabled()
+        start = len(self.calls)
+        self.save_secrets("telegram", TELEGRAM_FIXTURE)
+        expect(self.page.locator("#publication-status")).to_contain_text("No scan has been started.")
+        self.assert_cleared(*CREDENTIAL_FIELDS["telegram"], "#secrets-github-token")
+        saved = self.calls[start:]
+        expected = dict(zip(("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"), TELEGRAM_FIXTURE, strict=True))
+        self.assert_encrypted(saved, expected)
+
+        start = len(self.calls)
+        self.page.locator("#scan-github-token").fill(self.credential)
+        self.page.locator("#run-first-scan").click()
+        expect(self.page.locator("#publication-status")).to_contain_text("GitHub accepted the first scan request.")
+        self.assert_cleared("#scan-github-token")
+        scan = self.calls[start:]
+        dispatch_index = next(index for index, call in enumerate(scan) if call.path == DISPATCH)
+        self.assertIn(GitHubCall("GET", "", ""), scan[:dispatch_index], "must recheck privacy before dispatch")
+        self.assertEqual(self.writes(scan), [("POST", DISPATCH)])
+        self.assertEqual(json.loads(scan[dispatch_index].body), {"ref": BRANCH})
