@@ -110,6 +110,28 @@
 <details class="card" id="publication">
 <summary data-t="publishGroup">4 to 6. Set up your private GitHub repository (optional)</summary>
 <p id="combined-token-help" class="note" data-t="combinedTokenHelp">Use one short-lived fine-grained token limited to this private repository with Contents, Secrets, and Actions: Read and write, plus Metadata: Read, or use three separate tokens with just the permissions listed for each step. If using the same token, enter it again manually for every action that needs it, including after verification. The page clears token fields after submission and does not carry tokens between actions.</p>
+<section class="subcard token-checklist" aria-labelledby="token-checklist-title">
+<h2 id="token-checklist-title" data-t="tokenChecklistTitle">Token checklist for Steps 4 to 6</h2>
+<a id="create-token-link" href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer" data-t="openTokenPage">Open GitHub fine-grained token page (new tab)</a>
+<ol>
+<li><strong data-t="tokenNameLabel">Token name:</strong> <code id="setup-token-name">ai-job-radar-setup</code>
+<button type="button" id="copy-token-name" aria-label="Copy suggested token name" data-t="copyTokenValue">Copy</button></li>
+<li><strong data-t="tokenExpirationLabel">Expiration:</strong> <span data-t="tokenExpiration">Choose 7 days or a shorter period.</span></li>
+<li><strong data-t="tokenAccessLabel">Repository access:</strong> <span data-t="tokenRepoAccess">Choose Only select repositories and select only your private copy:</span>
+<code id="token-repo-name">&lt;your-private-repo&gt;</code>
+<button type="button" id="copy-token-repo" aria-label="Copy private repository name" data-t="copyTokenValue" disabled>Copy</button></li>
+<li><strong data-t="tokenPermissionsLabel">Repository permissions:</strong>
+<ul>
+<li>Contents: <strong>Read and write</strong></li>
+<li>Secrets: <strong>Read and write</strong></li>
+<li>Actions: <strong>Read and write</strong></li>
+<li>Workflows: <strong>Read and write</strong> <span data-t="tokenWorkflowOptional">(only if you opt in to update the schedule)</span></li>
+</ul>
+<span data-t="tokenMetadata">GitHub selects Metadata: Read automatically.</span></li>
+</ol>
+<p data-t="tokenAfterSetup">Once setup is complete, GitHub Actions keeps running even after this token expires or is revoked. Scheduled runs use GitHub’s own GITHUB_TOKEN and the repository secrets you saved.</p>
+<p id="token-copy-status" role="status" aria-live="polite"></p>
+</section>
 <section class="subcard" aria-labelledby="publication-title">
 <h2 id="publication-title" data-t="publishTitle">4. Publish to a private GitHub repository (optional)</h2>
 <div id="publish-controls" aria-busy="false">
