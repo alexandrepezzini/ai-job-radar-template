@@ -28,6 +28,11 @@ const copy = {
     keyInText: 'The API key appears in the excerpt. Remove it from the review text before trying again.',
     timeout: 'The Gemini request timed out. Your reviewed text was not changed.',
     failed: 'Gemini could not provide a complete draft. Your reviewed text was not changed.',
+    quota: 'Gemini returned a quota or rate limit error. Check your project’s quota or try again later. Your reviewed text was not changed.',
+    unavailable: 'Gemini is temporarily unavailable. Try again later. Your reviewed text was not changed.',
+    access: 'Gemini denied access. Check that your key is valid and permitted to use the Gemini API. Your reviewed text was not changed.',
+    outputLimit: 'Gemini hit its output limit before finishing. Try a shorter excerpt. Your reviewed text was not changed.',
+    safety: 'Gemini blocked the request or draft under its safety policy. You can continue without Gemini. Your reviewed text was not changed.',
   },
   'pt-BR': {
     title: 'Crie um rascunho de currículo com o Google Gemini (opcional)',
@@ -46,6 +51,11 @@ const copy = {
     keyInText: 'A chave de API aparece no trecho. Remova-a do texto em revisão antes de tentar novamente.',
     timeout: 'O tempo da solicitação ao Gemini se esgotou. O texto revisado não mudou.',
     failed: 'O Gemini não forneceu um rascunho completo. O texto revisado não mudou.',
+    quota: 'O Gemini retornou um erro de cota ou limite de solicitações. Confira a cota do projeto ou tente novamente mais tarde. O texto revisado não mudou.',
+    unavailable: 'O Gemini está temporariamente indisponível. Tente novamente mais tarde. O texto revisado não mudou.',
+    access: 'O Gemini negou o acesso. Verifique se a chave é válida e tem permissão para usar a API do Gemini. O texto revisado não mudou.',
+    outputLimit: 'O Gemini atingiu o limite de saída antes de terminar. Tente um trecho mais curto. O texto revisado não mudou.',
+    safety: 'O Gemini bloqueou a solicitação ou o rascunho por sua política de segurança. Você pode continuar sem o Gemini. O texto revisado não mudou.',
   },
   'es-MX': {
     title: 'Crea un borrador de currículum con Google Gemini (opcional)',
@@ -64,6 +74,11 @@ const copy = {
     keyInText: 'La clave de API aparece en el fragmento. Elimínala del texto en revisión antes de volver a intentarlo.',
     timeout: 'Se agotó el tiempo de la solicitud a Gemini. El texto revisado no cambió.',
     failed: 'Gemini no pudo entregar un borrador completo. El texto revisado no cambió.',
+    quota: 'Gemini devolvió un error de cuota o de límite de solicitudes. Revisa la cuota del proyecto o inténtalo más tarde. El texto revisado no cambió.',
+    unavailable: 'Gemini no está disponible temporalmente. Inténtalo más tarde. El texto revisado no cambió.',
+    access: 'Gemini denegó el acceso. Verifica que tu clave sea válida y tenga permiso para usar la API de Gemini. El texto revisado no cambió.',
+    outputLimit: 'Gemini alcanzó su límite de salida antes de terminar. Prueba con un fragmento más corto. El texto revisado no cambió.',
+    safety: 'Gemini bloqueó la solicitud o el borrador por su política de seguridad. Puedes continuar sin Gemini. El texto revisado no cambió.',
   },
 };
 
@@ -113,6 +128,21 @@ function wait(ms, signal) {
   });
 }
 
+// Pass only fixed reason codes to the UI, never response bodies or credentials.
+class DraftFailure extends Error {
+  constructor(reason) {
+    super('Gemini draft unavailable');
+    this.reason = reason;
+  }
+}
+
+function httpFailure(status) {
+  if (status === 429) return new DraftFailure('quota');
+  if (status >= 500) return new DraftFailure('unavailable');
+  if (status === 401 || status === 403) return new DraftFailure('access');
+  return new DraftFailure('failed');
+}
+
 async function discover(request) {
   const models = new Map();
   const preference = {flash: 2, 'flash-lite': 1, pro: 0};
@@ -121,7 +151,7 @@ async function discover(request) {
     const query = new URLSearchParams({pageSize: '100'});
     if (pageToken) query.set('pageToken', pageToken);
     const res = await request(`${MODELS}?${query}`);
-    if (!res.ok) throw new Error('discovery-failed');
+    if (!res.ok) throw httpFailure(res.status);
     const list = await readJson(res, 256 * 1024);
     if (!Array.isArray(list?.models)) throw new Error('invalid-models');
     for (const model of list.models) {
@@ -172,9 +202,13 @@ async function generate(key, source, locale, signal) {
   for (const model of await discover(request)) {
     const res = await request(`${MODELS}/${model.slice('models/'.length)}:generateContent`, body);
     if (res.status === 404) continue;
-    if (!res.ok) break;
+    if (!res.ok) throw httpFailure(res.status);
     const data = await readJson(res, 64 * 1024);
     const candidate = data?.candidates?.[0];
+    if (candidate?.finishReason === 'MAX_TOKENS') throw new DraftFailure('outputLimit');
+    if (data?.promptFeedback?.blockReason === 'SAFETY' || candidate?.finishReason === 'SAFETY') {
+      throw new DraftFailure('safety');
+    }
     const parts = candidate?.content?.parts;
     if (candidate?.finishReason !== 'STOP' || !Array.isArray(parts)) break;
     const text = parts.filter(part => part?.thought !== true && typeof part?.text === 'string')
@@ -271,8 +305,11 @@ export function setupGemini({get, available, adopt}) {
       result.hidden = false;
       status = 'ready';
       draft.focus();
-    } catch {
-      if (current()) status = request.signal.reason?.name === 'TimeoutError' ? 'timeout' : 'failed';
+    } catch (error) {
+      if (current()) {
+        status = request.signal.reason?.name === 'TimeoutError' ? 'timeout' :
+          error instanceof DraftFailure ? error.reason : 'failed';
+      }
     } finally {
       clearTimeout(timer);
       if (active === request) {
