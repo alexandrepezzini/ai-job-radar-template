@@ -16,7 +16,7 @@ PAGE = ROOT / "docs/index.html"
 
 class OnboardingPageTests(unittest.TestCase):
     def test_pages_custom_domain_and_public_links(self) -> None:
-        hostname = "p3zz1n1.com"
+        hostname = "hunter.p3zz1n1.com"
         self.assertEqual((PAGE.parent / "CNAME").read_bytes(), f"{hostname}\n".encode())
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(f"[interactive setup guide](https://{hostname}/)", readme)
