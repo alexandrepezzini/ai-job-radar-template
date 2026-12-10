@@ -39,11 +39,14 @@ class OnboardingPageTests(unittest.TestCase):
         self.assertEqual([(node.get("rel"), node.get("href")) for node in page.select("link")], [(["icon"], "data:,")])
         for node in page.find_all(True):
             self.assertFalse(any(attr.startswith("on") or attr == "src" for attr in node.attrs))
-        policy = str(page.select_one('meta[http-equiv="Content-Security-Policy"]'))
+        policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
+        if policy is None:
+            self.fail("Missing Content-Security-Policy meta tag")
+        directives = dict(item.strip().split(maxsplit=1) for item in str(policy["content"]).split(";"))
         for asset in page.select("style, script"):
             digest = b64encode(hashlib.sha256(asset.get_text().encode()).digest()).decode()
-            self.assertIn(f"sha256-{digest}", policy)
-        self.assertIn("connect-src 'none'", policy)
+            self.assertEqual(directives[f"{asset.name}-src"], f"'sha256-{digest}'")
+        self.assertEqual(directives["connect-src"], "'none'")
 
     def test_local_destination_never_falls_back_when_explicit_value_is_invalid(self) -> None:
         for value, expected in (
@@ -68,6 +71,73 @@ class OnboardingPageTests(unittest.TestCase):
             self.assertIsNone(core_setup.get_private_publication_target("github_pat_fixture"))
             get.return_value.json.return_value = {**metadata, "private": True}
             self.assertEqual(core_setup.get_private_publication_target("github_pat_fixture"), (repo, "main"))
+
+    @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+    def test_browser_redesign_themes_locales_and_honest_progress(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        translations = {
+            "en-US": (["Runs no commands", "Uploads no files", "Asks for no credentials"],
+                      "Name format accepted", "Command ready"),
+            "pt-BR": (["Não executa comandos", "Não envia arquivos", "Não pede credenciais"],
+                      "Formato dos nomes aceito", "Comando pronto"),
+            "es-MX": (["No ejecuta comandos", "No sube archivos", "No solicita credenciales"],
+                      "Formato de nombres aceptado", "Comando listo"),
+        }
+        axe = ROOT / "tests/vendor/axe-4.11.1.min.js"
+        self.assertEqual(hashlib.sha256(axe.read_bytes()).hexdigest(),
+                         "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")
+        with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+            page = browser.new_page(viewport={"width": 375, "height": 812}, reduced_motion="reduce")
+            page.route("http**://**", lambda route: route.abort())
+            page.goto(PAGE.as_uri())
+            radar = page.locator(".hero svg")
+            self.assertEqual(radar.count(), 1, "A decorative radar belongs in the onboarding hero")
+            self.assertTrue(radar.is_visible())
+            self.assertEqual(radar.get_attribute("aria-hidden"), "true")
+            self.assertEqual(page.locator(".mode-card").count(), 2)
+            self.assertEqual(page.locator(".stepper > li").count(), 3)
+            self.assertFalse(page.evaluate("document.getAnimations().some(item => item.playState === 'running')"))
+            page.evaluate(axe.read_text(encoding="utf-8"))
+            surface_colors: set[str] = set()
+            terminal_colors: set[str] = set()
+            for scheme in ("light", "dark"):
+                page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+                surface_colors.add(page.locator("body").evaluate("node => getComputedStyle(node).backgroundColor"))
+                terminal_colors.add(page.locator(".terminal-bar").evaluate(
+                    "node => getComputedStyle(node).backgroundColor",
+                ))
+                for locale, (trust, accepted, ready) in translations.items():
+                    with self.subTest(scheme=scheme, locale=locale):
+                        page.locator("#owner").clear()
+                        page.locator("#repo").clear()
+                        page.locator("#locale").select_option(locale)
+                        page.locator("#windows").click()
+                        expect(page.locator(".terminal-shell")).to_have_text("PowerShell")
+                        page.locator("#macos").click()
+                        expect(page.locator(".terminal-shell")).to_have_text("Terminal / Bash")
+                        self.assertEqual(page.locator(".trust-pills li").all_inner_texts(), trust)
+                        self.assertEqual(page.locator("#status").inner_text(), "")
+                        self.assertTrue(page.locator('[data-t="commandReady"]').is_visible())
+                        self.assertEqual(page.locator('[data-t="commandReady"]').inner_text(), ready)
+                        self.assertFalse(page.locator('[data-t="formatAccepted"]').is_visible())
+                        page.locator("#owner").fill("example-user")
+                        self.assertTrue(page.locator("#copy").is_disabled())
+                        self.assertTrue(page.locator("#input-error").is_visible())
+                        self.assertFalse(page.locator('[data-t="commandReady"]').is_visible())
+                        page.locator("#repo").fill("private-radar")
+                        self.assertEqual(page.locator('[data-t="formatAccepted"]').inner_text(), accepted)
+                        self.assertTrue(page.locator('[data-t="formatAccepted"]').is_visible())
+                        self.assertTrue(page.locator(".terminal-bar #copy").is_enabled())
+                        page.locator("#setup-panel").press("Tab")
+                        expect(page.locator("#copy")).to_be_focused()
+                        self.assertTrue(page.locator("#copy").evaluate("node => node.matches(':focus-visible')"))
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                        self.assertEqual(page.evaluate("""async () => (await axe.run({runOnly: {
+                            type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+                        }})).violations.map(item => [item.id, item.nodes.map(node => node.target)])"""), [])
+            self.assertEqual(len(surface_colors), 2)
+            self.assertEqual(len(terminal_colors), 1)
 
     @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
     def test_browser_locales_commands_and_keyboard(self) -> None:

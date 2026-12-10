@@ -9,44 +9,66 @@
 <script type="module" src="profile.mjs"></script>
 </head>
 <body><main>
-<a href="index.html" data-t="back">Back to the setup guide</a>
-<label for="locale" data-t="language">Language</label>
-<select id="locale"><option value="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
-<h1 data-t="title">Prepare your AI Job Radar profile</h1>
-<p data-t="privacy">Original documents stay in this tab. You can download the reviewed files or explicitly publish them to your private GitHub repository. This page does not use Gemini. Redaction is not anonymization.</p>
+<div class="topbar">
+  <a href="index.html" data-t="back">Back to the setup guide</a>
+  <div class="language"><label for="locale" data-t="language">Language</label>
+  <select id="locale"><option value="en-US" lang="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select></div>
+</div>
+<header class="hero">
+  <div class="radar" aria-hidden="true"></div>
+  <p class="eyebrow" data-t="eyebrow">AI Job Radar / Profile builder</p>
+  <h1 data-t="title">Prepare your AI Job Radar profile</h1>
+  <p data-t="privacy">Original documents are processed locally in this tab, without Gemini. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.</p>
+</header>
 <noscript><p>JavaScript is required. / É preciso ativar o JavaScript. / Necesitas activar JavaScript.</p></noscript>
-<section aria-labelledby="documents-title" id="documents">
-<h2 id="documents-title" data-t="documents">1. Choose documents</h2>
+<section class="card" aria-labelledby="documents-title" id="documents">
+<div class="card-heading"><h2 id="documents-title" data-t="documents">1. Choose documents</h2><span id="documents-badge" class="badge" hidden></span></div>
 <p id="limits" data-t="limits">PDF, Markdown, or plain text, up to 5 MiB each. PDF extraction reads up to 15 résumé pages or 40 Growth pages. Scanned PDFs without selectable text need a text version.</p>
-<label for="resume" data-t="resume">Résumé (required)</label>
-<input id="resume" type="file" accept=".pdf,.md,.txt" aria-describedby="limits" required>
-<label for="growth" data-t="growth">Growth document (optional)</label>
-<input id="growth" type="file" accept=".pdf,.md,.txt" aria-describedby="limits">
-<button id="extract" type="button" data-t="extract">Extract and redact</button>
+<div class="file-grid">
+  <div class="file-drop" id="resume-drop">
+    <label for="resume" data-t="resume">Résumé (required)</label>
+    <p data-t="filePrompt">Choose or drop a file</p>
+    <input id="resume" type="file" accept=".pdf,.md,.txt" aria-describedby="limits resume-file" required>
+    <p class="file-info" id="resume-file" aria-live="polite"></p>
+  </div>
+  <div class="file-drop" id="growth-drop">
+    <label for="growth" data-t="growth">Growth document (optional)</label>
+    <p data-t="filePrompt">Choose or drop a file</p>
+    <input id="growth" type="file" accept=".pdf,.md,.txt" aria-describedby="limits growth-file">
+    <p class="file-info" id="growth-file" aria-live="polite"></p>
+  </div>
+</div>
+<button id="extract" class="primary" type="button" data-t="extract">Extract and redact</button>
 </section>
-<section aria-labelledby="review-title">
-<h2 id="review-title" data-t="reviewTitle">2. Review and complete your profile</h2>
+<section class="card" aria-labelledby="review-title">
+<div class="card-heading"><h2 id="review-title" data-t="reviewTitle">2. Review and complete your profile</h2><span id="review-badge" class="badge" hidden></span></div>
 <p id="review-help" data-t="reviewHelp">Remove personal or confidential details that remain. Enter job titles separated by commas and enter each skill and its years on a separate line, for example Jira=3.</p>
 <label for="review" data-t="review">Redacted text to review</label>
 <textarea id="review" rows="8" aria-describedby="review-help"></textarea>
+<p id="suggestions-help" class="note" data-t="suggestionsHelp">After extraction, suggestions from the redacted text fill only empty fields you have not edited. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.</p>
 <label for="titles" data-t="titles">Target job titles (required)</label>
-<input id="titles" maxlength="4000" required>
+<input id="titles" maxlength="4000" aria-describedby="suggestions-help" required>
 <label for="region" data-t="region">Remote region (blank means Worldwide)</label>
 <input id="region" maxlength="200">
 <label for="skills" data-t="skills">Skills and years (one skill=years per line)</label>
-<textarea id="skills" rows="4" maxlength="12000" aria-describedby="review-help"></textarea>
+<textarea id="skills" rows="4" maxlength="12000" aria-describedby="review-help suggestions-help"></textarea>
 <label for="channel" data-t="channel">Notification channel</label>
 <select id="channel"><option value="telegram">Telegram</option><option value="email" data-t="email">Email</option></select>
 </section>
-<section aria-labelledby="export-title">
-<h2 id="export-title" data-t="exportTitle">3. Download reviewed files</h2>
+<section class="card" aria-labelledby="export-title">
+<div class="card-heading"><h2 id="export-title" data-t="exportTitle">3. Download reviewed files</h2><span id="export-badge" class="badge" hidden></span></div>
 <label class="confirm"><input id="confirmed" type="checkbox"><span data-t="confirm">I reviewed the text and profile settings and removed any details I do not want to share.</span></label>
+<div class="actions">
 <button id="download-profile" type="button" disabled data-t="profile">Download user_profile.json</button>
 <button id="download-resume" type="button" disabled data-t="markdown">Download sanitized_resume.md</button>
+</div>
 <p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and notification secrets there.</p>
 </section>
-<details id="publication">
-<summary data-t="publishTitle">4. Publish to a private GitHub repository (optional)</summary>
+<details class="card" id="publication">
+<summary data-t="publishGroup">4 to 6. Set up your private GitHub repository (optional)</summary>
+<p id="combined-token-help" class="note" data-t="combinedTokenHelp">Use one short-lived fine-grained token limited to this private repository with Contents, Secrets, and Actions: Read and write, plus Metadata: Read, or use three separate tokens with just the permissions listed for each step. If using the same token, enter it again manually for every action that needs it, including after verification. The page clears token fields after submission and does not carry tokens between actions.</p>
+<section class="subcard" aria-labelledby="publication-title">
+<h2 id="publication-title" data-t="publishTitle">4. Publish to a private GitHub repository (optional)</h2>
 <div id="publish-controls" aria-busy="false">
 <p id="token-help" data-t="tokenHelp">Create a short-lived fine-grained GitHub token for only your private copy, with Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed here. Use it only on a trusted browser.</p>
 <label for="github-repo" data-t="githubRepo">Private repository (owner/name)</label>
@@ -57,10 +79,11 @@
 <p id="verified-destination" hidden></p>
 <p id="privacy-help" data-t="privacyHelp">Redaction removes common identifiers but does not anonymize the files. If you publish, only your reviewed user_profile.json and sanitized_resume.md go directly to the confirmed private repository and remain in its Git history. The token is used in memory only, and the field is cleared after submission. Do not make the repository public.</p>
 <label class="confirm"><input id="publish-consent" type="checkbox" aria-describedby="privacy-help"><span data-t="consent">I understand how my data will be handled and consent to publishing these files to the verified private destination.</span></label>
-<button id="publish" type="button" disabled data-t="publish">Publish reviewed files</button>
+<button id="publish" class="primary" type="button" disabled data-t="publish">Publish reviewed files</button>
 </div>
+</section>
 <p id="publication-status" aria-live="polite" tabindex="-1"></p>
-<section id="notification-secrets" aria-labelledby="secrets-title" hidden>
+<section class="subcard" id="notification-secrets" aria-labelledby="secrets-title" hidden>
 <h2 id="secrets-title" data-t="secretsTitle">5. Save notification secrets (optional)</h2>
 <p id="secrets-help" data-t="secretsHelp">These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.</p>
 <fieldset id="telegram-secrets" hidden>
@@ -77,21 +100,27 @@
 <label for="gmail-app-password" data-t="gmailPassword">Gmail app password</label>
 <input id="gmail-app-password" type="password" maxlength="128" autocomplete="off" spellcheck="false">
 </fieldset>
-<p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write and Metadata: Read.</p>
+<p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write, Contents: Read, and Metadata: Read.</p>
 <label for="secrets-github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="secrets-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="secrets-token-help">
 <label class="confirm"><input id="secrets-consent" type="checkbox" aria-describedby="secrets-help"><span data-t="secretsConsent">I consent to encrypting and saving the selected channel’s credentials as GitHub Actions secrets in this private repository.</span></label>
 <button id="save-secrets" type="button" disabled data-t="saveSecrets">Save notification secrets</button>
 </section>
-<section id="first-scan" aria-labelledby="scan-title" hidden>
+<section class="subcard" id="first-scan" aria-labelledby="scan-title" hidden>
 <h2 id="scan-title" data-t="scanTitle">6. Run your first scan (optional)</h2>
 <p id="scan-help" data-t="scanHelp">This starts a real job scan, which may send matching jobs to your configured channel. It does not change the schedule. Check the Actions tab for progress.</p>
-<p id="scan-token-help" data-t="scanTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Actions: Read and write and Metadata: Read. The field clears after submission.</p>
+<p id="scan-token-help" data-t="scanTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Actions: Read and write, Contents: Read, and Metadata: Read. The field clears after submission.</p>
 <label for="scan-github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="scan-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="scan-token-help">
 <button id="run-first-scan" type="button" disabled aria-describedby="scan-help" data-t="runScan">Run first scan</button>
 </section>
 </details>
 <p id="status" role="status" aria-live="polite" tabindex="-1"></p>
+<section class="card" aria-labelledby="linkedin-title">
+<h2 id="linkedin-title" data-t="linkedinTitle">Search for remote jobs on LinkedIn</h2>
+<p id="linkedin-help" data-t="linkedinHelp">The search uses only your selected job titles and remote region. LinkedIn receives these terms only when you open the link. No GitHub token is needed.</p>
+<p id="linkedin-empty" data-t="linkedinEmpty">Enter at least one valid title to build a search link.</p>
+<a id="linkedin-search" target="_blank" rel="noopener noreferrer" aria-describedby="linkedin-help" data-t="linkedinLink" hidden>Open LinkedIn search (new tab)</a>
+</section>
 </main></body>
 </html>

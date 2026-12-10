@@ -676,35 +676,108 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
 
     # This renders HTML form controls and CSS, not SQL.
     return f"""<!doctype html><html lang="{HTML_LANG[locale]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{text('document_title')}</title><style nonce="{nonce_attr}">
-:root{{--navy:#1b365d;--bg:#f8fafc;--text:#0f172a;--muted:#475569;--border:#64748b}}body{{font-family:system-ui,sans-serif;max-width:660px;margin:24px auto;padding:16px;background:var(--bg);color:var(--text);line-height:1.5}}
-.card{{background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.08)}}.prog-wrap{{background:#e2e8f0;height:10px;border-radius:999px;overflow:hidden;margin:8px 0 4px}}
-.prog-bar{{background:var(--navy);height:100%;width:33%}}.prog-meta{{display:flex;justify-content:space-between;font-size:.88rem;color:var(--muted);font-weight:600;margin-bottom:16px}}
-fieldset{{min-width:0;border:0;padding:0;margin:0}}[hidden]{{display:none!important}}legend{{font-size:1.15rem;font-weight:700;color:var(--navy);margin-bottom:8px}}
-label{{display:block;font-weight:600;margin-top:14px}}.hint{{display:block;font-size:.85rem;color:var(--muted);margin-top:2px}}
-input,select,textarea{{width:100%;min-height:24px;padding:10px;margin-top:6px;border:2px solid var(--border);border-radius:6px;font-size:1rem;box-sizing:border-box;background:#fff}}
-:focus-visible{{outline:3px solid #2563eb;outline-offset:2px}}[aria-invalid=true]{{border-color:#b91c1c}}
-.nav{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:22px}}
-button,a.sec{{min-height:24px;min-width:24px;padding:11px 20px;background:var(--navy);color:#fff;border:0;border-radius:6px;font:600 1rem system-ui;cursor:pointer}}button:disabled{{opacity:.6;cursor:wait}}button.sec,a.sec{{background:#e2e8f0;color:var(--text)}}
-button,a.sec{{box-sizing:border-box;max-inline-size:100%;overflow-wrap:anywhere;white-space:normal}}
-a.sec{{display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none}}#linkedin-alert{{margin-top:10px}}
+:root{{
+  color-scheme:light;
+  --canvas:#edf3f8;--surface:#fff;--soft:#f1f6fa;--hero:#e2f1f5;
+  --ink:#142638;--muted:#465969;--edge:#b9c9d5;--control:#647a8b;
+  --accent:#09576a;--primary:#09576a;--on-primary:#fff;--focus:#175bc3;
+  --track:#d2e0ea;--trust:#f1fbff;--error:#a12234;--success:#175940;--success-bg:#e6f5ee;
+  --shadow:0 12px 32px rgb(22 46 63 / .09);
+  --radius-card:20px;--radius-control:10px;--pill:999px;
+  --gutter:clamp(12px,4vw,36px);--inset:clamp(14px,4vw,32px);--target:44px;
+}}
+@media (prefers-color-scheme:dark){{
+  :root{{
+    color-scheme:dark;
+    --canvas:#101922;--surface:#172532;--soft:#203240;--hero:#18333e;
+    --ink:#eef5fa;--muted:#bbcedb;--edge:#3b5364;--control:#7894a7;
+    --accent:#a9e7ef;--primary:#9bdfeb;--on-primary:#082b37;--focus:#ffda8b;
+    --track:#344d5e;--trust:#203f4b;--error:#ffb4be;--success:#b3ebcc;--success-bg:#203e34;
+    --shadow:0 12px 32px rgb(0 0 0 / .26);
+  }}
+}}
+*,*::before,*::after{{box-sizing:border-box}}
+body{{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}}
+main{{max-inline-size:50rem;margin-inline:auto;padding:var(--gutter)}}
+.hero,.card{{border:1px solid var(--edge);border-radius:var(--radius-card);padding:var(--inset);box-shadow:var(--shadow)}}
+.hero{{background:var(--hero);margin-block-end:clamp(12px,3vw,24px)}}
+.hero-tools{{display:flex;justify-content:flex-end}}
+#lang-sel{{inline-size:auto;max-inline-size:100%;margin:0;border-radius:var(--pill);padding-inline:14px;font-size:.9rem}}
+.hero-brand{{display:flex;align-items:center;gap:clamp(12px,3vw,24px);margin-block:8px 14px}}
+.radar{{display:block;flex:none;inline-size:clamp(50px,16vw,96px);color:var(--accent)}}
+h1{{font-size:clamp(1.55rem,1rem + 2.4vw,2.7rem);line-height:1.12;letter-spacing:-.03em;margin:0;overflow-wrap:anywhere}}
+.trust{{display:flex;align-items:flex-start;gap:10px;background:var(--trust);border:1px solid var(--edge);border-radius:var(--radius-control);padding:10px 12px;font-size:.875rem}}
+.trust svg{{flex:none;margin-block-start:.15em;color:var(--accent)}}
+.card{{background:var(--surface)}}
+#progress{{padding-block-end:16px;margin-block-end:16px;border-block-end:1px solid var(--edge)}}
+.prog-meta{{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted);font-weight:700;font-size:.875rem}}
+.step-markers{{display:flex;gap:6px}}
+.step-markers span{{display:grid;place-items:center;inline-size:1.65rem;block-size:1.65rem;border:1px solid var(--edge);border-radius:50%;background:var(--soft);font-variant-numeric:tabular-nums}}
+#progress:has(#pbar[aria-valuenow="33"]) .step-markers span:nth-child(1),
+#progress:has(#pbar[aria-valuenow="66"]) .step-markers span:nth-child(2),
+#progress:has(#pbar[aria-valuenow="100"]) .step-markers span:nth-child(3){{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}}
+.prog-wrap{{background:var(--track);height:6px;border-radius:var(--pill);overflow:hidden;margin-block-start:10px}}
+.prog-bar{{background:var(--primary);height:100%;width:33%;border-radius:inherit}}
+@media (prefers-reduced-motion:no-preference){{.prog-bar{{transition:width .18s ease-out}}}}
+fieldset{{min-inline-size:0;border:0;padding:0;margin:0}}[hidden]{{display:none!important}}
+legend,h2{{max-inline-size:100%;padding:0;font-size:clamp(1.2rem,1rem + 1vw,1.55rem);line-height:1.25;color:var(--ink);overflow-wrap:anywhere}}
+legend{{font-weight:750;margin-block-end:4px}}
+label{{display:block;font-weight:650;margin-block-start:14px}}
+.hint{{display:block;font-size:.875rem;color:var(--muted);margin-block-start:2px;overflow-wrap:anywhere}}
+a{{color:var(--accent);text-underline-offset:.18em}}
+input,select,textarea{{inline-size:100%;min-inline-size:0;min-block-size:var(--target);padding:9px 11px;margin-block-start:6px;border:1px solid var(--control);border-radius:var(--radius-control);background:var(--surface);color:var(--ink);font:inherit;accent-color:var(--primary)}}
+input::placeholder,textarea::placeholder{{color:var(--muted);opacity:1}}
+input[type=file]{{padding:5px;font-size:.875rem}}
+input::file-selector-button{{min-block-size:32px;margin-inline-end:8px;border:1px solid var(--control);border-radius:6px;background:var(--soft);color:var(--ink);font:inherit;font-weight:650;cursor:pointer}}
+:focus-visible{{outline:3px solid var(--focus);outline-offset:2px}}
+[aria-invalid=true]{{border-color:var(--error)}}
+.nav{{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-block-start:22px;padding-block-start:16px;border-block-start:1px solid var(--edge)}}
+.nav button:last-child{{margin-inline-start:auto}}
+button,a.sec{{min-block-size:var(--target);min-inline-size:24px;max-inline-size:100%;padding:9px 16px;border:1px solid transparent;border-radius:var(--radius-control);background:var(--primary);color:var(--on-primary);font:650 1rem/1.4 system-ui;cursor:pointer;overflow-wrap:anywhere;white-space:normal}}
+button:disabled{{opacity:.65;cursor:wait}}
+button.sec,a.sec{{background:var(--soft);color:var(--ink);border-color:var(--control)}}
+a.sec{{display:inline-flex;align-items:center;text-decoration:none}}
+#linkedin-alert{{margin-block-start:10px}}
 .linkedin-roles{{margin-block:2px 1em;padding-inline-start:1.5em;overflow-wrap:anywhere}}
-.check{{display:flex;gap:8px;align-items:flex-start;min-height:24px;cursor:pointer}}.check input{{width:24px;height:24px;margin:0;flex:none}}
+.check{{display:flex;gap:10px;align-items:center;min-block-size:var(--target);cursor:pointer}}
+.check input{{inline-size:24px;block-size:24px;min-block-size:0;margin:0;flex:none}}
 .check>span{{min-inline-size:0;overflow-wrap:anywhere}}
-.warn{{background:#fef3c7;border-left:4px solid #b45309;padding:10px 12px;border-radius:6px;font-size:.9rem;margin-bottom:14px}}.ok-box{{background:#dcfce7;border-left:4px solid #15803d;padding:10px 12px;border-radius:6px;font-size:.88rem;margin-bottom:10px}}
-.status{{font-weight:600;color:var(--navy)}}.error{{font-weight:600;color:#b91c1c}}.status:not(:empty),.error:not(:empty){{margin-bottom:12px}}
-.role-confirmation{{margin:12px 0 0;padding:10px 12px;border:1px solid #376454;border-radius:8px;
-background:#ecfdf5;color:#14532d;font-weight:600;overflow-wrap:anywhere}}
-details{{margin-top:14px;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#f1f5f9}}summary{{min-height:24px;font-weight:700;color:var(--navy);cursor:pointer}}
-.grid2{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
-.grid2>div{{display:flex;flex-direction:column;min-width:0}}
+.ok-box,.role-confirmation{{padding:10px 12px;border-radius:var(--radius-control);border-inline-start:3px solid var(--success);background:var(--success-bg);color:var(--success);overflow-wrap:anywhere}}
+.ok-box{{font-size:.875rem;margin-block-end:10px}}
+.role-confirmation{{margin-block:12px 0;font-weight:650}}
+.status,.error{{font-weight:650;overflow-wrap:anywhere}}
+.status{{color:var(--accent)}}.error{{color:var(--error)}}
+.status:not(:empty),.error:not(:empty){{margin-block-end:12px}}
+#save-result p,#publication-destination{{overflow-wrap:anywhere}}
+details{{margin-block-start:14px;border:1px solid var(--edge);border-radius:var(--radius-control);padding:4px 12px 8px;background:var(--soft)}}
+summary{{min-block-size:36px;padding-block:6px;font-weight:700;color:var(--accent);cursor:pointer;overflow-wrap:anywhere}}
+.grid2{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}}
+.grid2>div{{display:flex;flex-direction:column;min-inline-size:0}}
 .grid2 label{{flex:1;overflow-wrap:anywhere}}
 @media (max-width:480px){{.grid2{{grid-template-columns:minmax(0,1fr)}}}}
-footer{{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:.82rem;color:var(--muted);text-align:center}}
-footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}}</style></head>
-<body><main class="card"><div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-<select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language" style="width:auto;padding:4px 8px;font-size:.85rem">{lang_options}</select></div>
-<h1 id="ui-title" {copy_attrs('title')}</h1><div class="warn" role="note" id="ui-warn" {copy_attrs('profile_privacy')}</div>
-<div id="progress"><div class="prog-meta"><span id="step-label">{step_text}</span><span id="pct-label">{pct_text}</span></div>
+footer{{margin-block-start:20px;font-size:.825rem;color:var(--muted);text-align:center}}
+footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-items:center}}
+</style></head>
+<body><main><header class="hero"><div class="hero-tools">
+<select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language">{lang_options}</select></div>
+<div class="hero-brand">
+<svg class="radar" viewBox="0 0 96 96" aria-hidden="true" focusable="false">
+  <circle cx="48" cy="48" r="45" fill="currentColor" opacity=".1"/>
+  <g fill="none" stroke="currentColor" stroke-width="1.5" opacity=".65">
+    <circle cx="48" cy="48" r="40"/><circle cx="48" cy="48" r="29"/><circle cx="48" cy="48" r="17"/>
+    <path d="M8 48h80M48 8v80" stroke-dasharray="2 4"/>
+  </g>
+  <path d="M48 48V8a40 40 0 0 1 32 16Z" fill="currentColor" opacity=".22"/>
+  <path d="M48 48l32-24" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  <g fill="currentColor"><circle cx="48" cy="48" r="3"/><circle cx="66" cy="31" r="4"/><circle cx="27" cy="62" r="3"/></g>
+</svg><h1 id="ui-title" {copy_attrs('title')}</h1></div>
+<div class="trust" role="note"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4" fill="none"
+        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg><span id="ui-warn" {copy_attrs('profile_privacy')}</span></div></header>
+<div class="card"><div id="progress"><div class="prog-meta"><span id="step-label">{step_text}</span>
+<div class="step-markers" aria-hidden="true"><span>1</span><span>2</span><span>3</span></div>
+<span id="pct-label">{pct_text}</span></div>
 <div class="prog-wrap" role="progressbar" id="pbar" aria-label="{text('progress')}" data-aria-label="progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33" aria-valuetext="{step_text}, {pct_text}"><div class="prog-bar" id="pfill"></div></div></div>
 <div id="live-msg" class="status" role="status"></div><div id="error-msg" class="error" role="alert"></div>
 <form method="POST" action="/" enctype="multipart/form-data" id="wiz-form" novalidate>
@@ -814,7 +887,7 @@ footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}
   <a id="linkedin-alert-link-saved" target="_blank" rel="noopener noreferrer"
      aria-describedby="linkedin-alert-hint-saved linkedin-alert-roles-label-saved linkedin-alert-roles-saved"
      {copy_attrs('linkedin_alert_link')}></a>
-</div></section>
+</div></section></div>
 <footer><span id="ui-credits" {copy_attrs('credits')}</span> (<a href="{cc_url}" target="_blank" rel="noopener" {copy_attrs('license')}</a>)</footer></main>{js_ready}</body></html>"""  # noqa: S608  # nosec B608
 
 

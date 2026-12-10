@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 import json
 import os
 import unittest
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -12,7 +15,124 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 ORIGIN = "https://export-test.invalid"
 
 
+if TYPE_CHECKING:
+    from playwright.sync_api import Route
+
+
+def serve_profile(route: Route, external: list[str]) -> None:
+    url = route.request.url
+    path = DOCS / unquote(urlsplit(url).path).lstrip("/")
+    if not url.startswith(ORIGIN + "/") or not path.resolve().is_relative_to(DOCS) or not path.is_file():
+        external.append(url)
+        route.abort()
+        return
+    kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html"}
+    route.fulfill(path=path, content_type=kinds[path.suffix])
+
+
 class BrowserExportTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+    def test_profile_suggestions_drop_and_mobile_accessibility(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        expected = {
+            "en-US": ("0 means unknown", "Open LinkedIn", "enter it again"),
+            "pt-BR": ("0 significa que", "Abrir LinkedIn", "digite-o novamente"),
+            "es-MX": ("0 significa que", "Abrir LinkedIn", "vuelve a ingresarlo"),
+        }
+        axe = (DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                external: list[str] = []
+                theme_backgrounds: set[str] = set()
+                for scheme in ("light", "dark"):
+                    context = browser.new_context(viewport={"width": 375, "height": 812}, color_scheme=scheme,
+                                                  service_workers="block", reduced_motion="reduce")
+                    context.route("**/*", lambda route: serve_profile(route, external))
+                    page = context.new_page()
+                    for locale, (unknown, link_label, reentry) in expected.items():
+                        with self.subTest(scheme=scheme, locale=locale):
+                            page.goto(f"{ORIGIN}/profile.html")
+                            page.locator("#locale").select_option(locale)
+                            expect(page.locator("html")).to_have_attribute("lang", locale)
+                            expect(page.locator("#suggestions-help")).to_contain_text(unknown, timeout=1000)
+                            expect(page.locator("#linkedin-search")).to_be_hidden()
+                            growth = page.locator("#growth")
+                            page.locator("#resume").focus()
+                            page.keyboard.press("Tab")
+                            expect(growth).to_be_focused()
+                            drop = page.evaluate_handle("""text => {
+                                const files = new DataTransfer();
+                                files.items.add(new File([text], '<b>fixture</b>.md', {type: 'text/markdown'}));
+                                return files;
+                            }""", "Title: Support Engineer\nJira=3\nPython\nfixture@example.test")
+                            page.dispatch_event("#resume-drop", "drop", {"dataTransfer": drop})
+                            drop.dispose()
+                            expect(page.locator("#resume-file")).to_contain_text("<b>fixture</b>.md")
+                            self.assertEqual(page.locator("#resume-file b").count(), 0)
+                            self.assertRegex(page.locator("#resume-file").inner_text(), r"\d")
+                            page.locator("#extract").click()
+                            expect(page.locator("#titles")).to_have_value("support engineer")
+                            expect(page.locator("#skills")).to_have_value("support=0\njira=3\npython=0")
+                            self.assertNotIn("fixture@example.test", page.locator("#review").input_value())
+                            page.locator("#titles").fill("Escalation Engineer, Support Engineer")
+                            page.locator("#skills").fill("python=8")
+                            page.locator("#region").fill("México")
+                            page.locator("#confirmed").check()
+                            growth.set_input_files({"name": "extra.md", "mimeType": "text/markdown",
+                                                    "buffer": b"Docker"})
+                            expect(page.locator("#confirmed")).not_to_be_checked()
+                            expect(page.locator("#download-profile")).to_be_disabled()
+                            expect(page.locator("#review")).to_have_value("")
+                            page.locator("#extract").click()
+                            expect(page.locator("#review")).to_have_value(
+                                "Title: Support Engineer\nJira=3\nPython\n[EMAIL_REMOVED]\n\n# Growth\n\nDocker"
+                            )
+                            expect(page.locator("#titles")).to_have_value("Escalation Engineer, Support Engineer")
+                            expect(page.locator("#skills")).to_have_value("python=8")
+                            link = page.locator("#linkedin-search")
+                            expect(link).to_contain_text(link_label)
+                            url = urlsplit(link.get_attribute("href") or "")
+                            self.assertEqual((url.scheme, url.netloc, url.path),
+                                             ("https", "www.linkedin.com", "/jobs/search/"))
+                            self.assertEqual(parse_qs(url.query), {
+                                "keywords": ['"Escalation Engineer" OR "Support Engineer"'],
+                                "location": ["México"], "f_WT": ["2"],
+                            })
+                            expect(link).to_have_attribute("target", "_blank")
+                            self.assertIn("noreferrer", (link.get_attribute("rel") or "").split())
+                            page.locator("#publication summary").click()
+                            expect(page.locator("#combined-token-help")).to_contain_text(reentry)
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            theme_backgrounds.add(page.evaluate("getComputedStyle(document.body).backgroundColor"))
+                            page.evaluate(axe)
+                            violations = page.evaluate("""async () => (await axe.run({runOnly: {type: 'tag', values: [
+                                'wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'
+                            ]}})).violations.map(({id, nodes}) => [id, nodes.map(node => node.target)])""")
+                            self.assertEqual(violations, [])
+                            self.assertEqual(external, [])
+                            if scheme == "light" and locale == "en-US":
+                                href = url.geturl()
+                                context.route(href, lambda route: route.fulfill(body="Offline fixture"))
+                                with context.expect_event(
+                                    "response", predicate=lambda res, expected=href: res.url == expected
+                                ) as nav:
+                                    link.click()
+                                self.assertNotIn("referer", nav.value.request.headers)
+                            page.locator("#titles").fill("https://example.test/invalid")
+                            expect(link).to_be_hidden()
+                            self.assertIsNone(link.get_attribute("href"))
+                            page.locator("#titles").fill("")
+                            page.locator("#extract").click()
+                            expect(page.locator("#documents-badge")).to_be_visible()
+                            expect(page.locator("#titles")).to_have_value("")
+                            expect(link).to_be_hidden()
+                    context.close()
+                self.assertEqual(len(theme_backgrounds), 2)
+            finally:
+                browser.close()
+
     def test_page_contract(self) -> None:
         page = BeautifulSoup((DOCS / "profile.html").read_text(), "html.parser")
         ids = [node.get("id") for node in page.select("[id]")]
@@ -35,19 +155,12 @@ class BrowserExportTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
     def test_local_pdf_review_and_export(self) -> None:
-        from playwright.sync_api import Route, sync_playwright
+        from playwright.sync_api import sync_playwright
 
         external: list[str] = []
 
         def serve(route: Route) -> None:
-            url = route.request.url
-            path = DOCS / unquote(urlsplit(url).path).lstrip("/")
-            if not url.startswith(ORIGIN + "/") or not path.resolve().is_relative_to(DOCS) or not path.is_file():
-                external.append(url)
-                route.abort()
-                return
-            kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html"}
-            route.fulfill(path=path, content_type=kinds[path.suffix])
+            serve_profile(route, external)
 
         with sync_playwright() as pw:
             browser = pw.chromium.launch()

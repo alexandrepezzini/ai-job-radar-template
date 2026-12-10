@@ -1,6 +1,43 @@
 import { extractPdf } from './pdf-extract.mjs';
 import { makeProfile, redactText } from './profile-data.mjs';
 import { setupPublication } from './profile-publication.mjs';
+import {
+  buildLinkedInSearch,
+  suggestProfile,
+} from './profile-suggestions.mjs';
+
+const interfaceCopy = {
+  'en-US': {
+    eyebrow: 'AI Job Radar / Profile builder',
+    privacy: 'Original documents are processed locally in this tab, without Gemini. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.',
+    filePrompt: 'Choose or drop a file', noFile: 'No file selected', singleFile: 'Drop one file at a time in each box.',
+    documentsBadge: 'Text extracted', reviewBadge: 'Review confirmed', exportBadge: 'Ready to download',
+    suggestionsHelp: 'After extraction, suggestions from the redacted text fill only empty fields you have not edited. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.',
+    linkedinTitle: 'Search for remote jobs on LinkedIn',
+    linkedinHelp: 'The search uses only your selected job titles and remote region. LinkedIn receives these terms only when you open the link. No GitHub token is needed.',
+    linkedinEmpty: 'Enter at least one valid title to build a search link.', linkedinLink: 'Open LinkedIn search (new tab)',
+  },
+  'pt-BR': {
+    eyebrow: 'AI Job Radar / Criação de perfil',
+    privacy: 'Os documentos originais são processados localmente nesta aba, sem o Gemini. Você pode baixar os arquivos revisados sem enviá-los. A publicação dos arquivos revisados em um repositório privado do GitHub é opcional e exige seu consentimento. Ocultar dados não é anonimizar.',
+    filePrompt: 'Escolha ou solte um arquivo', noFile: 'Nenhum arquivo selecionado', singleFile: 'Solte apenas um arquivo de cada vez em cada caixa.',
+    documentsBadge: 'Texto extraído', reviewBadge: 'Revisão confirmada', exportBadge: 'Pronto para baixar',
+    suggestionsHelp: 'Após a extração, as sugestões do texto tratado preenchem somente campos vazios que você ainda não editou. Revise os cargos e os anos antes de exportar. Nas sugestões, 0 significa que o tempo é desconhecido, não que você não tem experiência.',
+    linkedinTitle: 'Busque vagas remotas no LinkedIn',
+    linkedinHelp: 'A busca usa apenas os cargos e a região remota selecionados. O LinkedIn só recebe esses termos quando você abre o link. Não é preciso usar um token do GitHub.',
+    linkedinEmpty: 'Informe pelo menos um cargo válido para gerar o link de busca.', linkedinLink: 'Abrir LinkedIn para buscar vagas (nova aba)',
+  },
+  'es-MX': {
+    eyebrow: 'AI Job Radar / Creación de perfil',
+    privacy: 'Los documentos originales se procesan localmente en esta pestaña, sin Gemini. Puedes descargar los archivos revisados sin subirlos. Publicarlos en un repositorio privado de GitHub es opcional y requiere tu consentimiento. Ocultar datos no es anonimizar.',
+    filePrompt: 'Elige o suelta un archivo', noFile: 'No se seleccionó ningún archivo', singleFile: 'Suelta un solo archivo a la vez en cada recuadro.',
+    documentsBadge: 'Texto extraído', reviewBadge: 'Revisión confirmada', exportBadge: 'Listo para descargar',
+    suggestionsHelp: 'Después de extraer el texto, las sugerencias del texto tratado solo rellenan campos vacíos que no hayas editado. Revisa los puestos y los años antes de exportar. En las sugerencias, 0 significa que no se conoce la duración, no que te falte experiencia.',
+    linkedinTitle: 'Busca empleos remotos en LinkedIn',
+    linkedinHelp: 'La búsqueda solo usa los puestos y la región remota que elegiste. LinkedIn recibe esos términos únicamente cuando abres el enlace. No necesitas un token de GitHub.',
+    linkedinEmpty: 'Ingresa al menos un puesto válido para generar el enlace de búsqueda.', linkedinLink: 'Abrir LinkedIn para buscar empleos (pestaña nueva)',
+  },
+};
 
 const strings = {
   'en-US': {
@@ -80,10 +117,45 @@ let revision = 0;
 let pending = false;
 let ready = false;
 let status = '';
+const editedSuggestions = new Set();
+const fileInputs = ['resume', 'growth'];
+const stepBadges = ['documents', 'review', 'export'];
+
+function copy() {
+  const locale = get('locale').value;
+  return {...strings[locale], ...interfaceCopy[locale]};
+}
 
 function announce(key) {
   status = key;
-  get('status').textContent = key ? strings[get('locale').value][key] : '';
+  get('status').textContent = key ? copy()[key] : '';
+}
+
+function renderFile(id) {
+  const locale = get('locale').value;
+  const file = get(id).files[0];
+  const info = get(`${id}-file`);
+  const text = file
+    ? `${file.name} (${new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte' }).format(file.size)})`
+    : interfaceCopy[locale].noFile;
+  if (info.textContent !== text) info.textContent = text;
+}
+
+function renderSearch() {
+  const {url} = buildLinkedInSearch(get('titles').value, get('region').value);
+  const link = get('linkedin-search');
+  if (url) link.href = url;
+  else link.removeAttribute('href');
+  link.hidden = !url;
+  get('linkedin-empty').hidden = Boolean(url);
+}
+
+function useSuggestions(text) {
+  const fields = ['titles', 'skills'].filter(id => !editedSuggestions.has(id) && get(id).value === '');
+  if (!fields.length) return;
+  const {titles, experienceYears} = suggestProfile(text);
+  const values = {titles: titles.join(', '), skills: Object.entries(experienceYears).map(([skill, years]) => `${skill}=${years}`).join('\n')};
+  for (const id of fields) get(id).value = values[id];
 }
 
 function updateButtons() {
@@ -92,17 +164,27 @@ function updateButtons() {
   const allowed = ready && !pending && get('confirmed').checked;
   get('download-profile').disabled = !allowed;
   get('download-resume').disabled = !allowed;
+  const text = copy();
+  const complete = [ready, allowed, allowed && Boolean(get('review').value.trim()) &&
+    get('titles').value.split(',').some(title => title.trim())];
+  stepBadges.forEach((id, index) => {
+    const badge = get(`${id}-badge`);
+    badge.textContent = text[`${id}Badge`];
+    badge.hidden = !complete[index];
+  });
   publication.render();
 }
 
 function render() {
-  const locale = get('locale').value;
-  document.documentElement.lang = locale;
-  document.title = strings[locale].title;
+  document.documentElement.lang = get('locale').value;
+  const text = copy();
+  document.title = text.title;
   document.querySelectorAll('[data-t]').forEach(node => {
-    if (!node.closest('#publication')) node.textContent = strings[locale][node.dataset.t];
+    if (!node.closest('#publication')) node.textContent = text[node.dataset.t];
   });
-  publication.render();
+  fileInputs.forEach(renderFile);
+  renderSearch();
+  updateButtons();
   announce(status);
 }
 
@@ -136,7 +218,10 @@ async function extract() {
     const combined = extra ? `${primary}\n\n# Growth\n\n${extra}` : primary;
     const buffer = new Uint8Array(MAX_EXPORT - 1);
     const { read, written } = encoder.encodeInto(combined, buffer);
-    get('review').value = new TextDecoder().decode(buffer.subarray(0, written));
+    const safeText = new TextDecoder().decode(buffer.subarray(0, written));
+    get('review').value = safeText;
+    useSuggestions(safeText);
+    renderSearch();
     ready = true;
     announce(read < combined.length ? 'scaled' : 'ready');
     get('review').focus();
@@ -200,13 +285,40 @@ function resetReview() {
 const preference = navigator.language.toLowerCase();
 get('locale').value = preference.startsWith('pt') ? 'pt-BR' : preference.startsWith('es') ? 'es-MX' : 'en-US';
 get('locale').addEventListener('change', () => { resetReview(); render(); });
-for (const id of ['resume', 'growth']) get(id).addEventListener('change', () => {
-  revision++;
-  ready = false;
-  get('review').value = '';
+for (const id of fileInputs) {
+  const input = get(id);
+  const zone = get(`${id}-drop`);
+  input.addEventListener('change', () => {
+    revision++;
+    ready = false;
+    get('review').value = '';
+    renderFile(id);
+    resetReview();
+  });
+  zone.addEventListener('dragover', event => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    zone.classList.add('is-dragging');
+  });
+  zone.addEventListener('dragleave', event => {
+    if (!zone.contains(event.relatedTarget)) zone.classList.remove('is-dragging');
+  });
+  zone.addEventListener('drop', event => {
+    event.preventDefault();
+    zone.classList.remove('is-dragging');
+    const files = event.dataTransfer?.files;
+    if (!files?.length) return;
+    if (files.length !== 1) { announce('singleFile'); return; }
+    input.files = files;
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+  });
+}
+for (const id of ['review', 'titles', 'region', 'skills', 'channel']) get(id).addEventListener('input', () => {
+  if (id === 'titles' || id === 'skills') editedSuggestions.add(id);
+  if (id === 'titles' || id === 'region') renderSearch();
   resetReview();
 });
-for (const id of ['review', 'titles', 'region', 'skills', 'channel']) get(id).addEventListener('input', resetReview);
 const publication = setupPublication({get, reviewed, files});
 get('confirmed').addEventListener('change', () => { publication.reset(); updateButtons(); });
 get('extract').addEventListener('click', extract);
