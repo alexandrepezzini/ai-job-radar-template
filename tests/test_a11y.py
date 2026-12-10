@@ -175,18 +175,90 @@ class WizardAccessibilityTests(unittest.TestCase):
                 server.shutdown()
                 worker.join(timeout=5)
 
-    def test_wizard_steps_and_locales(self) -> None:
-        for theme in ("light", "dark"):
-            with self.subTest(theme=theme):
-                self._check_wizard_steps(theme)
+    def test_theme_preference_is_local_and_storage_failures_are_safe(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
 
-    def _check_wizard_steps(self, theme: Literal["light", "dark"]) -> None:
+        with (
+            SetupServer(("127.0.0.1", 0)) as server,
+            patch("web_setup._read_saved_profile", return_value={}),
+            sync_playwright() as playwright,
+        ):
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                url = f"{origin}/?token={server.setup_token}"
+                browser = playwright.chromium.launch()
+                try:
+                    page = browser.new_page(color_scheme="light", service_workers="block")
+                    page.route("**/*", lambda route: (
+                        route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
+                    ))
+                    page.goto(url)
+                    theme = page.locator("#theme-sel")
+                    root = page.locator("html")
+                    expect(theme).to_have_value("auto", timeout=2000)
+                    self.assertIsNone(root.get_attribute("data-theme"))
+                    page.emulate_media(color_scheme="dark")
+                    expect(root).to_have_css("color-scheme", "dark")
+                    page.locator("details", has=page.locator("#quick_gemini_key")).locator("summary").click()
+                    page.locator("#quick_gemini_key").fill("synthetic-gemini-value")
+                    theme.select_option("light")
+                    expect(root).to_have_attribute("data-theme", "light")
+                    expect(root).to_have_css("color-scheme", "light")
+                    self.assertTrue(theme.evaluate("el => el.form === null && !el.hasAttribute('name')"))
+                    self.assertEqual(page.evaluate("Object.entries(localStorage)"), [["ai-job-radar-theme", "light"]])
+                    page.reload()
+                    expect(theme).to_have_value("light")
+                    expect(root).to_have_css("color-scheme", "light")
+                    theme.select_option("auto")
+                    self.assertIsNone(root.get_attribute("data-theme"))
+                    expect(root).to_have_css("color-scheme", "dark")
+                    self.assertEqual(page.evaluate("localStorage.length"), 0)
+                    page.reload()
+                    expect(theme).to_have_value("auto")
+                    page.evaluate("localStorage.setItem('ai-job-radar-theme', 'invalid')")
+                    page.reload()
+                    expect(theme).to_have_value("auto")
+                    self.assertIsNone(root.get_attribute("data-theme"))
+                    expect(root).to_have_css("color-scheme", "dark")
+                    page.add_init_script("""Object.defineProperty(window, 'localStorage', {
+                        get() { throw new DOMException('Storage blocked', 'SecurityError'); }
+                    });""")
+                    page.reload()
+                    expect(theme).to_have_value("auto")
+                    expect(root).to_have_css("color-scheme", "dark")
+                    theme.select_option("light")
+                    expect(root).to_have_css("color-scheme", "light")
+                    theme.select_option("auto")
+                    expect(root).to_have_css("color-scheme", "dark")
+                    page.locator("#lang-sel").select_option("pt-BR")
+                    expect(root).to_have_attribute("lang", "pt-BR")
+                finally:
+                    browser.close()
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
+
+    def test_wizard_steps_and_locales(self) -> None:
+        cases: tuple[tuple[str, Literal["light", "dark"]], ...] = (
+            ("auto", "light"), ("auto", "dark"), ("light", "dark"), ("dark", "light"),
+        )
+        for theme, os_scheme in cases:
+            with self.subTest(theme=theme, os_scheme=os_scheme):
+                self._check_wizard_steps(theme, os_scheme)
+
+    def _check_wizard_steps(self, theme: str, os_scheme: Literal["light", "dark"]) -> None:
         from playwright.sync_api import expect, sync_playwright
 
         self.assertTrue(AXE_PATH.is_file(), f"Missing verified axe-core asset: {AXE_PATH}")
         axe_digest = hashlib.sha256(AXE_PATH.read_bytes()).hexdigest()
         self.assertEqual(axe_digest, "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")
-        locales = {"en-US": "en", "pt-BR": "pt-BR", "es-MX": "es-MX"}
+        locales = {
+            "en-US": ("en", "Theme", ["Auto", "Light", "Dark"]),
+            "pt-BR": ("pt-BR", "Tema", ["Automático", "Claro", "Escuro"]),
+            "es-MX": ("es-MX", "Tema", ["Automático", "Claro", "Oscuro"]),
+        }
         with (
             SetupServer(("127.0.0.1", 0)) as server,
             patch("web_setup._read_saved_profile", return_value={}),
@@ -205,20 +277,33 @@ class WizardAccessibilityTests(unittest.TestCase):
                     page.route(f"{origin}/preview-roles", lambda route: route.fulfill(
                         json={"roles": [], "summary": ""},
                     ))
-                    page.emulate_media(color_scheme=theme, reduced_motion="reduce")
+                    page.emulate_media(color_scheme=os_scheme, reduced_motion="reduce")
                     # Supply the local axe bundle as a same-origin fixture for the wizard's strict CSP.
                     axe_url = f"{origin}/test-axe-{axe_digest}.js"
                     page.route(axe_url, lambda route: route.fulfill(
                         path=str(AXE_PATH), content_type="application/javascript",
                     ))
                     page.goto(f"{origin}/?token={server.setup_token}")
-                    self.assertEqual(page.locator("html").evaluate("el => getComputedStyle(el).colorScheme"), theme)
                     expect(page.locator("svg.radar[aria-hidden=true]")).to_be_visible()
                     expect(page.locator(".hero #ui-warn")).to_be_visible()
                     page.keyboard.press("Tab")
                     language = page.locator("#lang-sel")
                     expect(language).to_be_focused()
                     expect(language).to_have_css("outline-style", "solid")
+                    page.keyboard.press("Tab")
+                    theme_select = page.locator("#theme-sel")
+                    expect(theme_select).to_be_focused(timeout=2000)
+                    expect(theme_select).to_have_css("outline-style", "solid")
+                    theme_select.select_option(theme)
+                    root = page.locator("html")
+                    effective_theme = os_scheme if theme == "auto" else theme
+                    if theme == "auto":
+                        self.assertIsNone(root.get_attribute("data-theme"))
+                    else:
+                        expect(root).to_have_attribute("data-theme", theme)
+                    expect(root).to_have_css("color-scheme", effective_theme)
+                    expected_canvas = "rgb(237, 243, 248)" if effective_theme == "light" else "rgb(16, 25, 34)"
+                    expect(page.locator("body")).to_have_css("background-color", expected_canvas)
                     expect(page.locator("#pfill")).to_have_css("transition-duration", "0s")
                     nonce = page.locator("script[nonce]").evaluate("script => script.nonce")
                     page.evaluate("""async ({url, nonce}) => {
@@ -237,9 +322,18 @@ class WizardAccessibilityTests(unittest.TestCase):
                     fixture_value = "synthetic-gemini-value"
                     page.locator("details", has=page.locator("#quick_gemini_key")).locator("summary").click()
                     page.locator("#quick_gemini_key").fill(fixture_value)
-                    for locale, lang in locales.items():
-                        page.locator("#lang-sel").select_option(locale)
-                        self.assertEqual(page.locator("html").get_attribute("lang"), lang)
+                    for locale, (lang, theme_label, theme_options) in locales.items():
+                        language.select_option(locale)
+                        expect(root).to_have_attribute("lang", lang)
+                        expect(theme_select).to_have_accessible_name(theme_label)
+                        expect(theme_select.locator("option")).to_have_text(theme_options)
+                        expect(theme_select).to_have_value(theme)
+                        bounds = theme_select.bounding_box()
+                        if bounds is None:
+                            self.fail("Theme selector is not visible")
+                        self.assertGreaterEqual(bounds["width"], 24)
+                        self.assertGreaterEqual(bounds["height"], 24)
+                        self.assertLessEqual(bounds["x"] + bounds["width"], 375)
                         for step in (1, 2, 3):
                             with self.subTest(locale=locale, step=step):
                                 page.locator(f"#step-{step}").wait_for(state="visible", timeout=5000)

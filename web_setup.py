@@ -515,6 +515,23 @@ async function onSaveSubmit(event){
   }catch{showError('setup_save_failed');}
   finally{endOperation();}
 }
+const themeSelect=byId('theme-sel');
+const themeStorageKey='ai-job-radar-theme';
+function applyTheme(value){
+  const manual=value==='light'||value==='dark';
+  themeSelect.value=manual ? value : 'auto';
+  if(manual)document.documentElement.dataset.theme=value;
+  else document.documentElement.removeAttribute('data-theme');
+}
+try{applyTheme(localStorage.getItem(themeStorageKey));}
+catch{applyTheme('auto');}
+themeSelect.addEventListener('change',()=>{
+  applyTheme(themeSelect.value);
+  try{
+    if(themeSelect.value==='auto')localStorage.removeItem(themeStorageKey);
+    else localStorage.setItem(themeStorageKey,themeSelect.value);
+  }catch{/* The page still uses the selected theme when storage is unavailable. */}
+});
 langSelect.addEventListener('change',()=>{setLang(langSelect.value);renderPublicationTarget();});
 byId('gemini_key').addEventListener('input',()=>{
   finalGeminiKeyEdited=true;
@@ -674,6 +691,15 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
     step_text = html.escape(strings["step_tpl"].format(n=1))
     pct_text = html.escape(strings["pct_tpl"].format(p=33))
 
+    dark_palette = """
+  color-scheme:dark;
+  --canvas:#101922;--surface:#172532;--soft:#203240;--hero:#18333e;
+  --ink:#eef5fa;--muted:#bbcedb;--edge:#3b5364;--control:#7894a7;
+  --accent:#a9e7ef;--primary:#9bdfeb;--on-primary:#082b37;--focus:#ffda8b;
+  --track:#344d5e;--trust:#203f4b;--error:#ffb4be;--success:#b3ebcc;--success-bg:#203e34;
+  --shadow:0 12px 32px rgb(0 0 0 / .26);
+"""
+
     # This renders HTML form controls and CSS, not SQL.
     return f"""<!doctype html><html lang="{HTML_LANG[locale]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{text('document_title')}</title><style nonce="{nonce_attr}">
 :root{{
@@ -687,22 +713,17 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
   --gutter:clamp(12px,4vw,36px);--inset:clamp(14px,4vw,32px);--target:44px;
 }}
 @media (prefers-color-scheme:dark){{
-  :root{{
-    color-scheme:dark;
-    --canvas:#101922;--surface:#172532;--soft:#203240;--hero:#18333e;
-    --ink:#eef5fa;--muted:#bbcedb;--edge:#3b5364;--control:#7894a7;
-    --accent:#a9e7ef;--primary:#9bdfeb;--on-primary:#082b37;--focus:#ffda8b;
-    --track:#344d5e;--trust:#203f4b;--error:#ffb4be;--success:#b3ebcc;--success-bg:#203e34;
-    --shadow:0 12px 32px rgb(0 0 0 / .26);
-  }}
+  :root:not([data-theme]){{{dark_palette}}}
 }}
+:root[data-theme="dark"]{{{dark_palette}}}
 *,*::before,*::after{{box-sizing:border-box}}
 body{{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}}
 main{{max-inline-size:50rem;margin-inline:auto;padding:var(--gutter)}}
 .hero,.card{{border:1px solid var(--edge);border-radius:var(--radius-card);padding:var(--inset);box-shadow:var(--shadow)}}
 .hero{{background:var(--hero);margin-block-end:clamp(12px,3vw,24px)}}
-.hero-tools{{display:flex;justify-content:flex-end}}
-#lang-sel{{inline-size:auto;max-inline-size:100%;margin:0;border-radius:var(--pill);padding-inline:14px;font-size:.9rem}}
+.hero-tools{{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}}
+.hero-tools select{{inline-size:auto;max-inline-size:100%;margin:0;border-radius:var(--pill);padding-inline:14px;font-size:.9rem}}
+.theme-control{{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-inline-size:100%;margin:0;font-size:.9rem}}
 .hero-brand{{display:flex;align-items:center;gap:clamp(12px,3vw,24px);margin-block:8px 14px}}
 .radar{{display:block;flex:none;inline-size:clamp(50px,16vw,96px);color:var(--accent)}}
 h1{{font-size:clamp(1.55rem,1rem + 2.4vw,2.7rem);line-height:1.12;letter-spacing:-.03em;margin:0;overflow-wrap:anywhere}}
@@ -759,7 +780,13 @@ footer{{margin-block-start:20px;font-size:.825rem;color:var(--muted);text-align:
 footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-items:center}}
 </style></head>
 <body><main><header class="hero"><div class="hero-tools">
-<select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language">{lang_options}</select></div>
+<select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language">{lang_options}</select>
+<label class="theme-control" for="theme-sel"><span {copy_attrs('theme')}</span>
+<select id="theme-sel">
+  <option value="auto" {copy_attrs('theme_auto')}</option>
+  <option value="light" {copy_attrs('theme_light')}</option>
+  <option value="dark" {copy_attrs('theme_dark')}</option>
+</select></label></div>
 <div class="hero-brand">
 <svg class="radar" viewBox="0 0 96 96" aria-hidden="true" focusable="false">
   <circle cx="48" cy="48" r="45" fill="currentColor" opacity=".1"/>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Prepare your AI Job Radar profile</title>
 <link rel="stylesheet" href="profile.css">
 <script type="module" src="profile.mjs"></script>
@@ -11,14 +11,24 @@
 <body><main>
 <div class="topbar">
   <a href="index.html" data-t="back">Back to the setup guide</a>
-  <div class="language"><label for="locale" data-t="language">Language</label>
-  <select id="locale"><option value="en-US" lang="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select></div>
+  <div class="preferences">
+    <div class="preference"><label for="locale" data-t="language">Language</label>
+      <select id="locale"><option value="en-US" lang="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
+    </div>
+    <div class="preference" id="theme-control" hidden><label for="theme" data-t="theme">Theme</label>
+      <select id="theme">
+        <option value="auto" data-t="themeAuto">Auto (system)</option>
+        <option value="light" data-t="themeLight">Light</option>
+        <option value="dark" data-t="themeDark">Dark</option>
+      </select>
+    </div>
+  </div>
 </div>
 <header class="hero">
   <div class="radar" aria-hidden="true"></div>
   <p class="eyebrow" data-t="eyebrow">AI Job Radar / Profile builder</p>
   <h1 data-t="title">Prepare your AI Job Radar profile</h1>
-  <p data-t="privacy">Original documents are processed locally in this tab, without Gemini. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.</p>
+  <p data-t="privacy">Original documents are processed locally in this tab. The optional Gemini draft sends only the excerpt you review and approve. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.</p>
 </header>
 <noscript><p>JavaScript is required. / É preciso ativar o JavaScript. / Necesitas activar JavaScript.</p></noscript>
 <section class="card" aria-labelledby="documents-title" id="documents">
@@ -55,6 +65,29 @@
 <label for="channel" data-t="channel">Notification channel</label>
 <select id="channel"><option value="telegram">Telegram</option><option value="email" data-t="email">Email</option></select>
 </section>
+<details class="card" id="gemini">
+<summary data-gemini="title">Draft a résumé with Google Gemini (optional)</summary>
+<p id="gemini-help" class="note" data-gemini="help">Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. This page does not store them for Gemini or enable scheduled AI use.</p>
+<div id="gemini-controls" aria-busy="false">
+<label for="gemini-source" data-gemini="source">Exact excerpt to send (up to 12,000 characters)</label>
+<textarea id="gemini-source" rows="6" readonly aria-describedby="gemini-help"></textarea>
+<label for="gemini-key" data-gemini="key">Gemini API key</label>
+<input id="gemini-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="gemini-key-help" disabled>
+<p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit.</p>
+<label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
+<button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
+</div>
+<p id="gemini-status" aria-live="polite"></p>
+<div id="gemini-result" hidden>
+<p id="gemini-draft-help" data-gemini="draftHelp">Check every claim and remove private details before copying or replacing the reviewed text. A draft can contain errors and is never adopted or published automatically. Replacing the text requires a new review before download or publication.</p>
+<label for="gemini-draft" data-gemini="draft">Editable draft preview</label>
+<textarea id="gemini-draft" rows="8" maxlength="8000" aria-describedby="gemini-draft-help"></textarea>
+<div class="actions">
+<button id="gemini-copy" type="button" disabled data-gemini="copy">Copy draft</button>
+<button id="gemini-adopt" type="button" disabled data-gemini="adopt">Replace reviewed text with this draft</button>
+</div>
+</div>
+</details>
 <section class="card" aria-labelledby="export-title">
 <div class="card-heading"><h2 id="export-title" data-t="exportTitle">3. Download reviewed files</h2><span id="export-badge" class="badge" hidden></span></div>
 <label class="confirm"><input id="confirmed" type="checkbox"><span data-t="confirm">I reviewed the text and profile settings and removed any details I do not want to share.</span></label>

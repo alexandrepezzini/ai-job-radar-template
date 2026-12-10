@@ -1,6 +1,7 @@
 import { extractPdf } from './pdf-extract.mjs';
 import { makeProfile, redactText } from './profile-data.mjs';
 import { setupPublication } from './profile-publication.mjs';
+import { setupGemini } from './profile-gemini.mjs';
 import {
   buildLinkedInSearch,
   suggestProfile,
@@ -9,7 +10,8 @@ import {
 const interfaceCopy = {
   'en-US': {
     eyebrow: 'AI Job Radar / Profile builder',
-    privacy: 'Original documents are processed locally in this tab, without Gemini. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.',
+    theme: 'Theme', themeAuto: 'Auto (system)', themeLight: 'Light', themeDark: 'Dark',
+    privacy: 'Original documents are processed locally in this tab. The optional Gemini draft sends only the excerpt you review and approve. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.',
     filePrompt: 'Choose or drop a file', noFile: 'No file selected', singleFile: 'Drop one file at a time in each box.',
     documentsBadge: 'Text extracted', reviewBadge: 'Review confirmed', exportBadge: 'Ready to download',
     suggestionsHelp: 'After extraction, suggestions from the redacted text fill only empty fields you have not edited. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.',
@@ -19,7 +21,8 @@ const interfaceCopy = {
   },
   'pt-BR': {
     eyebrow: 'AI Job Radar / Criação de perfil',
-    privacy: 'Os documentos originais são processados localmente nesta aba, sem o Gemini. Você pode baixar os arquivos revisados sem enviá-los. A publicação dos arquivos revisados em um repositório privado do GitHub é opcional e exige seu consentimento. Ocultar dados não é anonimizar.',
+    theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Escuro',
+    privacy: 'Os documentos originais são processados localmente nesta aba. O rascunho opcional do Gemini envia somente o trecho que você revisar e autorizar. Você pode baixar os arquivos revisados sem enviá-los. A publicação dos arquivos revisados em um repositório privado do GitHub é opcional e exige seu consentimento. Ocultar dados não é anonimizar.',
     filePrompt: 'Escolha ou solte um arquivo', noFile: 'Nenhum arquivo selecionado', singleFile: 'Solte apenas um arquivo de cada vez em cada caixa.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisão confirmada', exportBadge: 'Pronto para baixar',
     suggestionsHelp: 'Após a extração, as sugestões do texto tratado preenchem somente campos vazios que você ainda não editou. Revise os cargos e os anos antes de exportar. Nas sugestões, 0 significa que o tempo é desconhecido, não que você não tem experiência.',
@@ -29,7 +32,8 @@ const interfaceCopy = {
   },
   'es-MX': {
     eyebrow: 'AI Job Radar / Creación de perfil',
-    privacy: 'Los documentos originales se procesan localmente en esta pestaña, sin Gemini. Puedes descargar los archivos revisados sin subirlos. Publicarlos en un repositorio privado de GitHub es opcional y requiere tu consentimiento. Ocultar datos no es anonimizar.',
+    theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Oscuro',
+    privacy: 'Los documentos originales se procesan localmente en esta pestaña. El borrador opcional de Gemini solo envía el fragmento que revises y autorices. Puedes descargar los archivos revisados sin subirlos. Publicarlos en un repositorio privado de GitHub es opcional y requiere tu consentimiento. Ocultar datos no es anonimizar.',
     filePrompt: 'Elige o suelta un archivo', noFile: 'No se seleccionó ningún archivo', singleFile: 'Suelta un solo archivo a la vez en cada recuadro.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisión confirmada', exportBadge: 'Listo para descargar',
     suggestionsHelp: 'Después de extraer el texto, las sugerencias del texto tratado solo rellenan campos vacíos que no hayas editado. Revisa los puestos y los años antes de exportar. En las sugerencias, 0 significa que no se conoce la duración, no que te falte experiencia.',
@@ -173,6 +177,7 @@ function updateButtons() {
     badge.hidden = !complete[index];
   });
   publication.render();
+  gemini.render();
 }
 
 function render() {
@@ -206,9 +211,7 @@ async function extract() {
   pending = true;
   ready = false;
   get('review').value = '';
-  get('confirmed').checked = false;
-  publication.reset();
-  updateButtons();
+  resetReview();
   announce('running');
   try {
     const primary = redactText((await readFile(resume, 15)).slice(0, MAX_TEXT_CHARS));
@@ -278,9 +281,30 @@ function download(kind) {
 function resetReview() {
   get('confirmed').checked = false;
   publication.reset();
+  gemini.reset();
   announce('');
   updateButtons();
 }
+
+// Keep the same preference key and values as the standalone setup guide.
+const themeKey = 'ai_job_radar_theme';
+const themes = ['auto', 'light', 'dark'];
+const themeSelect = get('theme');
+function applyTheme(value) {
+  const theme = themes.includes(value) ? value : 'auto';
+  themeSelect.value = theme;
+  if (theme === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  return theme;
+}
+let savedTheme;
+try { savedTheme = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
+applyTheme(savedTheme);
+themeSelect.addEventListener('change', () => {
+  const theme = applyTheme(themeSelect.value);
+  try { localStorage.setItem(themeKey, theme); } catch { /* Keep the current page override. */ }
+});
+get('theme-control').hidden = false;
 
 const preference = navigator.language.toLowerCase();
 get('locale').value = preference.startsWith('pt') ? 'pt-BR' : preference.startsWith('es') ? 'es-MX' : 'en-US';
@@ -320,6 +344,15 @@ for (const id of ['review', 'titles', 'region', 'skills', 'channel']) get(id).ad
   resetReview();
 });
 const publication = setupPublication({get, reviewed, files});
+const gemini = setupGemini({
+  get,
+  available: () => ready && !pending,
+  adopt(text) {
+    get('review').value = text;
+    resetReview();
+  },
+});
+window.addEventListener('pagehide', gemini.reset);
 get('confirmed').addEventListener('change', () => { publication.reset(); updateButtons(); });
 get('extract').addEventListener('click', extract);
 get('download-profile').addEventListener('click', () => download('profile'));
