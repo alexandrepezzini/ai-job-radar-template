@@ -102,7 +102,8 @@
 <label for="gemini-source" data-gemini="source">Exact excerpt to send (up to 12,000 characters)</label>
 <textarea id="gemini-source" rows="6" readonly aria-describedby="gemini-help"></textarea>
 <label for="gemini-key" data-gemini="key">Gemini API key</label>
-<input id="gemini-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="gemini-key-help" disabled>
+<input id="gemini-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="gemini-key-help gemini-studio-help" disabled>
+<p id="gemini-studio-help"><a id="gemini-studio-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer" data-gemini="studioLink">Create a Gemini API key in Google AI Studio (new tab)</a>. <span data-gemini="studioSteps">Sign in, select Create API key, choose or create a project, and paste the key here. A free tier is available for eligible accounts and models.</span></p>
 <p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.</p>
 <label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
 <button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
@@ -137,7 +138,8 @@
 </section>
 <details class="card" id="publication">
 <summary data-t="publishGroup">4 to 6. Set up your private GitHub repository (optional)</summary>
-<p><a id="create-private-copy" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" target="_blank" rel="noopener noreferrer" data-t="createPrivateCopy">Create a copy on GitHub (new tab)</a></p>
+<p><a id="create-private-copy" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" target="_blank" rel="noopener noreferrer" data-t="createPrivateCopy" aria-describedby="private-copy-help">Create a copy on GitHub (new tab)</a></p>
+<p id="private-copy-help" class="note" data-t="privateCopyHelp">Select Private, never Public, when creating your copy. The wizard automatically blocks public repositories.</p>
 <p id="combined-token-help" class="note" data-t="combinedTokenHelp">Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab. To use different permissions for a later step, enter a replacement token there.</p>
 <section class="subcard" aria-labelledby="publication-title">
 <h2 id="publication-title" data-t="publishTitle">4. Publish to a private GitHub repository (optional)</h2>
@@ -191,17 +193,19 @@
 <p id="secrets-help" data-t="secretsHelp">These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.</p>
 <fieldset id="telegram-secrets" hidden>
 <legend>Telegram</legend>
+<p id="telegram-credential-help" data-t="telegramCredentialHelp">Send /newbot to @BotFather and copy the bot token. For a personal chat, send /start to @userinfobot and copy your numeric ID. Then open your own bot and send /start so it can message you.</p>
 <label for="telegram-token" data-t="telegramToken">Telegram bot token</label>
-<input id="telegram-token" type="password" maxlength="512" autocomplete="off" spellcheck="false">
+<input id="telegram-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="telegram-credential-help">
 <label for="telegram-chat-id" data-t="telegramChatId">Telegram chat ID</label>
-<input id="telegram-chat-id" type="password" maxlength="32" autocomplete="off" spellcheck="false">
+<input id="telegram-chat-id" type="password" maxlength="32" autocomplete="off" spellcheck="false" aria-describedby="telegram-credential-help">
 </fieldset>
 <fieldset id="gmail-secrets" hidden>
 <legend>Gmail</legend>
+<p id="gmail-credential-help" data-t="gmailCredentialHelp">Enable 2-Step Verification in your Google Account, then create a 16-character App Password. Use that password here, not your usual Google Account password.</p>
 <label for="gmail-email" data-t="gmailEmail">Gmail address</label>
 <input id="gmail-email" type="password" inputmode="email" maxlength="254" autocomplete="off" spellcheck="false">
 <label for="gmail-app-password" data-t="gmailPassword">Gmail app password</label>
-<input id="gmail-app-password" type="password" maxlength="128" autocomplete="off" spellcheck="false">
+<input id="gmail-app-password" type="password" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="gmail-credential-help">
 </fieldset>
 <p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write, Contents: Read, and Metadata: Read.</p>
 <div id="secrets-token-entry">

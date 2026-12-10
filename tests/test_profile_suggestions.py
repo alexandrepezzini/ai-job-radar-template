@@ -50,9 +50,9 @@ SUPPORT   ENGINEER
 Support Engineer
 ## Other
 Data Engineer
-`);
+`, new Date('2026-01-01T00:00:00Z'));
 assert.deepEqual(result.titles, ['senior support engineer', 'support engineer']);
-assert.equal(result.experienceYears.linux, 0);
+assert.equal(result.experienceYears.linux, 8);
 assert.deepEqual(suggestProfile(`
 Cargo: Analista de Suporte
 Empresa de Exemplo
@@ -125,6 +125,34 @@ assert.deepEqual(experienceYears, {
   linux: 4, kubernetes: 3, java: 2, api: 11, docker: 0, splunk: 0,
   terraform: 0, security: 0, oracle: 0, node: 0,
 });
+""")
+
+    def test_tenure_from_employer_headers_and_work_bullets_after_redaction(self) -> None:
+        self.run_js(r"""
+const {redactText} = await import(new URL('./docs/profile-data.mjs', `file://${process.cwd()}/`));
+const cv = `Experiência profissional
+Example Studio | 01/2019 - 01/2021
+- Developed Python services and automated deployment.
+Example Lab
+Jan 2021 - Jan 2024
+- Desenvolveu serviços em Python.
+Example Part-time | 2022 – 2023
+- Used Python.
+Example Short | Dez 2024 - Atual
+- Used Linux.
+Summary
+Docker
+`;
+const redacted = redactText(cv + '\nPhone: 212-555-0182');
+assert.ok(redacted.includes('01/2019 - 01/2021'));
+assert.ok(redacted.includes('Dez 2024 - Atual'));
+assert.ok(!redacted.includes('212-555-0182'));
+const now = new Date('2025-03-01T00:00:00Z');
+const {experienceYears} = suggestProfile(redacted, now);
+assert.equal(experienceYears.python, 5);
+assert.equal(experienceYears.linux, 1);
+assert.equal(experienceYears.docker, 0);
+assert.equal(suggestProfile(`${redacted}\nPython (3 years)`, now).experienceYears.python, 3);
 """)
 
     def test_skill_tenure_unions_localized_role_intervals_and_prefers_explicit_years(self) -> None:
