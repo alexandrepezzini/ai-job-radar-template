@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Prepare your AI Job Radar profile</title>
+<link rel="stylesheet" href="profile.css">
+<script type="module" src="profile.mjs"></script>
+</head>
+<body><main>
+<a href="index.html" data-t="back">Back to the setup guide</a>
+<label for="locale" data-t="language">Language</label>
+<select id="locale"><option value="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
+<h1 data-t="title">Prepare your AI Job Radar profile</h1>
+<p data-t="privacy">Your documents stay in this tab. This page does not publish to GitHub or use Gemini. Redaction is not anonymization. Review everything before sharing.</p>
+<noscript><p>JavaScript is required. / É preciso ativar o JavaScript. / Necesitas activar JavaScript.</p></noscript>
+<section aria-labelledby="documents-title" id="documents">
+<h2 id="documents-title" data-t="documents">1. Choose documents</h2>
+<p id="limits" data-t="limits">PDF, Markdown, or plain text, up to 5 MiB each. PDF extraction reads up to 15 résumé pages or 40 Growth pages. Scanned PDFs without selectable text need a text version.</p>
+<label for="resume" data-t="resume">Résumé (required)</label>
+<input id="resume" type="file" accept=".pdf,.md,.txt" aria-describedby="limits" required>
+<label for="growth" data-t="growth">Growth document (optional)</label>
+<input id="growth" type="file" accept=".pdf,.md,.txt" aria-describedby="limits">
+<button id="extract" type="button" data-t="extract">Extract and redact</button>
+</section>
+<section aria-labelledby="review-title">
+<h2 id="review-title" data-t="reviewTitle">2. Review and complete your profile</h2>
+<p id="review-help" data-t="reviewHelp">Remove personal or confidential details that remain. Enter job titles separated by commas and enter each skill and its years on a separate line, for example Jira=3.</p>
+<label for="review" data-t="review">Redacted text to review</label>
+<textarea id="review" rows="8" aria-describedby="review-help"></textarea>
+<label for="titles" data-t="titles">Target job titles (required)</label>
+<input id="titles" maxlength="4000" required>
+<label for="region" data-t="region">Remote region (blank means Worldwide)</label>
+<input id="region" maxlength="200">
+<label for="skills" data-t="skills">Skills and years (one skill=years per line)</label>
+<textarea id="skills" rows="4" maxlength="12000" aria-describedby="review-help"></textarea>
+<label for="channel" data-t="channel">Notification channel</label>
+<select id="channel"><option value="telegram">Telegram</option><option value="email" data-t="email">Email</option></select>
+</section>
+<section aria-labelledby="export-title">
+<h2 id="export-title" data-t="exportTitle">3. Download reviewed files</h2>
+<label class="confirm"><input id="confirmed" type="checkbox"><span data-t="confirm">I reviewed the text and profile settings and removed any details I do not want to share.</span></label>
+<button id="download-profile" type="button" disabled data-t="profile">Download user_profile.json</button>
+<button id="download-resume" type="button" disabled data-t="markdown">Download sanitized_resume.md</button>
+<p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and notification secrets there.</p>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+</main></body>
+</html>

@@ -326,7 +326,11 @@ def get_github_repo() -> str:
     """Resolve an explicit setup destination or read the Git origin without credentials."""
     explicit = os.environ.get("AI_JOB_RADAR_SETUP_REPO")
     if explicit is not None:
-        if re.fullmatch(_REPO_NAME, explicit) and explicit.rsplit("/", 1)[-1] not in (".", ".."):
+        if (
+            re.fullmatch(_REPO_NAME, explicit)
+            and explicit.rsplit("/", 1)[-1] not in (".", "..")
+            and explicit.lower() != TEMPLATE_REPO
+        ):
             return explicit
         return ""
     try:

@@ -69,6 +69,14 @@ jobs:
           RUN_A11Y: '1'
         run: python -m unittest discover -s tests -p test_onboarding_page.py -v
 
+      - name: Check browser profile export and PDF handling
+        env:
+          RUN_A11Y: '1'
+          RUN_BROWSER_PDF: '1'
+        run: |
+          python -m unittest discover -s tests -p test_browser_export.py -v
+          python -m unittest discover -s tests -p test_browser_pdf.py -v
+
   workflow-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
