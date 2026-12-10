@@ -324,7 +324,8 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         for event in ('click', 'pagehide', 'beforeunload'):
             self.page.locator('#github-token').fill(self.credential)
             self.page.locator('#gemini-key').fill('synthetic-gemini-key')
-            expect(self.page.locator('#session-token-status')).to_contain_text('Gemini key available')
+            expect(self.page.locator('#gemini-session-status')).to_contain_text('Gemini key available')
+            expect(self.page.locator('#gemini-generate + #gemini-session')).to_be_visible()
             if event == 'click':
                 self.page.locator('#clear-session-tokens').click()
             else:
@@ -360,7 +361,14 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         self.assert_encrypted(saved, expected)
 
         start = len(self.calls)
-        expect(self.page.locator('#scan-github-token')).to_have_value('')
+        scan_token = self.page.locator('#scan-github-token')
+        expect(scan_token).to_be_hidden()
+        expect(scan_token).to_have_value('')
+        scan_step = self.page.locator('#first-scan')
+        expect(scan_step.get_by_text('Using active session GitHub token (in memory only)')).to_be_visible()
+        scan_step.get_by_role('button', name='Change token').click()
+        expect(scan_token).to_be_focused()
+        scan_token.fill(self.credential)
         self.page.locator("#run-first-scan").click()
         expect(self.page.locator("#publication-status")).to_contain_text("GitHub accepted the first scan request.")
         self.assert_cleared("#scan-github-token")

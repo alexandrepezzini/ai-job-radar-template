@@ -140,7 +140,8 @@ const sessionCopy = {
   'en-US': {
     combinedTokenHelp: 'Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab. To use different permissions for a later step, enter a replacement token there.',
     tokenHelp: 'Publication needs Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.',
-    githubSessionActive: 'GitHub token available in this tab.', geminiSessionActive: 'Gemini key available in this tab.',
+    githubSessionActive: 'Using active session GitHub token (in memory only)',
+    createPrivateCopy: 'Create a copy on GitHub (new tab)', changeToken: 'Change token',
     clearSessionTokens: 'Clear session tokens',
     saveGeminiKey: 'Also save my session Gemini API key as GEMINI_API_KEY for weekly AI audits',
     setupGeminiKey: 'Gemini API key for weekly audits', missingGeminiKey: 'Enter a Gemini API key or uncheck the optional setting.',
@@ -151,7 +152,8 @@ const sessionCopy = {
   'pt-BR': {
     combinedTokenHelp: 'Use um token de curta duração limitado a este repositório privado. O assistente o reutiliza apenas nesta aba. Se precisar de outras permissões numa etapa posterior, informe outro token nessa etapa.',
     tokenHelp: 'A publicação exige Contents: Read and write e Metadata: Read. Esta etapa não precisa de Secrets ou Actions. Após a verificação, o mesmo token fica disponível nesta aba.',
-    githubSessionActive: 'Token do GitHub disponível nesta aba.', geminiSessionActive: 'Chave do Gemini disponível nesta aba.',
+    githubSessionActive: 'Usando o token ativo do GitHub (apenas em memória)',
+    createPrivateCopy: 'Criar uma cópia no GitHub (nova aba)', changeToken: 'Alterar token',
     clearSessionTokens: 'Limpar tokens da sessão',
     saveGeminiKey: 'Também salvar minha chave do Gemini da sessão como GEMINI_API_KEY para auditorias semanais com IA',
     setupGeminiKey: 'Chave da API do Gemini para auditorias semanais', missingGeminiKey: 'Informe a chave da API do Gemini ou desmarque a opção.',
@@ -162,7 +164,8 @@ const sessionCopy = {
   'es-MX': {
     combinedTokenHelp: 'Usa un token de corta duración limitado a este repositorio privado. El asistente solo lo reutiliza en esta pestaña. Si necesitas otros permisos en un paso posterior, ingresa otro token en ese paso.',
     tokenHelp: 'La publicación requiere Contents: Read and write y Metadata: Read. Este paso no necesita permisos de Secrets ni Actions. Tras la verificación, el mismo token queda disponible en esta pestaña.',
-    githubSessionActive: 'Token de GitHub disponible en esta pestaña.', geminiSessionActive: 'Clave de Gemini disponible en esta pestaña.',
+    githubSessionActive: 'Se usa el token activo de GitHub (solo en memoria)',
+    createPrivateCopy: 'Crear una copia en GitHub (nueva pestaña)', changeToken: 'Cambiar token',
     clearSessionTokens: 'Borrar los tokens de la sesión',
     saveGeminiKey: 'Guardar también mi clave de Gemini de la sesión como GEMINI_API_KEY para auditorías semanales con IA',
     setupGeminiKey: 'Clave de la API de Gemini para auditorías semanales', missingGeminiKey: 'Ingresa una clave de la API de Gemini o desmarca la opción.',
@@ -220,10 +223,27 @@ const tokenChecklistCopy = {
 export function setupPublication({get, reviewed, files, geminiSession}) {
   let githubToken = '';
   let actionController;
+  let editingToken = null;
+  const tokenSteps = ['secrets', 'scan'];
+  for (const step of tokenSteps) {
+    get(`change-${step}-token`).addEventListener('click', () => {
+      if (busy) return;
+      if (editingToken === step) {
+        get(`${step}-github-token`).value = '';
+        editingToken = null;
+        render();
+      } else {
+        editingToken = step;
+        render();
+        get(`${step}-github-token`).focus();
+      }
+    });
+  }
   const githubFields = ['github-token', 'secrets-github-token', 'scan-github-token'].map(get);
   function readCredential(field) {
     if (field.value) githubToken = field.value.trim();
     for (const input of githubFields) input.value = '';
+    editingToken = null;
     return githubToken;
   }
   const saveGemini = get('save-gemini-key');
@@ -353,8 +373,15 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   function renderCredentialStatus(text, showSecrets) {
     const hasGemini = Boolean(geminiSession.get());
     const sessionStatus = get('session-token-status');
-    const announcement = [githubToken && text.githubSessionActive, hasGemini && text.geminiSessionActive]
-      .filter(Boolean).join(' ');
+    const announcement = githubToken ? text.githubSessionActive : '';
+    for (const step of tokenSteps) {
+      const editing = editingToken === step;
+      get(`${step}-token-entry`).hidden = Boolean(githubToken) && !editing;
+      get(`${step}-token-session`).hidden = !githubToken && !editing;
+      const button = get(`change-${step}-token`);
+      button.setAttribute('aria-expanded', String(editing));
+      button.disabled = busy;
+    }
     if (sessionStatus.textContent !== announcement) sessionStatus.textContent = announcement;
     get('clear-session-tokens').textContent = text.clearSessionTokens;
     // Once shown, keep this card in the layout. Collapsing it while focus moves
@@ -368,6 +395,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
 
   function clearSession() {
     githubToken = '';
+    editingToken = null;
     actionController?.abort();
     destination = null;
     reset();

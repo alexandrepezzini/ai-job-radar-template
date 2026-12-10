@@ -87,12 +87,23 @@ const titleChars = /^[\p{L}\p{M}\p{N} .&+'’/#()\p{Pd}]+$/u;
 const invalidText = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 const linkLike = /^(?:www\.)|[a-z0-9-]+\.[a-z]{2,}\//iu;
 
+/** @param {string} line A single line of reviewed text. */
+export function reviewHeading(line) {
+  const trimmed = line.trim();
+  const markdown = /^#{1,6}[ \t]+(.+)$/u.exec(trimmed);
+  if (markdown) return markdown[1];
+  const heading = folded(trimmed.replace(/^[* ]+|[* :]+$/gu, ""));
+  return workHeading.test(heading) || otherHeading.test(heading) ? trimmed : null;
+}
+
+/** @param {string[]} lines */
 function recognizedRoles(lines) {
   const titles = new Set();
   let section = "unmarked";
-  for (const raw of lines) {
+  const first = lines.findIndex(line => line.trim());
+  for (const [index, raw] of lines.entries()) {
     const line = compact(raw);
-    const heading = folded(line.replace(/^[#* ]+|[* :]+$/gu, ""));
+    const heading = folded((reviewHeading(line) ?? line).replace(/^[#* ]+|[* :]+$/gu, ""));
     if (workHeading.test(heading)) {
       section = "work";
       continue;
@@ -101,12 +112,17 @@ function recognizedRoles(lines) {
       section = "other";
       continue;
     }
-    if (!line || section === "other" || bullet.test(line) || line.length > 200) continue;
-    const labeled = titleLabel.test(line);
-    let candidate = line.replace(titleLabel, "");
+    if (!line || section === "other" || line.length > 200) continue;
+    const bulleted = bullet.test(line);
+    if (bulleted && section !== "work") continue;
+    const entry = line.replace(bullet, "");
+    const labeled = titleLabel.test(entry);
+    const contactHeader = index === first && /^[^|]+\|\s*\[(?:EMAIL|PHONE|URL)_REMOVED\]$/u.test(entry);
+    let candidate = entry.replace(titleLabel, "");
     const dated = period.exec(candidate);
     if (dated) candidate = candidate.slice(0, dated.index).replace(/[\s,|:–—(-]+$/u, "");
-    if (!labeled && !dated && section !== "work") continue;
+    if (bulleted && !labeled && !dated && !/\|\s*\S/u.test(candidate)) continue;
+    if (!labeled && !dated && !contactHeader && section !== "work") continue;
     // Extract the complete first field, never an internal job phrase from prose.
     candidate = key(candidate.split(/\s+(?:at|na|no)\s+|\s*\|\s*|\s+[-–—]\s+/iu, 1)[0]);
     if (englishRole.test(folded(candidate)) || romanceRole.test(folded(candidate))) titles.add(candidate);
@@ -138,8 +154,9 @@ function skillYears(lines) {
 }
 
 /**
- * Suggest editable fields from reviewed plain text in memory. Role lines must show a
- * recognizable title in a work section, an explicit title field, or a dated entry.
+ * Suggest editable fields from reviewed plain text in memory. Role lines require a
+ * recognizable title and structural evidence from a work section, title field,
+ * dates, or a document header paired with a redacted contact marker.
  * Skills use the config taxonomy, preferring the longest match. Only a directly
  * stated, unambiguous whole-year count (1–35) is suggested; 0 means unknown.
  * No tenure is calculated and this intentionally does not replicate Python inference.

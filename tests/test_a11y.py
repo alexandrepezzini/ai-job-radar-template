@@ -7,11 +7,103 @@ import unittest
 from pathlib import Path
 from typing import Literal
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from web_setup import SetupServer
 
 AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
+
+
+@unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+class ProfileReviewAccessibilityTests(unittest.TestCase):
+    def test_extract_refills_only_blank_fields_and_previews_redacted_document(self) -> None:
+        from playwright.sync_api import Route, expect, sync_playwright
+
+        docs = AXE_PATH.parents[2] / "docs"
+        origin = "https://profile-fixture.invalid"
+        external: list[str] = []
+
+        def serve(route: Route) -> None:
+            path = docs / unquote(urlsplit(route.request.url).path).lstrip("/")
+            kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html"}
+            if (route.request.url.startswith(f"{origin}/") and path.resolve().is_relative_to(docs.resolve())
+                and path.suffix in kinds and path.is_file()):
+                route.fulfill(path=path, content_type=kinds[path.suffix])
+            else:
+                external.append(route.request.url)
+                route.abort()
+
+        fixture = (
+            "# Experience\n* Support Engineer | 2021-2024\n"
+            "<img src=x onerror=alert(1)> fixture@example.test 🚀\n\n"
+            "SKILLS\nJira=3\nName: Python\n" + "x" * 500
+        )
+        expected = (fixture.replace("fixture@example.test", "[EMAIL_REMOVED]")
+                    .replace("Name: Python", "Name: [NAME_REMOVED]"))
+        cases: tuple[tuple[Literal['light', 'dark'], str], ...] = (
+            ('light', 'en-US'), ('dark', 'pt-BR'), ('light', 'es-MX'),
+        )
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            for theme, locale in cases:
+                with self.subTest(theme=theme, locale=locale), browser.new_context(
+                    viewport={"width": 375, "height": 812}, color_scheme=theme, service_workers="block",
+                ) as context:
+                    context.route("**/*", serve)
+                    page = context.new_page()
+                    page.goto(f"{origin}/profile.html")
+                    page.locator("#locale").select_option(locale)
+                    page.locator("#resume").set_input_files({
+                        "name": "fixture.md", "mimeType": "text/markdown", "buffer": fixture.encode(),
+                    })
+                    titles = page.locator("#titles")
+                    skills = page.locator("#skills")
+                    titles.fill("previous title")
+                    titles.clear()
+                    skills.fill("  ")
+                    page.locator("#extract").click()
+                    review = page.locator("#review")
+                    expect(review).to_have_value(expected)
+                    self.assertEqual(titles.input_value(), "support engineer")
+                    self.assertEqual(skills.input_value(), "support=0\njira=3")
+
+                    edit = page.locator("#review-tab-edit")
+                    highlight = page.locator("#review-tab-highlight")
+                    edit.focus()
+                    page.keyboard.press("ArrowRight")
+                    expect(highlight).to_be_focused()
+                    page.keyboard.press("Tab")
+                    panel = page.locator("#review-highlight-panel")
+                    expect(panel).to_be_focused()
+                    preview = page.locator("#review-highlight-text")
+                    expect(preview.get_by_role("heading", level=3)).to_have_text(["Experience", "SKILLS"])
+                    expect(preview.locator("mark")).to_have_text(["[EMAIL_REMOVED]", "[NAME_REMOVED]"])
+                    expect(preview).to_contain_text("<img src=x onerror=alert(1)>")
+                    self.assertEqual(preview.locator("img").count(), 0)
+                    expect(page.locator("#review-redaction-count")).to_contain_text("2")
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    self.assertTrue(panel.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                    page.evaluate(AXE_PATH.read_text())
+                    violations = page.evaluate("async () => (await axe.run()).violations.map(({id}) => id)")
+                    self.assertEqual(violations, [])
+
+                    highlight.focus()
+                    page.keyboard.press("Home")
+                    expect(edit).to_be_focused()
+                    expect(review).to_have_value(expected)
+                    review.fill("## Updated\n[ID_REMOVED]")
+                    highlight.click()
+                    expect(preview.get_by_role("heading", level=3)).to_have_text("Updated")
+                    expect(preview.locator("mark")).to_have_text("[ID_REMOVED]")
+                    expect(page.locator("#review-redaction-count")).to_contain_text("1")
+                    expect(page.locator("#review-char-count")).to_contain_text("23")
+
+                    titles.fill("Manual title")
+                    skills.fill("Linux=8")
+                    page.locator("#extract").click()
+                    expect(review).to_have_value(expected)
+                    expect(titles).to_have_value("Manual title")
+                    expect(skills).to_have_value("Linux=8")
+        self.assertEqual(external, [])
 
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")

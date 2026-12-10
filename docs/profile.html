@@ -56,7 +56,7 @@
 <section class="card" id="profile-review" aria-labelledby="review-title" aria-busy="false">
 <div class="card-heading"><h2 id="review-title" data-t="reviewTitle">2. Review and complete your profile</h2><span id="review-badge" class="badge" hidden></span></div>
 <p id="review-help" data-t="reviewHelp">Remove personal or confidential details that remain. Enter job titles separated by commas and enter each skill and its years on a separate line, for example Jira=3.</p>
-<p id="suggestions-help" class="note" data-t="suggestionsHelp">After extraction, suggestions from the redacted text fill only empty fields you have not edited. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.</p>
+<p id="suggestions-help" class="note" data-t="suggestionsHelp">After extraction, suggestions from the redacted text fill only empty fields. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.</p>
 <label for="titles" data-t="titles">Target job titles (required)</label>
 <input id="titles" maxlength="4000" aria-describedby="suggestions-help" required>
 <label for="region" data-t="region">Remote region (blank means Worldwide)</label>
@@ -106,6 +106,10 @@
 <p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.</p>
 <label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
 <button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
+<div id="gemini-session" hidden>
+<p id="gemini-session-status" role="status" data-t="geminiSessionActive">Gemini key available in this tab.</p>
+<button id="clear-gemini-key" type="button" data-t="clearGeminiKey">Clear Gemini key</button>
+</div>
 </div>
 <p id="gemini-status" aria-live="polite"></p>
 <div id="gemini-result" hidden>
@@ -128,12 +132,9 @@
 </div>
 <p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and notification secrets there.</p>
 </section>
-<div class="card" id="session-credentials" hidden>
-<p id="session-token-status" role="status"></p>
-<button id="clear-session-tokens" type="button" data-t="clearSessionTokens">Clear session tokens</button>
-</div>
 <details class="card" id="publication">
 <summary data-t="publishGroup">4 to 6. Set up your private GitHub repository (optional)</summary>
+<p><a id="create-private-copy" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" target="_blank" rel="noopener noreferrer" data-t="createPrivateCopy">Create a copy on GitHub (new tab)</a></p>
 <p id="combined-token-help" class="note" data-t="combinedTokenHelp">Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab. To use different permissions for a later step, enter a replacement token there.</p>
 <section class="subcard" aria-labelledby="publication-title">
 <h2 id="publication-title" data-t="publishTitle">4. Publish to a private GitHub repository (optional)</h2>
@@ -167,6 +168,10 @@
 <input id="github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="token-help token-verify-help cron-help">
 <p id="token-help" data-t="tokenHelp">To publish the reviewed files, select only your private copy under Repository access. Under Repository permissions, set Contents: Read and write and keep Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.</p>
 <p id="token-verify-help" data-t="tokenVerifyHelp">If you only want to verify the private repository, Metadata: Read is enough.</p>
+<div id="session-credentials" hidden>
+<p id="session-token-status" role="status"></p>
+<button id="clear-session-tokens" type="button" data-t="clearSessionTokens">Clear session tokens</button>
+</div>
 <button id="verify-repo" type="button" data-t="verify">Verify private repository</button>
 <p id="verified-destination" hidden></p>
 <p id="privacy-help" data-t="privacyHelp">Redaction removes common identifiers but does not anonymize the files. If you publish, only your reviewed user_profile.json and sanitized_resume.md go directly to the confirmed private repository and remain in its Git history. The token is used in memory only, and the field is cleared after submission. Do not make the repository public.</p>
@@ -196,8 +201,15 @@
 <input id="gmail-app-password" type="password" maxlength="128" autocomplete="off" spellcheck="false">
 </fieldset>
 <p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write, Contents: Read, and Metadata: Read.</p>
+<div id="secrets-token-entry">
 <label for="secrets-github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="secrets-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="secrets-token-help">
+</div>
+<div id="secrets-token-session" hidden>
+<p data-t="githubSessionActive">Using active session GitHub token (in memory only)</p>
+<button id="change-secrets-token" type="button" aria-controls="secrets-token-entry" aria-expanded="false" data-t="changeToken">Change token</button>
+<button id="clear-secrets-session" type="button" data-t="clearSessionTokens">Clear session tokens</button>
+</div>
 <label class="confirm"><input id="secrets-consent" type="checkbox" aria-describedby="secrets-help"><span data-t="secretsConsent">I consent to encrypting and saving the selected channel’s credentials as GitHub Actions secrets in this private repository.</span></label>
 <label class="confirm"><input id="save-gemini-key" type="checkbox" aria-describedby="gemini-secret-help"><span data-t="saveGeminiKey">Also save my session Gemini API key as GEMINI_API_KEY for weekly AI audits</span></label>
 <p id="gemini-secret-help" data-t="geminiSecretHelp">Optional. This encrypts and saves the key in this private repository, replacing any existing GEMINI_API_KEY. Clearing this tab does not delete saved secrets. Remove the secret in GitHub or revoke the key in Google to stop using it.</p>
@@ -211,8 +223,15 @@
 <h2 id="scan-title" data-t="scanTitle">6. Run your first scan (optional)</h2>
 <p id="scan-help" data-t="scanHelp">This starts a real job scan, which may send matching jobs to your configured channel. It does not change the schedule. Check the Actions tab for progress.</p>
 <p id="scan-token-help" data-t="scanTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Actions: Read and write, Contents: Read, and Metadata: Read. The field clears after submission.</p>
+<div id="scan-token-entry">
 <label for="scan-github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="scan-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="scan-token-help">
+</div>
+<div id="scan-token-session" hidden>
+<p data-t="githubSessionActive">Using active session GitHub token (in memory only)</p>
+<button id="change-scan-token" type="button" aria-controls="scan-token-entry" aria-expanded="false" data-t="changeToken">Change token</button>
+<button id="clear-scan-session" type="button" data-t="clearSessionTokens">Clear session tokens</button>
+</div>
 <button id="run-first-scan" type="button" disabled aria-describedby="scan-help" data-t="runScan">Run first scan</button>
 </section>
 </details>

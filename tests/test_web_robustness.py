@@ -154,7 +154,8 @@ const elements = new Map();
 const get = id => {
   assert.match(html, new RegExp(`id="${id}"`));
   if (!elements.has(id)) elements.set(id, Object.assign(new EventTarget(), {
-    value: '', checked: false, hidden: false, setAttribute() {}, focus() {}, querySelectorAll: () => [],
+    value: '', checked: false, hidden: false, attributes: new Map(),
+    setAttribute(name, value) {this.attributes.set(name, value);}, focus() {}, querySelectorAll: () => [],
   }));
   return elements.get(id);
 };
@@ -234,65 +235,133 @@ change('gemini-adopt', 'click');
 assert.equal(adopted, 'Reviewed draft');
 assert.equal(get('gemini-result').hidden, true);
 
-// A fixed endpoint and an allowlisted stable model name must survive untrusted discovery data.
+// All model names here are synthetic catalog fixtures, not availability claims.
+const catalogModel = (name, methods = ['generateContent']) => ({
+  name: `models/${name}`, supportedGenerationMethods: methods,
+});
+const goodDraft = () => Response.json({
+  candidates: [{finishReason: 'STOP', content: {parts: [{text: 'Fallback draft'}]}}],
+});
+const busy = () => get('gemini-controls').attributes.get('aria-busy');
 const attempted = [];
+let pages = 0;
 globalThis.fetch = async (url, opts) => {
   const target = new URL(url);
   assert.equal(target.origin, 'https://generativelanguage.googleapis.com');
   assert.ok(!target.href.includes('fixture-only'));
-  if (!opts.body) return Response.json({models: [
-    'gemini-99.0-pro-preview', '../gemini-99.0-pro', 'gemini-3.2-pro', 'gemini-3.1-flash',
-    'gemini-3.0-flash-lite', 'gemini-2.5-flash',
-  ].map(name => ({name: `models/${name}`, supportedGenerationMethods: ['generateContent']}))});
-  attempted.push(target.pathname.split('/').at(-1));
-  return new Response(null, {status: [404, 503, 404, 503][attempted.length - 1], headers: {'Retry-After': '0'}});
-};
-setKey(); consent(); change('gemini-generate', 'click');
-await until(() => /temporarily unavailable/.test(get('gemini-status').textContent));
-assert.deepEqual(attempted, [
-  'gemini-3.2-pro:generateContent', 'gemini-3.1-flash:generateContent',
-  'gemini-3.1-flash:generateContent', 'gemini-3.0-flash-lite:generateContent',
-]);
-assert.equal(get('review').value, 'Reviewed draft');
-assert.equal(get('gemini-result').hidden, true);
-
-// A persistent generation failure switches models without changing the reviewed text.
-const fallback = [];
-globalThis.fetch = async (url, opts) => {
-  if (!opts.body) return Response.json({models: ['gemini-3.1-flash', 'gemini-2.5-flash', 'gemini-2.0-flash']
-    .map(name => ({name: `models/${name}`, supportedGenerationMethods: ['generateContent']}))});
-  fallback.push(new URL(url).pathname.split('/').at(-1));
-  if (fallback.length <= 2) return new Response(null, {status: 503, headers: {'Retry-After': '0'}});
-  if (fallback.length === 3) return new Response(null, {status: 500});
-  return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: 'Fallback draft'}]}}]});
+  if (!opts.body) {
+    pages++;
+    assert.equal(target.searchParams.get('pageToken'), pages === 1 ? null : `fixture/?&${pages}`);
+    const fixtures = [
+      ['gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-9.0-pro-preview', 'gemini-4-flash-image',
+        'gemini-4-flash-preview-native-audio', '../gemini-4-flash', 'gemini-3.7-pro'],
+      ['gemini-3.8-flash', 'gemini-3.6-flash'],
+      ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-pro'],
+    ];
+    assert.ok(pages <= fixtures.length);
+    return Response.json({models: [...fixtures[pages - 1].map(name => catalogModel(name)),
+      catalogModel('gemini-4.9-flash', ['countTokens'])], nextPageToken: `fixture/?&${pages + 1}`});
+  }
+  assert.equal(busy(), 'true');
+  const model = target.pathname.split('/').at(-1).replace(/:generateContent$/, '');
+  attempted.push(model);
+  const config = JSON.parse(opts.body).generationConfig;
+  if (model === 'gemini-3-flash-preview') assert.deepEqual(config.thinkingConfig, {thinkingLevel: 'minimal'});
+  else assert.equal(config.thinkingConfig, undefined);
+  if (attempted.length < 5) {
+    return new Response('untrusted secret detail', {status: [404, 429, 503, 500][attempted.length - 1],
+      headers: {'Retry-After': '600'}});
+  }
+  return goodDraft();
 };
 setKey(); consent(); change('gemini-generate', 'click');
 await until(() => !get('gemini-result').hidden);
-assert.deepEqual(fallback, [
-  'gemini-3.1-flash:generateContent', 'gemini-3.1-flash:generateContent',
-  'gemini-2.5-flash:generateContent', 'gemini-2.0-flash:generateContent',
+assert.equal(pages, 3);
+assert.deepEqual(attempted, [
+  'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-4-hydrogen',
 ]);
 assert.equal(get('gemini-draft').value, 'Fallback draft');
 assert.equal(get('review').value, 'Reviewed draft');
+assert.equal(busy(), 'false');
+
+// Unlisted or ineligible models must never receive the excerpt, even when no eligible model exists.
+let posts = 0;
+globalThis.fetch = async (url, opts) => {
+  if (opts.body) {posts++; return goodDraft();}
+  return Response.json({models: [
+    catalogModel('gemini-3.8-flash', ['countTokens']), catalogModel('gemini-4-hydrogen', null),
+    catalogModel('gemini-2.5-flash'), catalogModel('gemini-4-flash-image'), catalogModel('gemini-5-flash'),
+    catalogModel('gemini-4-flash\n'), catalogModel('gemini-4-flash/extra'),
+  ]});
+};
+consent(); change('gemini-generate', 'click');
+await until(() => /complete draft/.test(get('gemini-status').textContent));
+assert.equal(posts, 0);
+assert.equal(busy(), 'false');
 
 const denied = [];
 globalThis.fetch = async (url, opts) => {
   denied.push(opts.method);
-  if (!opts.body) return Response.json({models: ['gemini-3.1-flash', 'gemini-2.5-flash']
-    .map(name => ({name: `models/${name}`, supportedGenerationMethods: ['generateContent']}))});
+  if (!opts.body) return Response.json({models: ['gemini-3.1-flash', 'gemini-4-flash']
+    .map(name => catalogModel(name))});
   return new Response('untrusted secret detail', {status: 429});
 };
 setKey(); consent(); change('gemini-generate', 'click');
 await until(() => /quota or rate limit/.test(get('gemini-status').textContent));
 assert.equal(get('review').value, 'Reviewed draft');
-assert.deepEqual(denied, ['GET', 'POST']);
+assert.deepEqual(denied, ['GET', 'POST', 'POST']);
 assert.doesNotMatch(get('gemini-status').textContent, /untrusted secret detail/);
 
-// Simulate the deadline without waiting or making a real Gemini request.
+// A stalled request or response body must release the attempt budget and allow the next model.
 const originalTimer = globalThis.setTimeout;
+const budgets = [];
+globalThis.setTimeout = (fn, delay, ...args) => {
+  if (delay > 100 && delay < 90000) {budgets.push(delay); delay = 0;}
+  return originalTimer(fn, delay, ...args);
+};
+let stalledSignal;
+let streamCanceled = false;
+for (const stallAtBody of [false, true]) {
+  stalledSignal = undefined;
+  globalThis.fetch = async (url, opts) => {
+    if (!opts.body) return Response.json({models: [catalogModel('gemini-3.8-flash'), catalogModel('gemini-4-flash')]});
+    if (!String(url).includes('/gemini-3.8-flash:')) return goodDraft();
+    stalledSignal = opts.signal;
+    if (!stallAtBody) return new Promise(() => {});
+    return new Response(new ReadableStream({cancel() {streamCanceled = true;}}));
+  };
+  consent(); change('gemini-generate', 'click');
+  await until(() => !get('gemini-result').hidden);
+  assert.equal(stalledSignal.aborted, true);
+  assert.equal(busy(), 'false');
+}
+assert.ok(streamCanceled);
+assert.ok(budgets.length >= 4 && budgets.every(delay => delay <= 30000));
+
+// A later discovery timeout must not prevent use of eligible models already returned.
+let laterPageSignal;
+globalThis.fetch = async (url, opts) => {
+  if (opts.body) {
+    assert.match(String(url), /gemini-3\.1-pro-preview:generateContent$/);
+    assert.deepEqual(JSON.parse(opts.body).generationConfig.thinkingConfig, {thinkingLevel: 'low'});
+    return goodDraft();
+  }
+  if (new URL(url).searchParams.has('pageToken')) {
+    laterPageSignal = opts.signal;
+    return new Promise(() => {});
+  }
+  return Response.json({models: [catalogModel('gemini-3.1-pro-preview')], nextPageToken: 'fixture-second-page'});
+};
+consent(); change('gemini-generate', 'click');
+await until(() => !get('gemini-result').hidden);
+assert.ok(laterPageSignal.aborted);
+assert.equal(busy(), 'false');
+globalThis.setTimeout = originalTimer;
+
+// Simulate the total deadline without waiting or making a real Gemini request.
 let usedDeadline;
 globalThis.setTimeout = (fn, delay, ...args) => {
-  if (delay === 60000) { usedDeadline = delay; return originalTimer(fn, 0, ...args); }
+  if (delay === 90000) { usedDeadline = delay; return originalTimer(fn, 0, ...args); }
   return originalTimer(fn, delay, ...args);
 };
 globalThis.fetch = async (url, opts) => new Promise((resolve, reject) => {
@@ -301,7 +370,8 @@ globalThis.fetch = async (url, opts) => new Promise((resolve, reject) => {
 });
 consent(); change('gemini-generate', 'click');
 await until(() => /too long|timed out/.test(get('gemini-status').textContent));
-assert.equal(usedDeadline, 60000);
+assert.equal(usedDeadline, 90000);
+assert.equal(busy(), 'false');
 assert.equal(get('gemini-key').value, '');
 assert.equal(get('gemini-consent').disabled, false, 'the key remains usable after timeout');
 assert.equal(get('gemini-consent').checked, false, 'new request still requires consent');
