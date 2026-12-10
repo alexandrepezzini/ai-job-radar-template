@@ -4,6 +4,7 @@ import { setupPublication } from './profile-publication.mjs';
 import { setupGemini } from './profile-gemini.mjs';
 import {
   buildLinkedInSearch,
+  reviewHeading,
   suggestProfile,
 } from './profile-suggestions.mjs';
 
@@ -14,7 +15,8 @@ const interfaceCopy = {
     privacy: 'Original documents are processed locally in this tab. The optional Gemini draft sends only the excerpt you review and approve. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.',
     filePrompt: 'Choose or drop a file', noFile: 'No file selected', singleFile: 'Drop one file at a time in each box.',
     documentsBadge: 'Text extracted', reviewBadge: 'Review confirmed', exportBadge: 'Ready to download',
-    suggestionsHelp: 'After extraction, suggestions from the redacted text fill only empty fields you have not edited. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.',
+    geminiSessionActive: 'Gemini key available in this tab.', clearGeminiKey: 'Clear Gemini key',
+    suggestionsHelp: 'After extraction, suggestions from the redacted text fill only empty fields. Review the titles and years before exporting. In suggestions, 0 means unknown, not zero experience.',
     linkedinTitle: 'Search for remote jobs on LinkedIn',
     linkedinHelp: 'The search uses only your selected job titles and remote region. LinkedIn receives these terms only when you open the link. No GitHub token is needed.',
     linkedinEmpty: 'Enter at least one valid title to build a search link.', linkedinLink: 'Open LinkedIn search (new tab)',
@@ -25,7 +27,8 @@ const interfaceCopy = {
     privacy: 'Os documentos originais são processados localmente nesta aba. O rascunho opcional do Gemini envia somente o trecho que você revisar e autorizar. Você pode baixar os arquivos revisados sem enviá-los. A publicação dos arquivos revisados em um repositório privado do GitHub é opcional e exige seu consentimento. Ocultar dados não é anonimizar.',
     filePrompt: 'Escolha ou solte um arquivo', noFile: 'Nenhum arquivo selecionado', singleFile: 'Solte apenas um arquivo de cada vez em cada caixa.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisão confirmada', exportBadge: 'Pronto para baixar',
-    suggestionsHelp: 'Após a extração, as sugestões do texto tratado preenchem somente campos vazios que você ainda não editou. Revise os cargos e os anos antes de exportar. Nas sugestões, 0 significa que o tempo é desconhecido, não que você não tem experiência.',
+    geminiSessionActive: 'Chave do Gemini disponível nesta aba.', clearGeminiKey: 'Limpar chave do Gemini',
+    suggestionsHelp: 'Após a extração, as sugestões do texto tratado preenchem somente campos vazios. Revise os cargos e os anos antes de exportar. Nas sugestões, 0 significa que o tempo é desconhecido, não que você não tem experiência.',
     linkedinTitle: 'Busque vagas remotas no LinkedIn',
     linkedinHelp: 'A busca usa apenas os cargos e a região remota selecionados. O LinkedIn só recebe esses termos quando você abre o link. Não é preciso usar um token do GitHub.',
     linkedinEmpty: 'Informe pelo menos um cargo válido para gerar o link de busca.', linkedinLink: 'Abrir LinkedIn para buscar vagas (nova aba)',
@@ -36,7 +39,8 @@ const interfaceCopy = {
     privacy: 'Los documentos originales se procesan localmente en esta pestaña. El borrador opcional de Gemini solo envía el fragmento que revises y autorices. Puedes descargar los archivos revisados sin subirlos. Publicarlos en un repositorio privado de GitHub es opcional y requiere tu consentimiento. Ocultar datos no es anonimizar.',
     filePrompt: 'Elige o suelta un archivo', noFile: 'No se seleccionó ningún archivo', singleFile: 'Suelta un solo archivo a la vez en cada recuadro.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisión confirmada', exportBadge: 'Listo para descargar',
-    suggestionsHelp: 'Después de extraer el texto, las sugerencias del texto tratado solo rellenan campos vacíos que no hayas editado. Revisa los puestos y los años antes de exportar. En las sugerencias, 0 significa que no se conoce la duración, no que te falte experiencia.',
+    geminiSessionActive: 'Clave de Gemini disponible en esta pestaña.', clearGeminiKey: 'Borrar clave de Gemini',
+    suggestionsHelp: 'Después de extraer el texto, las sugerencias del texto tratado solo rellenan campos vacíos. Revisa los puestos y los años antes de exportar. En las sugerencias, 0 significa que no se conoce la duración, no que te falte experiencia.',
     linkedinTitle: 'Busca empleos remotos en LinkedIn',
     linkedinHelp: 'La búsqueda solo usa los puestos y la región remota que elegiste. LinkedIn recibe esos términos únicamente cuando abres el enlace. No necesitas un token de GitHub.',
     linkedinEmpty: 'Ingresa al menos un puesto válido para generar el enlace de búsqueda.', linkedinLink: 'Abrir LinkedIn para buscar empleos (pestaña nueva)',
@@ -127,7 +131,6 @@ let revision = 0;
 let pending = false;
 let ready = false;
 let status = '';
-const editedSuggestions = new Set();
 const fileInputs = ['resume', 'growth'];
 const stepBadges = ['documents', 'review', 'export'];
 
@@ -176,27 +179,54 @@ const reviewTabs = [get('review-tab-edit'), get('review-tab-highlight')];
 let reviewView = 0;
 let metadataRemoved = 0;
 
+/** Render only text and known redaction markers, never document HTML.\n * @param {HTMLElement} preview\n * @param {string} text\n * @returns {number}\n */
+function renderReviewDocument(preview, text) {
+  const fragment = document.createDocumentFragment();
+  const paragraph = [];
+  let count = 0;
+  /** @param {'h3'|'p'} tag @param {string} block */
+  function appendBlock(tag, block) {
+    const node = document.createElement(tag);
+    let last = 0;
+    for (const match of redactionMarkers(block)) {
+      const start = match.index;
+      node.append(document.createTextNode(block.slice(last, start)));
+      const mark = document.createElement('mark');
+      mark.textContent = match[0];
+      node.append(mark);
+      last = start + match[0].length;
+      count++;
+    }
+    node.append(document.createTextNode(block.slice(last)));
+    fragment.append(node);
+  }
+  function flush() {
+    if (paragraph.length) appendBlock('p', paragraph.join('\n'));
+    paragraph.length = 0;
+  }
+  for (const line of text.split('\n')) {
+    const heading = reviewHeading(line);
+    if (heading !== null || !line.trim()) {
+      flush();
+      if (heading !== null) appendBlock('h3', heading);
+    } else {
+      paragraph.push(line);
+    }
+  }
+  flush();
+  preview.replaceChildren(fragment);
+  return count;
+}
+
 function renderReview() {
   const locale = get('locale').value;
   const labels = reviewCopy[locale];
   const number = new Intl.NumberFormat(locale);
   const text = get('review').value;
   const preview = get('review-highlight-text');
-  const fragment = document.createDocumentFragment();
-  let last = 0;
-  let count = 0;
-  for (const match of redactionMarkers(text)) {
-    count++;
-    if (reviewView !== 1) continue;
-    fragment.append(document.createTextNode(text.slice(last, match.index)));
-    const mark = document.createElement('mark');
-    mark.append(document.createTextNode(match[0]));
-    fragment.append(mark);
-    last = match.index + match[0].length;
-  }
-  if (reviewView === 1) fragment.append(document.createTextNode(text.slice(last)));
-  preview.replaceChildren(fragment);
-  get('review-highlight-empty').hidden = Boolean(text);
+  const count = reviewView === 1 ? renderReviewDocument(preview, text) : [...redactionMarkers(text)].length;
+  if (reviewView !== 1) preview.replaceChildren();
+  get('review-highlight-empty').hidden = Boolean(text.trim());
   // Count code points without allocating an array or double-counting surrogate pairs.
   const characters = text.length - (text.match(/[\u{10000}-\u{10ffff}]/gu)?.length ?? 0);
   get('review-metadata-count').textContent = `${labels.metadataCount}: ${number.format(metadataRemoved)}`;
@@ -263,8 +293,9 @@ function renderSearch() {
   get('linkedin-empty').hidden = Boolean(url);
 }
 
+/** @param {string} text Redacted, bounded extraction output. */
 function useSuggestions(text) {
-  const fields = ['titles', 'skills'].filter(id => !editedSuggestions.has(id) && get(id).value === '');
+  const fields = ['titles', 'skills'].filter(id => !get(id).value.trim());
   if (!fields.length) return;
   const {titles, experienceYears} = suggestProfile(text);
   const values = {titles: titles.join(', '), skills: Object.entries(experienceYears).map(([skill, years]) => `${skill}=${years}`).join('\n')};
@@ -461,7 +492,6 @@ for (const id of fileInputs) {
   });
 }
 for (const id of ['review', 'titles', 'region', 'skills', 'channel', 'schedule', 'utc-offset']) get(id).addEventListener('input', () => {
-  if (id === 'titles' || id === 'skills') editedSuggestions.add(id);
   if (id === 'titles' || id === 'region') renderSearch();
   if (id === 'review') renderReview();
   resetReview();
@@ -473,6 +503,7 @@ const geminiSession = {
   set(value) {
     geminiKey = value.trim();
     if (geminiKey.length > 512 || /\s/u.test(geminiKey)) geminiKey = '';
+    get('gemini-session').hidden = !geminiKey;
     publication.resetGeminiOptIn();
   },
 };
@@ -486,12 +517,25 @@ const gemini = setupGemini({
     renderReview();
   },
 });
-function clearSession() {
+function clearGemini() {
   geminiSession.set('');
   gemini.reset();
+}
+function clearSession() {
+  clearGemini();
   publication.clearSession();
 }
-get('clear-session-tokens').addEventListener('click', clearSession);
+get('clear-gemini-key').addEventListener('click', () => {
+  clearGemini();
+  const key = get('gemini-key');
+  (key.disabled ? get('gemini').querySelector('summary') : key).focus();
+});
+for (const id of ['clear-session-tokens', 'clear-secrets-session', 'clear-scan-session']) {
+  get(id).addEventListener('click', () => {
+    clearSession();
+    if (id !== 'clear-session-tokens') get('github-token').focus();
+  });
+}
 window.addEventListener('pagehide', clearSession);
 window.addEventListener('beforeunload', clearSession);
 get('confirmed').addEventListener('change', () => { publication.reset(); updateButtons(); });

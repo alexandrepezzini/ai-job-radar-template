@@ -74,6 +74,28 @@ Example Engineers
 `).titles, []);
 """)
 
+    def test_titles_use_structural_evidence_without_mining_prose(self) -> None:
+        self.run_js(r"""
+assert.deepEqual(suggestProfile(`
+# Experience
+* Support Engineer | 2021-2024
+- Site Reliability Engineer | Example Co
+- Cloud Architect at heart
+- Worked with a Cloud Architect
+Skills
+- Platform Engineer
+`).titles, ['support engineer', 'site reliability engineer']);
+assert.deepEqual(suggestProfile(`
+Support Engineer | [EMAIL_REMOVED]
+Jira=3
+`).titles, ['support engineer']);
+assert.deepEqual(suggestProfile(`
+- Software Engineer | 2020-2023
+Summary
+Platform Engineer | [EMAIL_REMOVED]
+`).titles, []);
+""")
+
     def test_skill_years_are_explicit_unambiguous_and_never_inferred(self) -> None:
         self.run_js(r"""
 const { experienceYears } = suggestProfile(`

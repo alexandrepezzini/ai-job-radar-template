@@ -119,6 +119,17 @@ class BrowserExportTests(unittest.TestCase):
                             page.keyboard.press('Enter')
                             expect(clear_button).to_be_focused()
                             expect(page.locator('#github-token')).to_have_value('')
+                            copy_link_labels = {
+                                'en-US': 'Create a copy on GitHub (new tab)',
+                                'pt-BR': 'Criar uma cópia no GitHub (nova aba)',
+                                'es-MX': 'Crear una copia en GitHub (nueva pestaña)',
+                            }
+                            create = page.get_by_role('link', name=copy_link_labels[locale])
+                            expect(create).to_have_attribute('target', '_blank')
+                            expect(create).to_have_attribute('rel', 'noopener noreferrer')
+                            expect(create).to_have_attribute(
+                                'href', 'https://github.com/alexandrepezzini/ai-job-radar-template/generate',
+                            )
                             token_link = page.locator('#create-token-link')
                             expect(token_link).to_have_attribute(
                                 'href', 'https://github.com/settings/personal-access-tokens')
@@ -201,8 +212,8 @@ class BrowserExportTests(unittest.TestCase):
                             page.locator("#titles").fill("")
                             page.locator("#extract").click()
                             expect(page.locator("#documents-badge")).to_be_visible()
-                            expect(page.locator("#titles")).to_have_value("")
-                            expect(link).to_be_hidden()
+                            expect(page.locator("#titles")).to_have_value("support engineer")
+                            expect(link).to_be_visible()
                     context.close()
                 self.assertEqual(len(theme_backgrounds), 2)
             finally:
@@ -304,8 +315,10 @@ class BrowserExportTests(unittest.TestCase):
         for node in page.select("label[for]"):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
-        self.assertEqual({tag.get('id') for tag in page.select('[role=status]')},
-                         {'status', 'parsed-repository', 'token-copy-status', 'session-token-status'})
+        self.assertEqual(
+            {tag.get('id') for tag in page.select('[role=status]')},
+            {'status', 'parsed-repository', 'token-copy-status', 'session-token-status', 'gemini-session-status'},
+        )
         for control in ("download-profile", "download-resume", "publish", "save-secrets", "run-first-scan"):
             self.assertIsNotNone(page.select_one(f"#{control}[disabled]"))
         token_field = page.select_one('#github-token[type="password"]')
