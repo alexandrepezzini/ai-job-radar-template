@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Prepare your AI Job Radar profile</title>
 <link rel="stylesheet" href="profile.css">
 <script type="module" src="profile.mjs"></script>
@@ -60,6 +60,37 @@
 <button id="publish" type="button" disabled data-t="publish">Publish reviewed files</button>
 </div>
 <p id="publication-status" aria-live="polite" tabindex="-1"></p>
+<section id="notification-secrets" aria-labelledby="secrets-title" hidden>
+<h2 id="secrets-title" data-t="secretsTitle">5. Save notification secrets (optional)</h2>
+<p id="secrets-help" data-t="secretsHelp">These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.</p>
+<fieldset id="telegram-secrets" hidden>
+<legend>Telegram</legend>
+<label for="telegram-token" data-t="telegramToken">Telegram bot token</label>
+<input id="telegram-token" type="password" maxlength="512" autocomplete="off" spellcheck="false">
+<label for="telegram-chat-id" data-t="telegramChatId">Telegram chat ID</label>
+<input id="telegram-chat-id" type="password" maxlength="32" autocomplete="off" spellcheck="false">
+</fieldset>
+<fieldset id="gmail-secrets" hidden>
+<legend>Gmail</legend>
+<label for="gmail-email" data-t="gmailEmail">Gmail address</label>
+<input id="gmail-email" type="password" inputmode="email" maxlength="254" autocomplete="off" spellcheck="false">
+<label for="gmail-app-password" data-t="gmailPassword">Gmail app password</label>
+<input id="gmail-app-password" type="password" maxlength="128" autocomplete="off" spellcheck="false">
+</fieldset>
+<p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write and Metadata: Read.</p>
+<label for="secrets-github-token" data-t="githubToken">Fine-grained GitHub token</label>
+<input id="secrets-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="secrets-token-help">
+<label class="confirm"><input id="secrets-consent" type="checkbox" aria-describedby="secrets-help"><span data-t="secretsConsent">I consent to encrypting and saving the selected channel’s credentials as GitHub Actions secrets in this private repository.</span></label>
+<button id="save-secrets" type="button" disabled data-t="saveSecrets">Save notification secrets</button>
+</section>
+<section id="first-scan" aria-labelledby="scan-title" hidden>
+<h2 id="scan-title" data-t="scanTitle">6. Run your first scan (optional)</h2>
+<p id="scan-help" data-t="scanHelp">This starts a real job scan, which may send matching jobs to your configured channel. It does not change the schedule. Check the Actions tab for progress.</p>
+<p id="scan-token-help" data-t="scanTokenHelp">Use a short-lived fine-grained GitHub token limited to this repository, with Actions: Read and write and Metadata: Read. The field clears after submission.</p>
+<label for="scan-github-token" data-t="githubToken">Fine-grained GitHub token</label>
+<input id="scan-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="scan-token-help">
+<button id="run-first-scan" type="button" disabled aria-describedby="scan-help" data-t="runScan">Run first scan</button>
+</section>
 </details>
 <p id="status" role="status" aria-live="polite" tabindex="-1"></p>
 </main></body>

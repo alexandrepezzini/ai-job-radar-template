@@ -1,4 +1,11 @@
 import { publishProfile, repositoryName, verifyRepository } from './github-publication.mjs';
+import { dispatchFirstScan, saveNotificationSecrets } from './github-provisioning.mjs';
+
+const channelFields = {
+  telegram: ['telegram-token', 'telegram-chat-id'],
+  email: ['gmail-email', 'gmail-app-password'],
+};
+const secretFields = [...Object.values(channelFields).flat(), 'secrets-github-token', 'scan-github-token'];
 
 const copy = {
   'en-US': {
@@ -15,6 +22,23 @@ const copy = {
     verifying: 'Verifying the repository with GitHub…', publishing: 'Publishing the two reviewed files…',
     published: 'Both reviewed files were published in one commit.',
     githubRequest: 'GitHub did not confirm the operation. Check your token and repository settings. If you pressed Publish, check the destination before trying again.',
+    secretsTitle: '5. Save notification secrets (optional)',
+    secretsHelp: 'These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.',
+    secretsTokenHelp: 'Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write, Contents: Read, and Metadata: Read.',
+    telegramChatId: 'Telegram chat ID', telegramToken: 'Telegram bot token',
+    gmailEmail: 'Gmail address', gmailPassword: 'Gmail app password',
+    secretsConsent: 'I consent to encrypting and saving the selected channel’s credentials as GitHub Actions secrets in this private repository.',
+    saveSecrets: 'Save notification secrets', savingSecrets: 'Saving encrypted notification secrets to GitHub…',
+    missingSecrets: 'Enter both credentials for the selected notification channel.',
+    secretsSaved: 'Both notification secrets were saved. No scan has been started.',
+    secretsFailed: 'GitHub could not confirm both secrets. One or both may already have changed. Check the repository’s Actions secrets before trying again. The first scan is blocked.',
+    scanTitle: '6. Run your first scan (optional)',
+    scanHelp: 'This starts a real job scan, which may send matching jobs to your configured channel. It does not change the schedule. Check the Actions tab for progress.',
+    scanTokenHelp: 'Use a short-lived fine-grained GitHub token limited to this repository, with Actions: Read and write, Contents: Read, and Metadata: Read. The field clears after submission.',
+    runScan: 'Run first scan', dispatching: 'Requesting the first scan from GitHub…',
+    scanQueued: 'GitHub accepted the first scan request. Check the Actions tab to see whether it finishes successfully.',
+    scanFailed: 'GitHub did not confirm the scan request. Check the Actions tab before trying again to avoid duplicate runs.',
+    setupTargetChanged: 'The private destination, default branch or published revision could not be confirmed. Verify the repository and publish the reviewed files again.',
   },
   'pt-BR': {
     publishTitle: '4. Publique em um repositório privado do GitHub (opcional)',
@@ -30,6 +54,23 @@ const copy = {
     verifying: 'Verificando o repositório no GitHub…', publishing: 'Publicando os dois arquivos revisados…',
     published: 'Os dois arquivos revisados foram publicados em um único commit.',
     githubRequest: 'O GitHub não confirmou a operação. Confira o token e as configurações. Se clicou em Publicar, confira o destino antes de tentar novamente.',
+    secretsTitle: '5. Salve os segredos de notificação (opcional)',
+    secretsHelp: 'Estes valores são criptografados no navegador e salvos como segredos do Actions no repositório privado indicado acima. Os segredos existentes deste canal podem ser substituídos. Nenhuma mensagem de teste é enviada. Os campos são limpos ao enviar.',
+    secretsTokenHelp: 'Use um token granular do GitHub de curta duração, limitado a este repositório, com Secrets: Read and write, Contents: Read e Metadata: Read.',
+    telegramChatId: 'ID do chat do Telegram', telegramToken: 'Token do bot do Telegram',
+    gmailEmail: 'Endereço do Gmail', gmailPassword: 'Senha de app do Gmail',
+    secretsConsent: 'Autorizo criptografar e salvar as credenciais do canal selecionado como segredos do GitHub Actions neste repositório privado.',
+    saveSecrets: 'Salvar segredos de notificação', savingSecrets: 'Salvando segredos de notificação criptografados no GitHub…',
+    missingSecrets: 'Informe as duas credenciais do canal de notificação selecionado.',
+    secretsSaved: 'Os dois segredos de notificação foram salvos. Nenhuma busca foi iniciada.',
+    secretsFailed: 'O GitHub não confirmou os dois segredos. Um ou ambos podem já ter mudado. Confira os segredos do Actions no repositório antes de tentar novamente. A primeira busca está bloqueada.',
+    scanTitle: '6. Execute sua primeira busca (opcional)',
+    scanHelp: 'Esta ação inicia uma busca real de vagas e pode enviar vagas compatíveis ao canal configurado. O agendamento não muda. Acompanhe o progresso na aba Actions.',
+    scanTokenHelp: 'Use um token granular do GitHub de curta duração, limitado a este repositório, com Actions: Read and write, Contents: Read e Metadata: Read. O campo é limpo ao enviar.',
+    runScan: 'Executar primeira busca', dispatching: 'Solicitando a primeira busca no GitHub…',
+    scanQueued: 'O GitHub aceitou a solicitação da primeira busca. Confira na aba Actions se a execução foi concluída com sucesso.',
+    scanFailed: 'O GitHub não confirmou a solicitação de busca. Confira a aba Actions antes de tentar novamente para evitar execuções duplicadas.',
+    setupTargetChanged: 'Não foi possível confirmar o destino privado, a branch padrão ou a revisão publicada. Verifique o repositório e publique os arquivos revisados novamente.',
   },
   'es-MX': {
     publishTitle: '4. Publica en un repositorio privado de GitHub (opcional)',
@@ -45,6 +86,23 @@ const copy = {
     verifying: 'Verificando el repositorio en GitHub…', publishing: 'Publicando los dos archivos revisados…',
     published: 'Los dos archivos revisados se publicaron en un solo commit.',
     githubRequest: 'GitHub no confirmó la operación. Revisa el token y la configuración. Si hiciste clic en Publicar, revisa el destino antes de intentarlo de nuevo.',
+    secretsTitle: '5. Guarda los secretos de notificación (opcional)',
+    secretsHelp: 'Estos valores se cifran en tu navegador y se guardan como secretos de Actions en el repositorio privado indicado arriba. Los secretos existentes de este canal se pueden reemplazar. No se envía un mensaje de prueba. Los campos se limpian al enviar.',
+    secretsTokenHelp: 'Usa un token granular de GitHub de corta duración, limitado a este repositorio, con Secrets: Read and write, Contents: Read y Metadata: Read.',
+    telegramChatId: 'ID del chat de Telegram', telegramToken: 'Token del bot de Telegram',
+    gmailEmail: 'Dirección de Gmail', gmailPassword: 'Contraseña de aplicación de Gmail',
+    secretsConsent: 'Autorizo cifrar y guardar las credenciales del canal seleccionado como secretos de GitHub Actions en este repositorio privado.',
+    saveSecrets: 'Guardar secretos de notificación', savingSecrets: 'Guardando secretos de notificación cifrados en GitHub…',
+    missingSecrets: 'Ingresa las dos credenciales del canal de notificación seleccionado.',
+    secretsSaved: 'Se guardaron ambos secretos de notificación. No se ha iniciado ninguna búsqueda.',
+    secretsFailed: 'GitHub no confirmó ambos secretos. Es posible que uno o ambos ya hayan cambiado. Revisa los secretos de Actions del repositorio antes de volver a intentarlo. La primera búsqueda está bloqueada.',
+    scanTitle: '6. Ejecuta tu primera búsqueda (opcional)',
+    scanHelp: 'Esta acción inicia una búsqueda real de empleos y puede enviar coincidencias al canal configurado. No cambia la programación. Consulta el progreso en la pestaña Actions.',
+    scanTokenHelp: 'Usa un token granular de GitHub de corta duración, limitado a este repositorio, con Actions: Read and write, Contents: Read y Metadata: Read. El campo se limpia al enviar.',
+    runScan: 'Ejecutar primera búsqueda', dispatching: 'Solicitando la primera búsqueda a GitHub…',
+    scanQueued: 'GitHub aceptó la solicitud de la primera búsqueda. Consulta la pestaña Actions para saber si termina correctamente.',
+    scanFailed: 'GitHub no confirmó la solicitud de búsqueda. Revisa la pestaña Actions antes de volver a intentarlo para evitar ejecuciones duplicadas.',
+    setupTargetChanged: 'No se pudo confirmar el destino privado, la rama predeterminada o la revisión publicada. Verifica el repositorio y vuelve a publicar los archivos revisados.',
   },
 };
 
@@ -55,51 +113,115 @@ export function setupPublication({get, reviewed, files}) {
   const verified = get('verified-destination');
   const consent = get('publish-consent');
   const status = get('publication-status');
+  const secretsSection = get('notification-secrets');
+  const secretsConsent = get('secrets-consent');
+  const scanSection = get('first-scan');
   let destination = null;
+  let published = null;
+  let secretsSaved = false;
+  let scanRequested = false;
   let busy = false;
+  let revision = 0;
   let message = '';
+
+  function canProvision() {
+    return published && reviewed() && published.target.name === repo.value.trim();
+  }
 
   function render() {
     const text = copy[get('locale').value];
     get('publication').querySelectorAll('[data-t]').forEach(node => { node.textContent = text[node.dataset.t]; });
-    controls.setAttribute('aria-busy', String(busy));
-    verified.hidden = !destination;
-    verified.textContent = destination ? `${text.verified} ${destination.name} (${destination.branch})` : '';
+    const target = published?.target ?? destination;
+    const showSecrets = Boolean(canProvision() && !secretsSaved);
+    const showScan = Boolean(canProvision() && secretsSaved && !scanRequested);
+    for (const area of [controls, secretsSection, scanSection]) area.setAttribute('aria-busy', String(busy));
+    verified.hidden = !target;
+    verified.textContent = target ? `${text.verified} ${target.name} (${target.branch})` : '';
     get('publish').disabled = !(destination && !busy && reviewed() && consent.checked);
     get('verify-repo').disabled = busy;
     consent.disabled = busy || !destination;
     repo.disabled = field.disabled = busy;
-    status.textContent = message ? text[message] : '';
+    secretsSection.hidden = !showSecrets;
+    scanSection.hidden = !showScan;
+    get('telegram-secrets').hidden = !showSecrets || published?.channel !== 'telegram';
+    get('gmail-secrets').hidden = !showSecrets || published?.channel !== 'email';
+    for (const id of secretFields) {
+      get(id).disabled = busy || !(id === 'scan-github-token' ? showScan : showSecrets &&
+        (id === 'secrets-github-token' || channelFields[published.channel].includes(id)));
+    }
+    secretsConsent.disabled = busy || !showSecrets;
+    get('save-secrets').disabled = busy || !showSecrets || !secretsConsent.checked;
+    get('run-first-scan').disabled = busy || !showScan;
+    const announcement = message ? text[message] : '';
+    if (status.textContent !== announcement) status.textContent = announcement;
   }
+
+  function clearSecretInputs() {
+    for (const id of secretFields) get(id).value = '';
+    secretsConsent.checked = false;
+  }
+
   function reset() {
+    revision++;
+    published = null;
+    secretsSaved = scanRequested = false;
     consent.checked = false;
-    if (!busy) message = '';
+    field.value = '';
+    clearSecretInputs();
+    message = '';
     render();
   }
-  repo.addEventListener('input', () => { destination = null; field.value = ''; reset(); });
+  repo.addEventListener('input', () => { destination = null; reset(); });
   consent.addEventListener('change', render);
+  secretsConsent.addEventListener('change', render);
+
   function failure(error) {
     const code = error?.message;
     message = ['invalidRepo', 'privateRequired', 'targetChanged', 'missingToken'].includes(code) ? code : 'githubRequest';
   }
-  get('verify-repo').addEventListener('click', async () => {
-    if (busy) return;
-    destination = null;
-    consent.checked = false;
-    const credential = field.value.trim();
-    field.value = '';
+
+  function setupFailure(error, fallback) {
+    if (['targetChanged', 'privateRequired', 'invalidRepo'].includes(error?.message)) {
+      reset();
+      message = 'setupTargetChanged';
+    } else {
+      message = fallback;
+    }
+  }
+
+  async function run(pendingMessage, work, onSuccess, onFailure, focus = status) {
+    const action = revision;
     busy = true;
-    message = 'verifying';
+    message = pendingMessage;
     render();
     try {
+      const result = await work();
+      if (action === revision) onSuccess(result);
+    } catch (error) {
+      if (action === revision) onFailure(error);
+    } finally {
+      busy = false;
+      render();
+      if (action === revision || message === 'setupTargetChanged') focus.focus();
+    }
+  }
+
+  get('verify-repo').addEventListener('click', () => {
+    if (busy) return;
+    const credential = field.value.trim();
+    destination = null;
+    reset();
+    return run('verifying', () => {
       const name = repositoryName(repo.value);
       if (!credential) throw new Error('missingToken');
-      destination = await verifyRepository(name, credential);
+      return verifyRepository(name, credential);
+    }, target => {
+      destination = target;
       message = '';
-    } catch (error) { failure(error); }
-    finally { busy = false; render(); field.focus(); }
+    }, failure, field);
   });
-  get('publish').addEventListener('click', async () => {
+
+  get('publish').addEventListener('click', () => {
     if (!destination || busy || !reviewed() || !consent.checked) return;
     const credential = field.value.trim();
     field.value = '';
@@ -108,17 +230,48 @@ export function setupPublication({get, reviewed, files}) {
     if (!snapshot) { get('status').focus(); return; }
     const target = destination;
     destination = null;
-    consent.checked = false;
-    busy = true;
-    message = 'publishing';
-    render();
-    try {
-      await publishProfile(target, credential, snapshot.profile, snapshot.resume);
+    reset();
+    return run('publishing', () => publishProfile(target, credential, snapshot.profile, snapshot.resume), commit => {
+      if (typeof commit !== 'string' || !/^[a-f0-9]{40}$/i.test(commit)) throw new Error('githubRequest');
+      const channel = JSON.parse(snapshot.profile).notification_channel;
+      if (Object.hasOwn(channelFields, channel)) published = {target: {...target, commit}, channel};
       message = 'published';
-    } catch (error) { failure(error); }
-    finally { busy = false; render(); status.focus(); }
+    }, failure);
   });
-  addEventListener('pagehide', () => { field.value = ''; destination = null; reset(); });
+
+  get('save-secrets').addEventListener('click', () => {
+    if (busy || !canProvision() || secretsSaved || !secretsConsent.checked) return;
+    const {target, channel} = published;
+    const [identifier, secret] = channelFields[channel].map(id => get(id).value.trim());
+    const tokenField = get('secrets-github-token');
+    const credential = tokenField.value.trim();
+    clearSecretInputs();
+    if (!credential || !identifier || !secret) {
+      message = credential ? 'missingSecrets' : 'missingToken';
+      render();
+      (credential ? get(channelFields[channel][0]) : tokenField).focus();
+      return;
+    }
+    return run('savingSecrets', () => saveNotificationSecrets(target, credential, channel, identifier, secret), result => {
+      secretsSaved = result?.saved === true && Array.isArray(result.failures) && result.failures.length === 0;
+      message = secretsSaved ? 'secretsSaved' : 'secretsFailed';
+    }, error => setupFailure(error, 'secretsFailed'));
+  });
+
+  get('run-first-scan').addEventListener('click', () => {
+    if (busy || !canProvision() || !secretsSaved || scanRequested) return;
+    const {target} = published;
+    const tokenField = get('scan-github-token');
+    const credential = tokenField.value.trim();
+    tokenField.value = '';
+    if (!credential) { message = 'missingToken'; render(); tokenField.focus(); return; }
+    return run('dispatching', () => dispatchFirstScan(target, credential), () => {
+      scanRequested = true;
+      message = 'scanQueued';
+    }, error => setupFailure(error, 'scanFailed'));
+  });
+
+  addEventListener('pagehide', () => { destination = null; reset(); });
   render();
   return {render, reset};
 }

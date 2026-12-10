@@ -10,6 +10,7 @@ input:not([type=checkbox]),textarea{width:100%;min-width:0;display:block}
 textarea{resize:vertical}
 button{padding:.45rem .8rem;border:2px solid #2050a1;color:#194788;font-weight:600;white-space:normal;overflow-wrap:anywhere}
 button:disabled{opacity:.6}
+fieldset{min-width:0;margin:0;border:1px solid #bac5d8;border-radius:.3rem}
 .confirm{display:flex;align-items:flex-start;gap:.65rem}
 .confirm input{flex:0 0 24px;min-height:24px}
 :focus-visible{outline:3px solid #6928a0;outline-offset:3px}

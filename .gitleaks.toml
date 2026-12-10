@@ -1,0 +1,20 @@
+[extend]
+useDefault = true
+
+# Five public symbol pairs in the unmodified, checksum-verified 0.8.4 wrapper.
+# Require both the exact versioned path and the exact matched symbol pair.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Verified libsodium 0.8.4 public symbol pairs, not credentials"
+condition = "AND"
+regexTarget = "match"
+paths = ['^docs/vendor/libsodium-0\.8\.4/libsodium-wrappers\.js$']
+regexes = [
+  '^crypto_aead_aegis128l_keygen","crypto_aead_aegis256_decrypt"$',
+  '^crypto_aead_aegis256_keygen","crypto_aead_chacha20poly1305_decrypt"$',
+  '^crypto_aead_chacha20poly1305_ietf_keygen","crypto_aead_chacha20poly1305_keygen"$',
+  '^crypto_kdf_KEYBYTES","crypto_kdf_blake2b_BYTES_MAX"$',
+  '^crypto_kdf_hkdf_sha256_KEYBYTES","crypto_kdf_hkdf_sha512_BYTES_MAX"$',
+]
