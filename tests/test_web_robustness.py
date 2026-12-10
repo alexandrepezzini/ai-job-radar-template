@@ -288,6 +288,25 @@ assert.equal(get('review').value, 'Reviewed draft');
 assert.deepEqual(denied, ['GET', 'POST']);
 assert.doesNotMatch(get('gemini-status').textContent, /untrusted secret detail/);
 
+// Simulate the deadline without waiting or making a real Gemini request.
+const originalTimer = globalThis.setTimeout;
+let usedDeadline;
+globalThis.setTimeout = (fn, delay, ...args) => {
+  if (delay === 60000) { usedDeadline = delay; return originalTimer(fn, 0, ...args); }
+  return originalTimer(fn, delay, ...args);
+};
+globalThis.fetch = async (url, opts) => new Promise((resolve, reject) => {
+  assert.equal(opts.headers['x-goog-api-key'], 'fixture-only');
+  opts.signal.addEventListener('abort', () => reject(opts.signal.reason), {once: true});
+});
+consent(); change('gemini-generate', 'click');
+await until(() => /too long|timed out/.test(get('gemini-status').textContent));
+assert.equal(usedDeadline, 60000);
+assert.equal(get('gemini-key').value, '');
+assert.equal(get('gemini-consent').disabled, false, 'the key remains usable after timeout');
+assert.equal(get('gemini-consent').checked, false, 'new request still requires consent');
+globalThis.setTimeout = originalTimer;
+
 let requested = 0;
 globalThis.fetch = async () => {
   requested++;

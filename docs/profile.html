@@ -76,13 +76,13 @@
 </section>
 <details class="card" id="gemini">
 <summary data-gemini="title">Draft a résumé with Google Gemini (optional)</summary>
-<p id="gemini-help" class="note" data-gemini="help">Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. This page does not store them for Gemini or enable scheduled AI use.</p>
+<p id="gemini-help" class="note" data-gemini="help">Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. Generating a draft does not enable scheduled AI use. Saving the key for weekly audits requires a separate opt-in in Step 5.</p>
 <div id="gemini-controls" aria-busy="false">
 <label for="gemini-source" data-gemini="source">Exact excerpt to send (up to 12,000 characters)</label>
 <textarea id="gemini-source" rows="6" readonly aria-describedby="gemini-help"></textarea>
 <label for="gemini-key" data-gemini="key">Gemini API key</label>
 <input id="gemini-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="gemini-key-help" disabled>
-<p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit.</p>
+<p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.</p>
 <label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
 <button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
 </div>
@@ -107,11 +107,20 @@
 </div>
 <p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and notification secrets there.</p>
 </section>
+<div class="card" id="session-credentials" hidden>
+<p id="session-token-status" role="status"></p>
+<button id="clear-session-tokens" type="button" data-t="clearSessionTokens">Clear session tokens</button>
+</div>
 <details class="card" id="publication">
 <summary data-t="publishGroup">4 to 6. Set up your private GitHub repository (optional)</summary>
-<p id="combined-token-help" class="note" data-t="combinedTokenHelp">Use one short-lived fine-grained token limited to this private repository with Contents, Secrets, and Actions: Read and write, plus Metadata: Read, or use three separate tokens with just the permissions listed for each step. If using the same token, enter it again manually for every action that needs it, including after verification. The page clears token fields after submission and does not carry tokens between actions.</p>
-<section class="subcard token-checklist" aria-labelledby="token-checklist-title">
-<h2 id="token-checklist-title" data-t="tokenChecklistTitle">Token checklist for Steps 4 to 6</h2>
+<p id="combined-token-help" class="note" data-t="combinedTokenHelp">Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab. To use different permissions for a later step, enter a replacement token there.</p>
+<section class="subcard" aria-labelledby="publication-title">
+<h2 id="publication-title" data-t="publishTitle">4. Publish to a private GitHub repository (optional)</h2>
+<div id="publish-controls" aria-busy="false">
+<label for="github-repo" data-t="repoInput">Private GitHub repository URL or owner/repo</label>
+<input id="github-repo" maxlength="164" autocomplete="off" spellcheck="false" aria-describedby="parsed-repository">
+<section class="token-checklist" aria-labelledby="token-checklist-title">
+<h3 id="token-checklist-title" data-t="tokenChecklistTitle">Token checklist for Steps 4 to 6</h3>
 <a id="create-token-link" href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer" data-t="openTokenPage">Open GitHub fine-grained token page (new tab)</a>
 <ol>
 <li><strong data-t="tokenNameLabel">Token name:</strong> <code id="setup-token-name">ai-job-radar-setup</code>
@@ -132,15 +141,10 @@
 <p data-t="tokenAfterSetup">Once setup is complete, GitHub Actions keeps running even after this token expires or is revoked. Scheduled runs use GitHub’s own GITHUB_TOKEN and the repository secrets you saved.</p>
 <p id="token-copy-status" role="status" aria-live="polite"></p>
 </section>
-<section class="subcard" aria-labelledby="publication-title">
-<h2 id="publication-title" data-t="publishTitle">4. Publish to a private GitHub repository (optional)</h2>
-<div id="publish-controls" aria-busy="false">
-<label for="github-repo" data-t="repoInput">Private GitHub repository URL or owner/repo</label>
-<input id="github-repo" maxlength="164" autocomplete="off" spellcheck="false" aria-describedby="parsed-repository">
 <p id="parsed-repository" role="status" hidden></p>
 <label for="github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="token-help token-verify-help cron-help">
-<p id="token-help" data-t="tokenHelp">To publish the reviewed files, select only your private copy under Repository access. Under Repository permissions, set Contents: Read and write and keep Metadata: Read. No Secrets or Actions permission is needed for this step. Use a short-lived token and enter it again after verification.</p>
+<p id="token-help" data-t="tokenHelp">To publish the reviewed files, select only your private copy under Repository access. Under Repository permissions, set Contents: Read and write and keep Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.</p>
 <p id="token-verify-help" data-t="tokenVerifyHelp">If you only want to verify the private repository, Metadata: Read is enough.</p>
 <button id="verify-repo" type="button" data-t="verify">Verify private repository</button>
 <p id="verified-destination" hidden></p>
@@ -174,6 +178,12 @@
 <label for="secrets-github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="secrets-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="secrets-token-help">
 <label class="confirm"><input id="secrets-consent" type="checkbox" aria-describedby="secrets-help"><span data-t="secretsConsent">I consent to encrypting and saving the selected channel’s credentials as GitHub Actions secrets in this private repository.</span></label>
+<label class="confirm"><input id="save-gemini-key" type="checkbox" aria-describedby="gemini-secret-help"><span data-t="saveGeminiKey">Also save my session Gemini API key as GEMINI_API_KEY for weekly AI audits</span></label>
+<p id="gemini-secret-help" data-t="geminiSecretHelp">Optional. This encrypts and saves the key in this private repository, replacing any existing GEMINI_API_KEY. Clearing this tab does not delete saved secrets. Remove the secret in GitHub or revoke the key in Google to stop using it.</p>
+<div id="setup-gemini-field" hidden>
+<label for="setup-gemini-key" data-t="setupGeminiKey">Gemini API key for weekly audits</label>
+<input id="setup-gemini-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="gemini-secret-help" disabled>
+</div>
 <button id="save-secrets" type="button" disabled data-t="saveSecrets">Save notification secrets</button>
 </section>
 <section class="subcard" id="first-scan" aria-labelledby="scan-title" hidden>

@@ -36,9 +36,9 @@ class BrowserExportTests(unittest.TestCase):
         from playwright.sync_api import expect, sync_playwright
 
         expected = {
-            "en-US": ("0 means unknown", "Open LinkedIn", "enter it again"),
-            "pt-BR": ("0 significa que", "Abrir LinkedIn", "digite-o novamente"),
-            "es-MX": ("0 significa que", "Abrir LinkedIn", "vuelve a ingresarlo"),
+            "en-US": ("0 means unknown", "Open LinkedIn", "only in this tab"),
+            "pt-BR": ("0 significa que", "Abrir LinkedIn", "apenas nesta aba"),
+            "es-MX": ("0 significa que", "Abrir LinkedIn", "en esta pestaña"),
         }
         axe = (DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text()
         with sync_playwright() as pw:
@@ -104,6 +104,20 @@ class BrowserExportTests(unittest.TestCase):
                             self.assertIn("noreferrer", (link.get_attribute("rel") or "").split())
                             page.locator("#publication summary").click()
                             expect(page.locator("#combined-token-help")).to_contain_text(reentry)
+                            expect(page.locator('#github-repo + .token-checklist')).to_be_visible()
+                            clear_label = {
+                                'en-US': 'Clear session tokens', 'pt-BR': 'Limpar tokens da sessão',
+                                'es-MX': 'Borrar los tokens de la sesión',
+                            }[locale]
+                            clear_button = page.get_by_role('button', name=clear_label)
+                            expect(clear_button).to_be_hidden()
+                            page.locator('#github-token').fill('synthetic-token')
+                            expect(clear_button).to_be_visible()
+                            clear_button.focus()
+                            expect(clear_button).to_be_focused()
+                            page.keyboard.press('Enter')
+                            expect(clear_button).to_be_focused()
+                            expect(page.locator('#github-token')).to_have_value('')
                             token_link = page.locator('#create-token-link')
                             expect(token_link).to_have_attribute(
                                 'href', 'https://github.com/settings/personal-access-tokens')
@@ -201,7 +215,7 @@ class BrowserExportTests(unittest.TestCase):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
         self.assertEqual({tag.get('id') for tag in page.select('[role=status]')},
-                         {'status', 'parsed-repository', 'token-copy-status'})
+                         {'status', 'parsed-repository', 'token-copy-status', 'session-token-status'})
         for control in ("download-profile", "download-resume", "publish", "save-secrets", "run-first-scan"):
             self.assertIsNotNone(page.select_one(f"#{control}[disabled]"))
         token_field = page.select_one('#github-token[type="password"]')

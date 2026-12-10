@@ -136,6 +136,42 @@ const scheduleCopy = {
     scheduleUnavailable: 'No se pudo actualizar de forma segura la programación existente. No se publicaron los archivos del perfil.'},
 };
 
+const sessionCopy = {
+  'en-US': {
+    combinedTokenHelp: 'Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab. To use different permissions for a later step, enter a replacement token there.',
+    tokenHelp: 'Publication needs Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.',
+    githubSessionActive: 'GitHub token available in this tab.', geminiSessionActive: 'Gemini key available in this tab.',
+    clearSessionTokens: 'Clear session tokens',
+    saveGeminiKey: 'Also save my session Gemini API key as GEMINI_API_KEY for weekly AI audits',
+    setupGeminiKey: 'Gemini API key for weekly audits', missingGeminiKey: 'Enter a Gemini API key or uncheck the optional setting.',
+    geminiSecretHelp: 'Optional. This encrypts and saves the key in this private repository, replacing any existing GEMINI_API_KEY. Clearing this tab does not delete saved secrets. Remove the secret in GitHub or revoke the key in Google to stop using it.',
+    secretsSaved: 'The selected secrets were saved. No scan has been started.',
+    secretsFailed: 'GitHub did not confirm all selected secrets. Some may already have changed. Check the repository’s Actions secrets. The first scan is blocked.',
+  },
+  'pt-BR': {
+    combinedTokenHelp: 'Use um token de curta duração limitado a este repositório privado. O assistente o reutiliza apenas nesta aba. Se precisar de outras permissões numa etapa posterior, informe outro token nessa etapa.',
+    tokenHelp: 'A publicação exige Contents: Read and write e Metadata: Read. Esta etapa não precisa de Secrets ou Actions. Após a verificação, o mesmo token fica disponível nesta aba.',
+    githubSessionActive: 'Token do GitHub disponível nesta aba.', geminiSessionActive: 'Chave do Gemini disponível nesta aba.',
+    clearSessionTokens: 'Limpar tokens da sessão',
+    saveGeminiKey: 'Também salvar minha chave do Gemini da sessão como GEMINI_API_KEY para auditorias semanais com IA',
+    setupGeminiKey: 'Chave da API do Gemini para auditorias semanais', missingGeminiKey: 'Informe a chave da API do Gemini ou desmarque a opção.',
+    geminiSecretHelp: 'Opcional. A chave é criptografada e salva neste repositório privado, substituindo qualquer GEMINI_API_KEY existente. Limpar a aba não apaga os secrets salvos. Remova o secret no GitHub ou revogue a chave no Google para deixar de usá-la.',
+    secretsSaved: 'Os segredos selecionados foram salvos. Nenhuma busca foi iniciada.',
+    secretsFailed: 'O GitHub não confirmou todos os segredos selecionados. Alguns já podem ter mudado. Confira os segredos do Actions no repositório. A primeira busca está bloqueada.',
+  },
+  'es-MX': {
+    combinedTokenHelp: 'Usa un token de corta duración limitado a este repositorio privado. El asistente solo lo reutiliza en esta pestaña. Si necesitas otros permisos en un paso posterior, ingresa otro token en ese paso.',
+    tokenHelp: 'La publicación requiere Contents: Read and write y Metadata: Read. Este paso no necesita permisos de Secrets ni Actions. Tras la verificación, el mismo token queda disponible en esta pestaña.',
+    githubSessionActive: 'Token de GitHub disponible en esta pestaña.', geminiSessionActive: 'Clave de Gemini disponible en esta pestaña.',
+    clearSessionTokens: 'Borrar los tokens de la sesión',
+    saveGeminiKey: 'Guardar también mi clave de Gemini de la sesión como GEMINI_API_KEY para auditorías semanales con IA',
+    setupGeminiKey: 'Clave de la API de Gemini para auditorías semanales', missingGeminiKey: 'Ingresa una clave de la API de Gemini o desmarca la opción.',
+    geminiSecretHelp: 'Opcional. La clave se cifra y se guarda en este repositorio privado, reemplazando cualquier GEMINI_API_KEY existente. Borrar los tokens de esta pestaña no elimina los secretos guardados. Elimina el secreto en GitHub o revoca la clave en Google para dejar de usarla.',
+    secretsSaved: 'Se guardaron los secretos seleccionados. No se inició ninguna búsqueda.',
+    secretsFailed: 'GitHub no confirmó todos los secretos seleccionados. Es posible que algunos ya hayan cambiado. Revisa los secretos de Actions del repositorio. La primera búsqueda está bloqueada.',
+  },
+};
+
 const tokenChecklistCopy = {
   'en-US': {
     tokenChecklistTitle: 'Token checklist for Steps 4 to 6',
@@ -181,7 +217,26 @@ const tokenChecklistCopy = {
   },
 };
 
-export function setupPublication({get, reviewed, files}) {
+export function setupPublication({get, reviewed, files, geminiSession}) {
+  let githubToken = '';
+  let actionController;
+  const githubFields = ['github-token', 'secrets-github-token', 'scan-github-token'].map(get);
+  function readCredential(field) {
+    if (field.value) githubToken = field.value.trim();
+    for (const input of githubFields) input.value = '';
+    return githubToken;
+  }
+  const saveGemini = get('save-gemini-key');
+  const setupGeminiKey = get('setup-gemini-key');
+  for (const input of githubFields) input.addEventListener('input', () => {
+    githubToken = input.value.trim();
+    for (const other of githubFields) if (other !== input) other.value = '';
+    render();
+  });
+  saveGemini.addEventListener('change', () => { setupGeminiKey.value = ''; render(); });
+  get('clear-session-tokens').addEventListener('focusout', () => {
+    if (!githubToken && !geminiSession.get()) get('session-credentials').hidden = true;
+  });
   const controls = get('publish-controls');
   const field = get('github-token');
   const repo = get('github-repo');
@@ -245,7 +300,7 @@ export function setupPublication({get, reviewed, files}) {
 
   function render() {
     const locale = get('locale').value;
-    const text = {...copy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...tokenChecklistCopy[locale]};
+    const text = {...copy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...tokenChecklistCopy[locale], ...sessionCopy[locale]};
     const name = parsedRepository();
     const repoName = get('token-repo-name');
     const repositoryDisplay = name ? name.split('/')[1] : '<your-private-repo>';
@@ -286,6 +341,7 @@ export function setupPublication({get, reviewed, files}) {
     secretsConsent.disabled = busy || !showSecrets;
     get('save-secrets').disabled = busy || !showSecrets || !secretsConsent.checked;
     get('run-first-scan').disabled = busy || !showScan;
+    renderCredentialStatus(text, showSecrets);
     const announcement = message ? text[message] : '';
     if (status.textContent !== announcement) status.textContent = announcement;
   }
@@ -293,6 +349,30 @@ export function setupPublication({get, reviewed, files}) {
   function clearSecretInputs() {
     for (const id of secretFields) get(id).value = '';
     secretsConsent.checked = false;
+    saveGemini.checked = false;
+    setupGeminiKey.value = '';
+  }
+
+  function renderCredentialStatus(text, showSecrets) {
+    const hasGemini = Boolean(geminiSession.get());
+    const sessionStatus = get('session-token-status');
+    const announcement = [githubToken && text.githubSessionActive, hasGemini && text.geminiSessionActive]
+      .filter(Boolean).join(' ');
+    if (sessionStatus.textContent !== announcement) sessionStatus.textContent = announcement;
+    get('clear-session-tokens').textContent = text.clearSessionTokens;
+    // Keep an activated Clear button visible until focus leaves it.
+    get('session-credentials').hidden = !announcement && document.activeElement !== get('clear-session-tokens');
+    saveGemini.disabled = busy || !showSecrets;
+    get('setup-gemini-field').hidden = !showSecrets || !saveGemini.checked || hasGemini;
+    if (get('setup-gemini-field').hidden) setupGeminiKey.value = '';
+    setupGeminiKey.disabled = busy || get('setup-gemini-field').hidden;
+  }
+
+  function clearSession() {
+    githubToken = '';
+    actionController?.abort();
+    destination = null;
+    reset();
   }
 
   function reset() {
@@ -306,7 +386,8 @@ export function setupPublication({get, reviewed, files}) {
     message = '';
     render();
   }
-  repo.addEventListener('input', () => { destination = null; reset(); });
+  // Never reuse a token implicitly after the repository input changes.
+  repo.addEventListener('input', clearSession);
   consent.addEventListener('change', render);
   secretsConsent.addEventListener('change', render);
 
@@ -326,15 +407,18 @@ export function setupPublication({get, reviewed, files}) {
 
   async function run(pendingMessage, work, onSuccess, onFailure, focus = status) {
     const action = revision;
+    const controller = new AbortController();
+    actionController = controller;
     busy = true;
     message = pendingMessage;
     render();
     try {
-      const result = await work();
+      const result = await work(controller.signal);
       if (action === revision) onSuccess(result);
     } catch (error) {
       if (action === revision) onFailure(error);
     } finally {
+      actionController = undefined;
       busy = false;
       render();
       if (action === revision || message === 'setupTargetChanged') focus.focus();
@@ -343,13 +427,13 @@ export function setupPublication({get, reviewed, files}) {
 
   get('verify-repo').addEventListener('click', () => {
     if (busy) return;
-    const credential = field.value.trim();
+    const credential = readCredential(field);
     destination = null;
     reset();
-    return run('verifying', () => {
+    return run('verifying', signal => {
       const name = repositoryName(repo.value);
       if (!credential) throw new Error('missingToken');
-      return verifyRepository(name, credential);
+      return verifyRepository(name, credential, signal);
     }, target => {
       destination = target;
       message = '';
@@ -358,8 +442,7 @@ export function setupPublication({get, reviewed, files}) {
 
   get('publish').addEventListener('click', () => {
     if (!destination || busy || !reviewed() || !consent.checked) return;
-    const credential = field.value.trim();
-    field.value = '';
+    const credential = readCredential(field);
     if (!credential) { message = 'missingToken'; render(); field.focus(); return; }
     const snapshot = files();
     if (!snapshot) { get('status').focus(); return; }
@@ -368,7 +451,7 @@ export function setupPublication({get, reviewed, files}) {
     const schedule = syncCron.checked ? frequency : null;
     destination = null;
     reset();
-    return run('publishing', () => publishProfile(target, credential, snapshot.profile, snapshot.resume, schedule), commit => {
+    return run('publishing', signal => publishProfile(target, credential, snapshot.profile, snapshot.resume, schedule, signal), commit => {
       if (typeof commit !== 'string' || !/^[a-f0-9]{40}$/i.test(commit)) throw new Error('githubRequest');
       if (Object.hasOwn(channelFields, channel)) published = {target: {...target, commit}, channel};
       message = schedule === null ? 'published' : 'cronPublished';
@@ -380,7 +463,14 @@ export function setupPublication({get, reviewed, files}) {
     const {target, channel} = published;
     const [identifier, secret] = channelFields[channel].map(id => get(id).value.trim());
     const tokenField = get('secrets-github-token');
-    const credential = tokenField.value.trim();
+    const credential = readCredential(tokenField);
+    const geminiKey = saveGemini.checked ? (geminiSession.get() || setupGeminiKey.value.trim()) : null;
+    if (geminiKey !== null && (!geminiKey || geminiKey.length > 512 || /\s/u.test(geminiKey))) {
+      message = 'missingGeminiKey';
+      render();
+      setupGeminiKey.focus();
+      return;
+    }
     clearSecretInputs();
     if (!credential || !identifier || !secret) {
       message = credential ? 'missingSecrets' : 'missingToken';
@@ -388,7 +478,7 @@ export function setupPublication({get, reviewed, files}) {
       (credential ? get(channelFields[channel][0]) : tokenField).focus();
       return;
     }
-    return run('savingSecrets', () => saveNotificationSecrets(target, credential, channel, identifier, secret), result => {
+    return run('savingSecrets', signal => saveNotificationSecrets(target, credential, channel, identifier, secret, geminiKey, signal), result => {
       secretsSaved = result?.saved === true && Array.isArray(result.failures) && result.failures.length === 0;
       message = secretsSaved ? 'secretsSaved' : 'secretsFailed';
     }, error => setupFailure(error, 'secretsFailed'));
@@ -398,16 +488,18 @@ export function setupPublication({get, reviewed, files}) {
     if (busy || !canProvision() || !secretsSaved || scanRequested) return;
     const {target} = published;
     const tokenField = get('scan-github-token');
-    const credential = tokenField.value.trim();
-    tokenField.value = '';
+    const credential = readCredential(tokenField);
     if (!credential) { message = 'missingToken'; render(); tokenField.focus(); return; }
-    return run('dispatching', () => dispatchFirstScan(target, credential), () => {
+    return run('dispatching', signal => dispatchFirstScan(target, credential, signal), () => {
       scanRequested = true;
       message = 'scanQueued';
     }, error => setupFailure(error, 'scanFailed'));
   });
 
-  addEventListener('pagehide', () => { destination = null; reset(); });
   render();
-  return {render, reset};
+  return {render, reset, clearSession, resetGeminiOptIn() {
+    saveGemini.checked = false;
+    setupGeminiKey.value = '';
+    render();
+  }};
 }

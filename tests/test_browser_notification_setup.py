@@ -89,6 +89,16 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             if asset.is_relative_to(DOCS) and asset.is_file() and asset.suffix in types:
                 route.fulfill(path=asset, content_type=types[asset.suffix])
                 return
+        elif origin == 'https://generativelanguage.googleapis.com':
+            headers = {'access-control-allow-origin': ORIGIN, 'access-control-allow-headers': 'x-goog-api-key'}
+            if request.method == 'OPTIONS':
+                route.fulfill(status=204, headers=headers)
+            elif request.method == 'GET' and request.headers.get('x-goog-api-key') == 'synthetic-gemini-key':
+                route.fulfill(status=503, headers=headers)
+            else:
+                self.unexpected.append((request.method, url.path))
+                route.abort()
+            return
         elif origin == API_ORIGIN and not url.query and (url.path == REPO_PATH or url.path.startswith(REPO_PATH + "/")):
             path = unquote(url.path[len(REPO_PATH):])
             headers = {"access-control-allow-origin": ORIGIN}
@@ -155,7 +165,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         self.verify_destination()
         expect(self.page.locator("#verified-destination")).to_contain_text(f"{REPO} ({BRANCH})")
         self.page.locator("#publish-consent").check()
-        self.page.locator("#github-token").fill(self.credential)
+        expect(self.page.locator('#github-token')).to_have_value('')
         self.page.locator("#publish").click()
         expect(self.page.locator("#publication-status")).to_contain_text("published in one commit")
         expect(self.page.locator("#github-token")).to_have_value("")
@@ -172,7 +182,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
 
         for selector, value in zip(CREDENTIAL_FIELDS[channel], values, strict=True):
             self.page.locator(selector).fill(value)
-        self.page.locator("#secrets-github-token").fill(self.credential)
+        expect(self.page.locator('#secrets-github-token')).to_have_value('')
         expect(self.page.locator("#save-secrets")).to_be_disabled()
         self.page.locator("#secrets-consent").check()
         self.page.locator("#save-secrets").click()
@@ -247,6 +257,86 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         for call in calls:
             self.assertNotIn(GMAIL_FIXTURE[1], call.body)
 
+    def test_gemini_key_is_sealed_only_after_opt_in(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile('telegram')
+        self.page.locator('#gemini summary').click()
+        self.page.locator('#gemini-key').fill('synthetic-gemini-key')
+        self.page.locator('#gemini-consent').check()
+        self.page.locator('#gemini-generate').click()
+        expect(self.page.locator('#gemini-status')).to_contain_text('temporarily unavailable')
+        expect(self.page.locator('#gemini-key')).to_have_value('')
+        opt_in = self.page.locator('#save-gemini-key')
+        expect(opt_in).not_to_be_checked()
+        opt_in.check()
+        expect(self.page.locator('#setup-gemini-key')).to_be_hidden()
+        start = len(self.calls)
+        self.save_secrets('telegram', TELEGRAM_FIXTURE)
+        expect(self.page.locator('#publication-status')).to_contain_text('No scan has been started.')
+        self.assert_encrypted(self.calls[start:], {
+            'TELEGRAM_TOKEN': TELEGRAM_FIXTURE[0], 'TELEGRAM_CHAT_ID': TELEGRAM_FIXTURE[1],
+            'GEMINI_API_KEY': 'synthetic-gemini-key',
+        })
+
+    def test_step_five_can_accept_a_key_without_using_gemini(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile('email')
+        self.page.locator('#save-gemini-key').check()
+        fallback = self.page.locator('#setup-gemini-key')
+        expect(fallback).to_be_visible()
+        self.page.locator('#secrets-consent').check()
+        start = len(self.calls)
+        self.page.locator('#save-secrets').click()
+        expect(self.page.locator('#publication-status')).to_contain_text('Enter a Gemini API key')
+        self.assertEqual(self.calls[start:], [])
+        expect(fallback).to_be_focused()
+        axe = (DOCS.parent / 'tests/vendor/axe-4.11.1.min.js').read_text()
+        self.page.evaluate(axe)
+        for theme in ('light', 'dark'):
+            self.page.locator('#theme').select_option(theme)
+            self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+            violations = self.page.evaluate("""async () => (await axe.run('#notification-secrets', {
+              runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}
+            })).violations.map(item => item.id)""")
+            self.assertEqual(violations, [])
+        fallback.fill('synthetic-fallback-key')
+        for selector, value in zip(CREDENTIAL_FIELDS['email'], GMAIL_FIXTURE, strict=True):
+            self.page.locator(selector).fill(value)
+        self.page.locator('#save-secrets').click()
+        expect(self.page.locator('#publication-status')).to_contain_text('No scan has been started.')
+        self.assert_cleared('#setup-gemini-key')
+        self.assert_encrypted(self.calls[start:], {
+            'GMAIL_USER': GMAIL_FIXTURE[0], 'GMAIL_APP_PASSWORD': GMAIL_FIXTURE[1].replace(' ', ''),
+            'GEMINI_API_KEY': 'synthetic-fallback-key',
+        })
+
+    def test_session_clear_and_navigation_require_a_fresh_token(self) -> None:
+        from playwright.sync_api import expect
+
+        self.page.locator('#resume').set_input_files({
+            'name': 'fixture.txt', 'mimeType': 'text/plain', 'buffer': b'Support Engineer | Updated runbooks.',
+        })
+        self.page.locator('#extract').click()
+        self.page.locator('#gemini summary').click()
+        self.page.locator('#github-repo').fill(REPO)
+        for event in ('click', 'pagehide', 'beforeunload'):
+            self.page.locator('#github-token').fill(self.credential)
+            self.page.locator('#gemini-key').fill('synthetic-gemini-key')
+            expect(self.page.locator('#session-token-status')).to_contain_text('Gemini key available')
+            if event == 'click':
+                self.page.locator('#clear-session-tokens').click()
+            else:
+                self.page.evaluate('(event) => window.dispatchEvent(new Event(event))', event)
+            expect(self.page.locator('#github-token')).to_have_value('')
+            expect(self.page.locator('#gemini-key')).to_have_value('')
+            expect(self.page.locator('#gemini-consent')).to_be_disabled()
+            expect(self.page.locator('#session-token-status')).to_be_empty()
+            self.page.locator('#verify-repo').click()
+            expect(self.page.locator('#publication-status')).to_contain_text('token')
+        self.assertEqual(self.calls, [])
+
     def test_telegram_save_does_not_dispatch_until_first_scan_clicked(self) -> None:
         from playwright.sync_api import expect
 
@@ -261,7 +351,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         self.assert_encrypted(saved, expected)
 
         start = len(self.calls)
-        self.page.locator("#scan-github-token").fill(self.credential)
+        expect(self.page.locator('#scan-github-token')).to_have_value('')
         self.page.locator("#run-first-scan").click()
         expect(self.page.locator("#publication-status")).to_contain_text("GitHub accepted the first scan request.")
         self.assert_cleared("#scan-github-token")

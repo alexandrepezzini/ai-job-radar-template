@@ -1,9 +1,9 @@
 import {redactText} from './profile-data.mjs';
 
 // Trust boundary: the reviewed excerpt and in-memory key go only to Google's API.
-// This card does not store either, log requests or provider errors, or alter the export until adoption.
+// The key stays in tab memory; no requests or provider errors are logged. Exports change only after adoption.
 const MODELS = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEADLINE_MS = 25_000;
+const DEADLINE_MS = 60_000;
 const MAX_INPUT = 12_000;
 const MAX_DRAFT = 8_000;
 const MAX_PAGES = 3;
@@ -13,10 +13,10 @@ const MODEL_ID = /^models\/gemini-(\d{1,2})(?:\.(\d{1,2}))?-(flash(?:-lite)?|pro
 const copy = {
   'en-US': {
     title: 'Draft a résumé with Google Gemini (optional)',
-    help: 'Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. This page does not store them for Gemini or enable scheduled AI use.',
+    help: 'Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. Generating a draft does not enable scheduled AI use. Saving the key for weekly audits requires a separate opt-in in Step 5.',
     source: 'Exact excerpt to send (up to 12,000 characters)',
     key: 'Gemini API key',
-    keyHelp: 'Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit.',
+    keyHelp: 'Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.',
     consent: 'I reviewed this excerpt and consent to sending it to Google Gemini for this draft.',
     generate: 'Generate draft',
     draftHelp: 'Check every claim and remove private details before copying or replacing the reviewed text. A draft can contain errors and is never adopted or published automatically. Replacing the text requires a new review before download or publication.',
@@ -36,10 +36,10 @@ const copy = {
   },
   'pt-BR': {
     title: 'Crie um rascunho de currículo com o Google Gemini (opcional)',
-    help: 'Somente o trecho abaixo vai diretamente para o Google quando você autoriza o envio e seleciona Gerar. Ele pode incluir texto dos dois documentos. Ocultar dados não é anonimizar. Primeiro, remova dados privados que ainda apareçam no campo de revisão acima. O Google trata o trecho e a chave de API segundo seus próprios termos. Esta página não os armazena para o Gemini nem ativa o uso programado de IA.',
+    help: 'Somente o trecho abaixo vai diretamente para o Google quando você autoriza o envio e seleciona Gerar. Ele pode incluir texto dos dois documentos. Ocultar dados não é anonimizar. Primeiro, remova dados privados que ainda apareçam no campo de revisão acima. O Google trata o trecho e a chave de API segundo seus próprios termos. Gerar um rascunho não ativa o uso programado de IA. Salvar a chave para auditorias semanais exige uma confirmação separada no passo 5.',
     source: 'Trecho exato a enviar (até 12.000 caracteres)',
     key: 'Chave de API do Gemini',
-    keyHelp: 'Use uma chave restrita à API do Gemini em um navegador confiável. O campo é limpo ao enviar.',
+    keyHelp: 'Use uma chave restrita à API do Gemini em um navegador confiável. O campo é limpo ao enviar, mas a chave permanece nesta aba até você limpar os tokens da sessão ou sair da página.',
     consent: 'Revisei este trecho e autorizo o envio ao Google Gemini para gerar este rascunho.',
     generate: 'Gerar rascunho',
     draftHelp: 'Confira todas as informações e remova dados privados antes de copiar o rascunho ou substituir o texto revisado. O rascunho pode conter erros e nunca é aplicado ou publicado automaticamente. Revise novamente o texto substituído antes de baixar ou publicar.',
@@ -59,10 +59,10 @@ const copy = {
   },
   'es-MX': {
     title: 'Crea un borrador de currículum con Google Gemini (opcional)',
-    help: 'Solo el fragmento que se muestra abajo va directamente a Google cuando das tu consentimiento y eliges Generar. Puede incluir texto de ambos documentos. Ocultar datos no es anonimizar. Primero elimina los datos privados que queden en el campo de revisión de arriba. Google procesa el fragmento y la clave de API conforme a sus propios términos. Esta página no los almacena para Gemini ni activa el uso programado de IA.',
+    help: 'Solo el fragmento que se muestra abajo va directamente a Google cuando das tu consentimiento y eliges Generar. Puede incluir texto de ambos documentos. Ocultar datos no es anonimizar. Primero elimina los datos privados que queden en el campo de revisión de arriba. Google procesa el fragmento y la clave de API conforme a sus propios términos. Generar un borrador no activa el uso programado de IA. Guardar la clave para auditorías semanales requiere una confirmación aparte en el paso 5.',
     source: 'Fragmento exacto que se enviará (hasta 12,000 caracteres)',
     key: 'Clave de API de Gemini',
-    keyHelp: 'Usa una clave restringida a la API de Gemini en un navegador de confianza. El campo se borra al enviar.',
+    keyHelp: 'Usa una clave restringida a la API de Gemini en un navegador de confianza. El campo se borra al enviar, pero la clave permanece en esta pestaña hasta que borres los tokens de la sesión o salgas de la página.',
     consent: 'Revisé el fragmento y autorizo su envío a Google Gemini para generar este borrador.',
     generate: 'Generar borrador',
     draftHelp: 'Verifica toda la información y elimina los datos privados antes de copiar o reemplazar el texto revisado. El borrador puede contener errores y nunca se aplica ni se publica de forma automática. Vuelve a revisar el texto reemplazado antes de descargarlo o publicarlo.',
@@ -228,7 +228,12 @@ async function generate(key, source, locale, signal) {
   throw new Error('no-draft');
 }
 
-export function setupGemini({get, available, adopt}) {
+export function setupGemini({get, available, adopt, session}) {
+  let standaloneKey = '';
+  const credentials = session ?? {
+    get: () => standaloneKey,
+    set: value => { standaloneKey = value; },
+  };
   const field = name => get(`gemini-${name}`);
   const source = field('source');
   const key = field('key');
@@ -253,7 +258,7 @@ export function setupGemini({get, available, adopt}) {
     if (source.value !== next) source.value = next;
     const enabled = Boolean(next && !active);
     key.disabled = !enabled;
-    consent.disabled = !enabled || !key.value.trim();
+    consent.disabled = !enabled || !credentials.get();
     field('generate').disabled = consent.disabled || !consent.checked || approved !== next;
     field('controls').setAttribute('aria-busy', String(Boolean(active)));
     const noDraft = !draftText() || draft.value.length > MAX_DRAFT;
@@ -281,7 +286,7 @@ export function setupGemini({get, available, adopt}) {
   }
 
   get('gemini').addEventListener('toggle', event => { if (!event.currentTarget.open) reset(); });
-  key.addEventListener('input', () => { clearConsent(); render(); });
+  key.addEventListener('input', () => { credentials.set(key.value.trim()); clearConsent(); render(); });
   consent.addEventListener('change', () => {
     approved = !consent.disabled && consent.checked && source.value === currentSource() ? source.value : undefined;
     render();
@@ -289,7 +294,7 @@ export function setupGemini({get, available, adopt}) {
   draft.addEventListener('input', () => { revision++; status = ''; render(); });
   field('generate').addEventListener('click', async () => {
     if (active) return;
-    const secret = key.value.trim();
+    const secret = credentials.get();
     const text = currentSource();
     const language = locale();
     const allowed = Boolean(text && text === approved && text === source.value && consent.checked &&

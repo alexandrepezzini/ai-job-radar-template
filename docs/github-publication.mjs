@@ -14,27 +14,29 @@ export function repositoryName(value) {
   return name;
 }
 
-export async function api(path, credential, method = 'GET', body, expected = [200], readJson = true) {
+export async function api(path, credential, method = 'GET', body, expected = [200], readJson = true, signal) {
+  signal?.throwIfAborted();
   const url = new URL(path, API);
   if (url.origin !== API || !url.pathname.startsWith('/repos/') || url.username || url.password) {
     throw new Error('githubRequest');
   }
   const response = await fetch(url, {
     method, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-    signal: AbortSignal.timeout(10_000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
     headers: {
       Accept: 'application/vnd.github+json', Authorization: `Bearer ${credential}`,
       'X-GitHub-Api-Version': '2022-11-28', ...(body ? {'Content-Type': 'application/json'} : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  signal?.throwIfAborted();
   if (!expected.includes(response.status)) throw new Error('githubRequest');
   return readJson ? response.json() : undefined;
 }
 
-export async function verifyRepository(value, credential) {
+export async function verifyRepository(value, credential, signal) {
   const name = repositoryName(value);
-  const data = await api(`/repos/${name}`, credential);
+  const data = await api(`/repos/${name}`, credential, 'GET', undefined, [200], true, signal);
   const branch = data?.default_branch;
   if (data?.private !== true || data?.visibility !== 'private' ||
       typeof data.full_name !== 'string' || data.full_name.toLowerCase() !== name.toLowerCase() ||
@@ -70,23 +72,24 @@ export function updateJobCron(source, frequency) {
   return source.slice(0, start) + block.replace(schedule, () => replaced) + source.slice(start + block.length);
 }
 
-export async function publishProfile(target, credential, profile, resume, schedule = null) {
+export async function publishProfile(target, credential, profile, resume, schedule = null, signal) {
+  const request = (path, method, body, expected) => api(path, credential, method, body, expected, true, signal);
   async function reverify() {
-    const current = await verifyRepository(target.name, credential);
+    const current = await verifyRepository(target.name, credential, signal);
     if (current.id !== target.id || current.branch !== target.branch) throw new Error('targetChanged');
   }
   await reverify();
   const git = `/repos/${repositoryName(target.name)}/git`;
   const branch = target.branch.split('/').map(encodeURIComponent).join('/');
   async function readHead() {
-    const data = await api(`${git}/ref/heads/${branch}`, credential);
+    const data = await request(`${git}/ref/heads/${branch}`);
     if (data?.ref !== `refs/heads/${target.branch}` || data?.object?.type !== 'commit') {
       throw new Error('githubRequest');
     }
     return sha(data.object.sha);
   }
   const head = await readHead();
-  const parent = await api(`${git}/commits/${head}`, credential);
+  const parent = await request(`${git}/commits/${head}`);
   if (sha(parent?.sha) !== head) throw new Error('githubRequest');
   const tree = sha(parent?.tree?.sha);
   await reverify();
@@ -96,7 +99,7 @@ export async function publishProfile(target, credential, profile, resume, schedu
   }));
   if (schedule !== null) {
     const path = `/repos/${repositoryName(target.name)}/contents/${WORKFLOW}?ref=${head}`;
-    const file = await api(path, credential);
+    const file = await request(path);
     if (file?.type !== 'file' || file.path !== WORKFLOW || file.encoding !== 'base64' ||
         typeof file.content !== 'string' || file.content.length > 100_000) throw new Error('scheduleUnavailable');
     let source;
@@ -109,14 +112,14 @@ export async function publishProfile(target, credential, profile, resume, schedu
     await reverify();
     if (await readHead() !== head) throw new Error('targetChanged');
   }
-  const created = await api(`${git}/trees`, credential, 'POST', {base_tree: tree, tree: update}, [201]);
-  const commit = await api(`${git}/commits`, credential, 'POST', {
+  const created = await request(`${git}/trees`, 'POST', {base_tree: tree, tree: update}, [201]);
+  const commit = await request(`${git}/commits`, 'POST', {
     message: 'Publish Job Radar profile', tree: sha(created?.sha), parents: [head],
   }, [201]);
   const next = sha(commit?.sha);
   await reverify();
   if (await readHead() !== head) throw new Error('targetChanged');
-  const ref = await api(`${git}/refs/heads/${branch}`, credential, 'PATCH', {sha: next, force: false});
+  const ref = await request(`${git}/refs/heads/${branch}`, 'PATCH', {sha: next, force: false});
   if (ref?.ref !== `refs/heads/${target.branch}` || ref?.object?.type !== 'commit' ||
       sha(ref.object.sha) !== next || await readHead() !== next) throw new Error('githubRequest');
   return next;
