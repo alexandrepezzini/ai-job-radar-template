@@ -1,0 +1,459 @@
+const UPSTREAM = 'alexandrepezzini/ai-job-radar-template';
+const API = 'https://api.github.com';
+const DAY = 86_400_000;
+
+// UI strings only. Source names, diagnostics and job descriptions are artifact data.
+const strings = {
+  'en-US': {
+    title: 'AI Job Radar: Private viewer', language: 'Language', theme: 'Appearance', auto: 'Auto', light: 'Light', dark: 'Dark',
+    access: 'Open your private repository', repo: 'GitHub repository URL or owner/repo', token: 'Read-only GitHub token',
+    tokenHelp: 'Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.',
+    privacy: 'The token and results stay in this tab and are not saved. Loading sends the token only to GitHub’s API. Clear the session when you’re done.',
+    load: 'Load private results', clear: 'Clear session', cleared: 'Session cleared.', resultTabs: 'Private results', jobs: 'Jobs', audit: 'Audit',
+    fitHelp: 'Fit is only a triage heuristic for prioritizing roles. It is not an ATS score or a hiring guarantee.',
+    filters: 'Filter and sort jobs', search: 'Search jobs or companies', source: 'Source', anySource: 'Any source',
+    location: 'Location', anyLocation: 'Any location', found: 'Found date (UTC)', all: 'All dates', days3: 'Past 3 days',
+    days7: 'Past 7 days', days15: 'Past 15 days', sort: 'Sort by', newest: 'Most recently found', highest: 'Highest fit',
+    noSession: 'Load your private results to begin.', loading: 'Checking repository and loading private results…',
+    invalidRepo: 'Enter a valid GitHub repository URL or owner/repo.', template: 'The public template is not supported. Use your private copy.',
+    invalidToken: 'Enter a valid read-only GitHub token.', privateRequired: 'GitHub did not verify this as the requested private repository.',
+    repoMissing: 'Repository not found or inaccessible. Check the name and token access.',
+    failed: 'Could not load this data. Check your connection and token access, then try again.',
+    invalidData: 'This data uses an unsupported or invalid format.', missing: 'This file has not been published yet or is not accessible.',
+    complete: 'Finished loading private results.', noJobs: 'No jobs in the latest snapshot.', noFilter: 'No jobs match these filters.',
+    count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
+    fit: 'Fit', salary: 'Salary', sources: 'Source health', status: 'Status', details: 'Detail mode', fetched: 'Fetched', matched: 'Matched',
+    skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab',
+  },
+  'pt-BR': {
+    title: 'AI Job Radar: Visualizador privado', language: 'Idioma', theme: 'Aparência', auto: 'Automático', light: 'Claro', dark: 'Escuro',
+    access: 'Abra seu repositório privado', repo: 'URL do repositório GitHub ou proprietário/repositório', token: 'Token do GitHub somente para leitura',
+    tokenHelp: 'Use um token de acesso granular e curta duração, restrito a este repositório privado, com Contents e Metadata somente para leitura. Não é preciso dar permissão de escrita.',
+    privacy: 'O token e os resultados ficam nesta aba e não são salvos. Ao carregar, o token é enviado apenas à API do GitHub. Limpe a sessão ao terminar.',
+    load: 'Carregar resultados privados', clear: 'Limpar sessão', cleared: 'Sessão limpa.', resultTabs: 'Resultados privados', jobs: 'Vagas', audit: 'Auditoria',
+    fitHelp: 'A compatibilidade é apenas uma estimativa para priorizar vagas. Não é uma pontuação de ATS nem uma garantia de contratação.',
+    filters: 'Filtrar e ordenar vagas', search: 'Buscar vagas ou empresas', source: 'Fonte', anySource: 'Qualquer fonte',
+    location: 'Localização', anyLocation: 'Qualquer localização', found: 'Data em que foi encontrada (UTC)', all: 'Todas as datas', days3: 'Últimos 3 dias',
+    days7: 'Últimos 7 dias', days15: 'Últimos 15 dias', sort: 'Ordenar por', newest: 'Encontradas mais recentemente', highest: 'Maior compatibilidade',
+    noSession: 'Carregue seus resultados privados para começar.', loading: 'Verificando o repositório e carregando os resultados privados…',
+    invalidRepo: 'Informe uma URL válida do GitHub ou proprietário/repositório.', template: 'O modelo público não é compatível. Use sua cópia privada.',
+    invalidToken: 'Informe um token válido do GitHub somente para leitura.', privateRequired: 'O GitHub não confirmou que este é o repositório privado solicitado.',
+    repoMissing: 'Repositório não encontrado ou inacessível. Confira o nome e as permissões do token.',
+    failed: 'Não foi possível carregar estes dados. Confira a conexão e o acesso do token e tente novamente.',
+    invalidData: 'Estes dados estão em um formato inválido ou incompatível.', missing: 'Este arquivo ainda não foi publicado ou não está acessível.',
+    complete: 'Carregamento dos resultados privados concluído.', noJobs: 'Não há vagas no registro mais recente.', noFilter: 'Nenhuma vaga corresponde aos filtros.',
+    count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
+    fit: 'Compatibilidade', salary: 'Salário', sources: 'Estado das fontes', status: 'Status', details: 'Nível de detalhes', fetched: 'Coletadas', matched: 'Correspondências',
+    skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba',
+  },
+  'es-MX': {
+    title: 'AI Job Radar: Visor privado', language: 'Idioma', theme: 'Apariencia', auto: 'Automático', light: 'Claro', dark: 'Oscuro',
+    access: 'Abre tu repositorio privado', repo: 'URL del repositorio de GitHub o propietario/repositorio', token: 'Token de GitHub de solo lectura',
+    tokenHelp: 'Usa un token de acceso granular de corta duración, limitado a este repositorio privado, con Contents y Metadata de solo lectura. No se necesitan permisos de escritura.',
+    privacy: 'El token y los resultados se quedan en esta pestaña y no se guardan. Al cargar, el token solo se envía a la API de GitHub. Borra la sesión al terminar.',
+    load: 'Cargar resultados privados', clear: 'Borrar sesión', cleared: 'Sesión borrada.', resultTabs: 'Resultados privados', jobs: 'Vacantes', audit: 'Auditoría',
+    fitHelp: 'La compatibilidad solo es una estimación para priorizar vacantes. No es una puntuación de ATS ni una garantía de contratación.',
+    filters: 'Filtrar y ordenar vacantes', search: 'Buscar vacantes o empresas', source: 'Fuente', anySource: 'Cualquier fuente',
+    location: 'Ubicación', anyLocation: 'Cualquier ubicación', found: 'Fecha de hallazgo (UTC)', all: 'Todas las fechas', days3: 'Últimos 3 días',
+    days7: 'Últimos 7 días', days15: 'Últimos 15 días', sort: 'Ordenar por', newest: 'Encontradas más recientemente', highest: 'Mayor compatibilidad',
+    noSession: 'Carga tus resultados privados para empezar.', loading: 'Verificando el repositorio y cargando los resultados privados…',
+    invalidRepo: 'Ingresa una URL válida de GitHub o propietario/repositorio.', template: 'No se admite la plantilla pública. Usa tu copia privada.',
+    invalidToken: 'Ingresa un token válido de GitHub de solo lectura.', privateRequired: 'GitHub no confirmó que este sea el repositorio privado solicitado.',
+    repoMissing: 'No se encontró el repositorio o no es accesible. Verifica el nombre y el acceso del token.',
+    failed: 'No se pudieron cargar estos datos. Verifica la conexión y el acceso del token e inténtalo de nuevo.',
+    invalidData: 'Estos datos tienen un formato inválido o incompatible.', missing: 'Este archivo aún no se publica o no es accesible.',
+    complete: 'Terminó la carga de los resultados privados.', noJobs: 'No hay vacantes en el registro más reciente.', noFilter: 'Ninguna vacante coincide con los filtros.',
+    count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
+    fit: 'Compatibilidad', salary: 'Sueldo', sources: 'Estado de las fuentes', status: 'Estado', details: 'Nivel de detalle', fetched: 'Recopiladas', matched: 'Coincidencias',
+    skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva',
+  },
+};
+
+const healthLabels = {
+  'en-US': {complete: 'Complete', partial: 'Partial', unavailable: 'Unavailable', description: 'Description',
+    title_location_only: 'Title and location only'},
+  'pt-BR': {complete: 'Completa', partial: 'Parcial', unavailable: 'Indisponível', description: 'Descrição',
+    title_location_only: 'Somente título e localização'},
+  'es-MX': {complete: 'Completa', partial: 'Parcial', unavailable: 'No disponible', description: 'Descripción',
+    title_location_only: 'Solo título y ubicación'},
+};
+
+class ViewerError extends Error {}
+
+function repositoryName(raw) {
+  const input = raw.trim();
+  const url = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/?$/i.exec(input);
+  const name = url ? url[1].replace(/\.git$/i, '') : input;
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(name) ||
+      ['.', '..'].includes(name.split('/')[1])) throw new ViewerError('invalidRepo');
+  if (name.replace(/\.git$/i, '').toLowerCase() === UPSTREAM) throw new ViewerError('template');
+  return name;
+}
+
+function fields(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new ViewerError('invalidData');
+  return value;
+}
+
+function text(value, max, empty = false) {
+  if (typeof value !== 'string' || value.length > max || (!empty && !value.trim()) ||
+      /[\u0000-\u001f\u007f-\u009f]/u.test(value)) {
+    throw new ViewerError('invalidData');
+  }
+  return value;
+}
+
+function rows(value, max, parse) {
+  if (!Array.isArray(value) || value.length > max) throw new ViewerError('invalidData');
+  return value.map(item => parse(fields(item)));
+}
+
+function utc(value) {
+  const stamp = text(value, 40);
+  const parts = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d{1,6})?(?:Z|\+00:00)$/.exec(stamp);
+  const ms = Date.parse(stamp);
+  if (!parts || !Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 19) !== parts[1]) {
+    throw new ViewerError('invalidData');
+  }
+  return ms;
+}
+
+function jobURL(value) {
+  const raw = text(value, 2048);
+  if (!/^https:\/\/[^/]/i.test(raw) || /[\\\s]|%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)/iu.test(raw)) {
+    throw new ViewerError('invalidData');
+  }
+  let url;
+  try { url = new URL(raw); } catch { throw new ViewerError('invalidData'); }
+  if (url.protocol !== 'https:' || /^(?:https:\/\/)[^/?#]*@/i.test(raw) || url.username || url.password || url.port ||
+      /^\/(?:\/|%2f)/i.test(url.pathname) ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/i.test(url.hostname) ||
+      /\.(?:local|localhost|internal|localdomain|home\.arpa)$/i.test(url.hostname)) throw new ViewerError('invalidData');
+  // The producer omits tracking parameters; never forward unexpected ones.
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
+function count(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new ViewerError('invalidData');
+  return value;
+}
+
+function parseSnapshot(input, kind) {
+  const data = fields(input);
+  if (data.schema_version !== 1) throw new ViewerError('invalidData');
+  const generated = utc(data.generated_at);
+  if (kind === 'jobs') {
+    const ids = new Set();
+    const matches = rows(data.matches, 100, row => {
+      const id = text(row.id, 128);
+      if (ids.has(id) || typeof row.fit_percent !== 'number' || !Number.isFinite(row.fit_percent) ||
+          row.fit_percent < 0 || row.fit_percent > 100) throw new ViewerError('invalidData');
+      ids.add(id);
+      return {title: text(row.title, 512), company: text(row.company, 512), location: text(row.location, 512, true),
+        source: text(row.source, 512), url: jobURL(row.url), fit: row.fit_percent,
+        salary: row.salary_info === null ? null : text(row.salary_info, 400, true), found: utc(row.matched_at)};
+    });
+    return {generated, matches};
+  }
+  const sources = rows(data.source_health, 100, row => {
+    const fetched = count(row.fetched_count);
+    const matched = count(row.matched_count);
+    if (!['complete', 'partial', 'unavailable'].includes(row.status) ||
+        !['description', 'title_location_only'].includes(row.detail_mode) || matched > fetched) {
+      throw new ViewerError('invalidData');
+    }
+    return {source: text(row.source, 512), status: row.status, details: row.detail_mode, fetched, matched};
+  });
+  const skills = rows(data.skill_candidates, 100, row => ({skill: text(row.skill, 240), title: text(row.title, 512),
+    company: text(row.company, 512), url: row.url === undefined ? null : jobURL(row.url)}));
+  return {generated, sources, skills};
+}
+
+async function jsonBody(response, limit) {
+  if (!response.body || Number(response.headers.get('content-length')) > limit) {
+    void response.body?.cancel().catch(() => {});
+    throw new ViewerError('invalidData');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', {fatal: true});
+  let bytes = 0;
+  let contents = '';
+  let done = false;
+  try {
+    for (;;) {
+      const result = await reader.read();
+      if (result.done) { done = true; break; }
+      bytes += result.value.byteLength;
+      if (bytes > limit) throw new ViewerError('invalidData');
+      contents += decode(result.value, true);
+    }
+    contents += decode(undefined, false);
+    try { return JSON.parse(contents); } catch { throw new ViewerError('invalidData'); }
+  } finally {
+    if (!done) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  function decode(chunk, stream) {
+    try { return decoder.decode(chunk, {stream}); } catch { throw new ViewerError('invalidData'); }
+  }
+}
+
+async function github(repo, token, signal, file = '') {
+  const options = {method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    signal, headers: {Accept: file ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: `Bearer ${token}`}};
+  const response = await fetch(`${API}/repos/${repo}${file}`, options);
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    throw new ViewerError(response.status === 404 ? (file ? 'missing' : 'repoMissing') : 'failed');
+  }
+  return jsonBody(response, file ? 1_048_576 : 65_536);
+}
+
+const element = id => document.getElementById(id);
+const tabs = ['jobs', 'audit'];
+let locale = navigator.languages.map(value => ({en: 'en-US', pt: 'pt-BR', es: 'es-MX'})[value.split('-')[0]])
+  .find(Boolean) || 'en-US';
+let session = '';
+let active = null;
+let artifacts = {};
+let lastRepo = element('repo').value;
+const t = key => strings[locale][key];
+
+function make(tag, label) {
+  const node = document.createElement(tag);
+  if (label !== undefined) node.textContent = label;
+  return node;
+}
+
+function activateTab(kind, focus = false) {
+  for (const name of tabs) {
+    const selected = name === kind;
+    const tab = element(`${name}-tab`);
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    element(`${name}-panel`).hidden = !selected;
+    if (selected && focus) tab.focus();
+  }
+}
+
+function translate() {
+  document.documentElement.lang = locale;
+  document.title = t('title');
+  element('language').value = locale;
+  for (const node of document.querySelectorAll('[data-t]')) node.textContent = t(node.dataset.t);
+  for (const node of document.querySelectorAll('[data-label]')) node.setAttribute('aria-label', t(node.dataset.label));
+  render();
+}
+
+function status(id, value) {
+  const node = element(id);
+  if (node.textContent !== value) node.textContent = value;
+}
+
+function appendLink(container, title, url) {
+  if (!url) { container.textContent = title; return; }
+  const anchor = make('a', title);
+  anchor.href = url;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.setAttribute('aria-label', `${title} (${t('newTab')})`);
+  container.append(anchor);
+}
+
+function labeled(parent, key, value) {
+  parent.append(make('p', `${t(key)}: ${value}`));
+}
+
+function displayDate(ms) {
+  return new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'}).format(ms);
+}
+
+function updateOptions(id, key, values) {
+  const select = element(id);
+  const selected = select.value;
+  const sorted = [...new Set(values)].sort(new Intl.Collator(locale).compare);
+  const options = sorted.map(value => new Option(value, value));
+  select.replaceChildren(new Option(t(key), ''), ...options);
+  select.value = sorted.includes(selected) ? selected : '';
+}
+
+function renderJobs() {
+  const snapshot = artifacts.jobs?.data;
+  const result = element('job-results');
+  const generated = element('jobs-generated');
+  result.replaceChildren();
+  generated.hidden = !snapshot;
+  generated.textContent = snapshot ? `${t('generated')}: ${displayDate(snapshot.generated)}` : '';
+  if (!snapshot) {
+    status('jobs-status', t(artifacts.jobs?.error || (active ? 'loading' : 'noSession')));
+    return;
+  }
+  const search = element('search').value.trim().toLocaleLowerCase(locale);
+  const source = element('source').value;
+  const location = element('location').value;
+  const age = element('age').value;
+  const since = age === 'all' ? -Infinity : Date.now() - Number(age) * DAY;
+  const sortByFit = element('sort').value === 'fit';
+  const visible = snapshot.matches.filter(job => (!source || job.source === source) && (!location || job.location === location) &&
+    job.found >= since && `${job.title} ${job.company}`.toLocaleLowerCase(locale).includes(search));
+  visible.sort((a, b) => (sortByFit ? b.fit - a.fit : 0) || b.found - a.found);
+  const number = new Intl.NumberFormat(locale);
+  const percent = new Intl.NumberFormat(locale, {style: 'percent', maximumFractionDigits: 2});
+  status('jobs-status', !snapshot.matches.length ? t('noJobs') : !visible.length ? t('noFilter') :
+    t('count').replace('{shown}', number.format(visible.length)).replace('{total}', number.format(snapshot.matches.length)));
+  const fragment = document.createDocumentFragment();
+  for (const job of visible) {
+    const card = make('li');
+    const heading = make('h2');
+    appendLink(heading, job.title, job.url);
+    card.append(heading, make('p', job.company));
+    if (job.location) labeled(card, 'location', job.location);
+    labeled(card, 'source', job.source);
+    labeled(card, 'fit', percent.format(job.fit / 100));
+    labeled(card, 'foundOn', `${displayDate(job.found)} UTC`);
+    if (job.salary) labeled(card, 'salary', job.salary);
+    fragment.append(card);
+  }
+  result.append(fragment);
+}
+
+function auditSection(key, items, renderItem) {
+  const section = make('section');
+  section.append(make('h2', t(key)));
+  if (!items.length) { section.append(make('p', t('none'))); return section; }
+  const list = make('ul');
+  list.className = 'results';
+  list.setAttribute('role', 'list');
+  for (const item of items) {
+    const row = make('li');
+    renderItem(row, item);
+    list.append(row);
+  }
+  section.append(list);
+  return section;
+}
+
+function renderAudit() {
+  const result = element('audit-results');
+  const generated = element('audit-generated');
+  const snapshot = artifacts.audit?.data;
+  result.replaceChildren();
+  generated.hidden = !snapshot;
+  generated.textContent = snapshot ? `${t('generated')}: ${displayDate(snapshot.generated)}` : '';
+  status('audit-status', t(snapshot ? 'auditReady' : artifacts.audit?.error || (active ? 'loading' : 'noSession')));
+  if (!snapshot) return;
+  const number = new Intl.NumberFormat(locale);
+  result.append(auditSection('sources', snapshot.sources, (item, source) => {
+    item.append(make('h3', source.source));
+    labeled(item, 'status', healthLabels[locale][source.status]);
+    labeled(item, 'details', healthLabels[locale][source.details]);
+    labeled(item, 'fetched', number.format(source.fetched));
+    labeled(item, 'matched', number.format(source.matched));
+  }), auditSection('skills', snapshot.skills, (item, skill) => {
+    const heading = make('h3');
+    appendLink(heading, skill.title, skill.url);
+    item.append(heading, make('p', skill.company));
+    labeled(item, 'skill', skill.skill);
+  }));
+}
+
+function render() {
+  status('session-status', session ? t(session) : '');
+  element('load').disabled = !!active;
+  for (const name of tabs) element(`${name}-data`).setAttribute('aria-busy', String(!!active));
+  const matches = artifacts.jobs?.data?.matches || [];
+  element('filters').disabled = !artifacts.jobs?.data;
+  updateOptions('source', 'anySource', matches.map(job => job.source));
+  updateOptions('location', 'anyLocation', matches.map(job => job.location).filter(Boolean));
+  renderJobs();
+  renderAudit();
+}
+
+function clear(message = '') {
+  active?.abort();
+  active = null;
+  artifacts = {};
+  for (const id of ['token', 'search', 'source', 'location']) element(id).value = '';
+  element('age').value = 'all';
+  element('sort').value = 'date';
+  session = message;
+  render();
+}
+
+async function getArtifact(repo, token, signal, kind, file) {
+  try { return {data: parseSnapshot(await github(repo, token, signal, file), kind)}; }
+  catch (error) { return {error: error instanceof ViewerError ? error.message : 'failed'}; }
+}
+
+async function load(event) {
+  event.preventDefault();
+  if (active) return;
+  const tokenInput = element('token');
+  let token = tokenInput.value.trim();
+  clear();
+  let controller;
+  let timer;
+  try {
+    const repo = repositoryName(element('repo').value);
+    if (!/^[a-z0-9_-]{1,512}$/i.test(token)) throw new ViewerError('invalidToken');
+    controller = new AbortController();
+    active = controller;
+    const signal = controller.signal;
+    timer = setTimeout(() => controller.abort(), 12_000);
+    session = 'loading';
+    render();
+    const meta = fields(await github(repo, token, signal));
+    if (active !== controller) return;
+    signal.throwIfAborted();
+    if (meta.private !== true || (meta.visibility !== undefined && meta.visibility !== 'private') ||
+        typeof meta.full_name !== 'string' || meta.full_name.toLowerCase() !== repo.toLowerCase()) {
+      throw new ViewerError('privateRequired');
+    }
+    const jobsRequest = getArtifact(repo, token, signal, 'jobs', '/contents/data/latest_matches.json');
+    const auditRequest = getArtifact(repo, token, signal, 'audit', '/contents/data/latest_audit.json');
+    token = '';
+    const [jobs, audit] = await Promise.all([jobsRequest, auditRequest]);
+    if (active !== controller) return;
+    artifacts = {jobs, audit};
+    session = jobs.data || audit.data ? 'complete' : 'failed';
+  } catch (error) {
+    if (!controller || active === controller) session = error instanceof ViewerError ? error.message : 'failed';
+  } finally {
+    token = '';
+    clearTimeout(timer);
+    if (!controller || active === controller) {
+      active = null;
+      render();
+    }
+  }
+}
+
+for (const kind of tabs) element(`${kind}-tab`).addEventListener('click', () => activateTab(kind));
+element('tabs').addEventListener('keydown', event => {
+  if (event.key === 'Home' || event.key === 'End' || event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const selected = tabs.findIndex(kind => element(`${kind}-tab`).getAttribute('aria-selected') === 'true');
+    event.preventDefault();
+    activateTab(event.key === 'Home' ? 'jobs' : event.key === 'End' ? 'audit' : tabs[1 - selected], true);
+  }
+});
+element('language').addEventListener('change', event => {
+  const value = event.currentTarget.value;
+  if (Object.hasOwn(strings, value)) { locale = value; translate(); }
+});
+element('theme').addEventListener('change', event => {
+  const value = event.currentTarget.value;
+  if (['light', 'dark', 'auto'].includes(value)) document.documentElement.dataset.theme = value;
+});
+for (const event of ['input', 'change']) element('repo').addEventListener(event, () => {
+  const value = element('repo').value;
+  if (value !== lastRepo) { lastRepo = value; clear(); }
+});
+element('search').addEventListener('input', renderJobs);
+for (const id of ['source', 'location', 'age', 'sort']) element(id).addEventListener('change', renderJobs);
+element('access-form').addEventListener('submit', load);
+element('clear').addEventListener('click', () => clear('cleared'));
+window.addEventListener('pagehide', () => clear());
+window.addEventListener('beforeunload', () => clear());
+translate();

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from itertools import product
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -207,6 +208,95 @@ class BrowserExportTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+    def test_review_tabs_counters_and_atlassian_metadata(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        expected = {
+            "en-US": ("Edit text", "Highlight redactions", "Browse jobs", "Export metadata removed: 2"),
+            "pt-BR": ("Editar texto", "Destacar dados ocultados", "Explorar vagas",
+                      "Metadados de exportação removidos: 2"),
+            "es-MX": ("Editar texto", "Resaltar datos ocultos", "Explorar empleos",
+                      "Metadatos de exportación eliminados: 2"),
+        }
+        axe = (DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text()
+        fixture = (
+            b"Support Engineer\nEmail: fixture@example.test\n"
+            b"Exported from 00000000-0000-4000-8000-000000000001 by synthetic-user on 2026-12-10T16:02:14Z\n"
+        )
+        edited = "<img src=x onerror=alert(1)> [EMAIL_REMOVED] [NOT_A_MARKER] 🚀"
+        with sync_playwright() as pw:
+            with pw.chromium.launch() as browser:
+                external: list[str] = []
+                for theme, (locale, (edit, highlight, jobs, count)) in product(
+                    ("auto", "light", "dark"), expected.items(),
+                ):
+                    with self.subTest(theme=theme, locale=locale):
+                        context = browser.new_context(viewport={"width": 375, "height": 812}, color_scheme="dark",
+                                                      service_workers="block", reduced_motion="reduce")
+                        context.route("**/*", lambda route: serve_profile(route, external))
+                        page = context.new_page()
+                        page.goto(f"{ORIGIN}/profile.html")
+                        page.locator("#locale").select_option(locale)
+                        page.locator("#theme").select_option(theme)
+                        expect(page.get_by_role("link", name=jobs)).to_have_attribute("href", "jobs.html", timeout=1000)
+                        page.locator("#resume").set_input_files({"name": "fixture.txt", "mimeType": "text/plain",
+                                                                "buffer": fixture})
+                        page.locator("#growth").set_input_files({"name": "growth.md", "mimeType": "text/markdown",
+                                                                 "buffer": b"exported_from_atlassian_cloud\nJira=3"})
+                        page.locator("#extract").click()
+                        review = page.locator("#review")
+                        expect(review).to_have_value("Support Engineer\nEmail: [EMAIL_REMOVED]\n\n# Growth\n\nJira=3")
+                        expect(page.locator("#review-metadata-count")).to_have_text(count)
+                        self.assertTrue(page.evaluate("""() => ['titles', 'region', 'skills'].every(id =>
+                            document.getElementById(id).compareDocumentPosition(document.getElementById('review-tab-edit'))
+                            & Node.DOCUMENT_POSITION_FOLLOWING)"""))
+                        min_height = review.evaluate("el => parseFloat(getComputedStyle(el).minHeight)")
+                        self.assertGreaterEqual(min_height, 260)
+                        self.assertAlmostEqual(review.evaluate("""el => {
+                            const style = getComputedStyle(el);
+                            return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+                        }"""), 1.55, places=2)
+                        review.fill(edited)
+                        expect(page.locator("#review-char-count")).to_contain_text(str(len(edited)))
+                        expect(page.locator("#review-redaction-count")).to_contain_text("1")
+                        edit_tab = page.get_by_role("tab", name=edit)
+                        highlight_tab = page.get_by_role("tab", name=highlight)
+                        edit_tab.focus()
+                        page.keyboard.press("ArrowRight")
+                        expect(highlight_tab).to_be_focused()
+                        expect(highlight_tab).to_have_attribute("aria-selected", "true")
+                        expect(review).to_be_hidden()
+                        preview = page.get_by_role("tabpanel", name=highlight)
+                        page.keyboard.press("Tab")
+                        expect(preview).to_be_focused()
+                        expect(preview).to_contain_text(edited)
+                        expect(preview.locator("mark")).to_have_text("[EMAIL_REMOVED]")
+                        self.assertEqual(preview.locator("img").count(), 0)
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                        page.evaluate(axe)
+                        violations = page.evaluate("async () => (await axe.run()).violations.map(({id}) => id)")
+                        self.assertEqual(violations, [])
+                        highlight_tab.focus()
+                        page.keyboard.press("Home")
+                        expect(edit_tab).to_be_focused()
+                        page.keyboard.press("Tab")
+                        expect(review).to_be_focused()
+                        expect(review).to_have_value(edited)
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                        violations = page.evaluate("async () => (await axe.run()).violations.map(({id}) => id)")
+                        self.assertEqual(violations, [])
+                        edit_tab.focus()
+                        page.keyboard.press("End")
+                        expect(highlight_tab).to_be_focused()
+                        page.locator("#resume").set_input_files([])
+                        expect(edit_tab).to_have_attribute("aria-selected", "true")
+                        expect(preview).to_be_hidden()
+                        expect(review).to_have_value("")
+                        expect(page.locator("#review-metadata-count")).to_contain_text("0")
+                        expect(page.locator("#review-redaction-count")).to_contain_text("0")
+                self.assertEqual(external, [])
+
     def test_page_contract(self) -> None:
         page = BeautifulSoup((DOCS / "profile.html").read_text(), "html.parser")
         ids = [node.get("id") for node in page.select("[id]")]
@@ -248,7 +338,12 @@ class BrowserExportTests(unittest.TestCase):
                 page.goto(f"{ORIGIN}/profile.html")
                 page.locator("#resume").set_input_files({
                     "name": "fixture.pdf", "mimeType": "application/pdf",
-                    "buffer": synthetic_pdf([b"Support Engineer | sample@example.test"]),
+                    "buffer": synthetic_pdf([
+                        b"Support Engineer | sample@example.test", b"",
+                        b"Exported from 00000000-0000-4000-8000-000000000001 "
+                        b"by synthetic-user on 2026-12-10T16:02:14Z",
+                        b"Jira=3",
+                    ]),
                 })
                 page.locator("#growth").set_input_files({
                     "name": "growth.md", "mimeType": "text/markdown", "buffer": b"Improved runbooks.",
@@ -258,8 +353,8 @@ class BrowserExportTests(unittest.TestCase):
 
                 expect(page.locator("#status")).to_have_text("Text is ready to review.")
                 text = page.locator("#review").input_value()
-                self.assertIn("Support Engineer", text)
-                self.assertNotIn("sample@example.test", text)
+                self.assertEqual(text, "Support Engineer | [EMAIL_REMOVED]\nJira=3\n\n# Growth\n\nImproved runbooks.")
+                expect(page.locator("#review-metadata-count")).to_have_text("Export metadata removed: 1")
                 page.locator("#titles").fill("Support Engineer")
                 page.locator("#skills").fill("Jira=3")
                 page.locator('#schedule').select_option('4x')

@@ -1,5 +1,5 @@
 import { extractPdf } from './pdf-extract.mjs';
-import { makeProfile, redactText } from './profile-data.mjs';
+import { makeProfile, prepareReviewText, redactionMarkers } from './profile-data.mjs';
 import { setupPublication } from './profile-publication.mjs';
 import { setupGemini } from './profile-gemini.mjs';
 import {
@@ -139,6 +139,23 @@ const scheduleCopy = {
   'es-MX': {schedule: 'Frecuencia de búsqueda', onceDaily: 'Una vez al día', twiceDaily: 'Dos veces al día', fourDaily: 'Cuatro veces al día',
     utcOffset: 'Zona horaria (desfase fijo respecto a UTC)', scheduleHelp: 'Estos ajustes se guardan en tu perfil. La programación de GitHub Actions solo cambia si lo autorizas al publicar. Los horarios son fijos en UTC y no siguen el horario de verano.'},
 };
+const reviewCopy = {
+  'en-US': {
+    browseJobs: 'Browse jobs', editReview: 'Edit text', highlightRedactions: 'Highlight redactions',
+    reviewViews: 'Review text views', highlightHelp: 'The preview highlights redaction markers only. Check both views for sensitive details that may remain.',
+    highlightEmpty: 'No text to preview.', metadataCount: 'Export metadata removed', redactionCount: 'Redaction markers', charCount: 'Characters',
+  },
+  'pt-BR': {
+    browseJobs: 'Explorar vagas', editReview: 'Editar texto', highlightRedactions: 'Destacar dados ocultados',
+    reviewViews: 'Modos de revisão do texto', highlightHelp: 'A prévia destaca apenas os marcadores de dados ocultados. Confira nos dois modos se ainda há dados sensíveis.',
+    highlightEmpty: 'Nenhum texto para visualizar.', metadataCount: 'Metadados de exportação removidos', redactionCount: 'Marcadores de dados ocultados', charCount: 'Caracteres',
+  },
+  'es-MX': {
+    browseJobs: 'Explorar empleos', editReview: 'Editar texto', highlightRedactions: 'Resaltar datos ocultos',
+    reviewViews: 'Vistas de revisión del texto', highlightHelp: 'La vista previa solo resalta los marcadores de datos ocultos. Revisa ambas vistas por si aún quedan datos sensibles.',
+    highlightEmpty: 'No hay texto para mostrar.', metadataCount: 'Metadatos de exportación eliminados', redactionCount: 'Marcadores de datos ocultos', charCount: 'Caracteres',
+  },
+};
 const offsetSelect = get('utc-offset');
 for (let quarter = -48; quarter <= 56; quarter += 1) {
   const minutes = Math.abs(quarter) * 15;
@@ -152,7 +169,74 @@ offsetSelect.addEventListener('input', () => { offsetEdited = true; });
 
 function copy() {
   const locale = get('locale').value;
-  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale]};
+  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale], ...reviewCopy[locale]};
+}
+
+const reviewTabs = [get('review-tab-edit'), get('review-tab-highlight')];
+let reviewView = 0;
+let metadataRemoved = 0;
+
+function renderReview() {
+  const locale = get('locale').value;
+  const labels = reviewCopy[locale];
+  const number = new Intl.NumberFormat(locale);
+  const text = get('review').value;
+  const preview = get('review-highlight-text');
+  const fragment = document.createDocumentFragment();
+  let last = 0;
+  let count = 0;
+  for (const match of redactionMarkers(text)) {
+    count++;
+    if (reviewView !== 1) continue;
+    fragment.append(document.createTextNode(text.slice(last, match.index)));
+    const mark = document.createElement('mark');
+    mark.append(document.createTextNode(match[0]));
+    fragment.append(mark);
+    last = match.index + match[0].length;
+  }
+  if (reviewView === 1) fragment.append(document.createTextNode(text.slice(last)));
+  preview.replaceChildren(fragment);
+  get('review-highlight-empty').hidden = Boolean(text);
+  // Count code points without allocating an array or double-counting surrogate pairs.
+  const characters = text.length - (text.match(/[\u{10000}-\u{10ffff}]/gu)?.length ?? 0);
+  get('review-metadata-count').textContent = `${labels.metadataCount}: ${number.format(metadataRemoved)}`;
+  get('review-redaction-count').textContent = `${labels.redactionCount}: ${number.format(count)}`;
+  get('review-char-count').textContent = `${labels.charCount}: ${number.format(characters)}`;
+}
+
+/** @param {number} index @param {boolean} focus */
+function selectReviewTab(index, focus = false) {
+  reviewView = index;
+  reviewTabs.forEach((tab, position) => {
+    const selected = index === position;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    get(tab.getAttribute('aria-controls')).hidden = !selected;
+  });
+  if (focus) reviewTabs[index].focus();
+  renderReview();
+}
+
+reviewTabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectReviewTab(index));
+  tab.addEventListener('keydown', event => {
+    let next;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowRight': next = 1 - index; break;
+      case 'Home': next = 0; break;
+      case 'End': next = 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectReviewTab(next, true);
+  });
+});
+
+function clearReviewText() {
+  metadataRemoved = 0;
+  get('review').value = '';
+  selectReviewTab(0);
 }
 
 function announce(key) {
@@ -190,6 +274,7 @@ function useSuggestions(text) {
 function updateButtons() {
   get('extract').disabled = pending;
   get('documents').setAttribute('aria-busy', String(pending));
+  get('profile-review').setAttribute('aria-busy', String(pending));
   const allowed = ready && !pending && get('confirmed').checked;
   get('download-profile').disabled = !allowed;
   get('download-resume').disabled = !allowed;
@@ -214,19 +299,23 @@ function render() {
     if (!node.closest('#publication')) node.textContent = text[node.dataset.t];
   });
   fileInputs.forEach(renderFile);
+  get('review-tabs').setAttribute('aria-label', text.reviewViews);
+  renderReview();
   renderSearch();
   updateButtons();
   announce(status);
 }
 
+/** @param {File} file @param {number} maxPages */
 async function readFile(file, maxPages) {
   if (!file || file.size > MAX_FILE) throw new Error('badFile');
   const suffix = file.name.split('.').at(-1)?.toLowerCase();
   if (!['pdf', 'md', 'txt'].includes(suffix)) throw new Error('badFile');
   const buffer = await file.arrayBuffer();
-  const text = suffix === 'pdf' ? await extractPdf(buffer, maxPages) : new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  const isPdf = suffix === 'pdf';
+  const text = isPdf ? await extractPdf(buffer, maxPages) : new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   if (!text.trim()) throw new Error('empty');
-  return text.replaceAll('\u0000', '');
+  return prepareReviewText(text.replaceAll('\u0000', ''), isPdf, MAX_TEXT_CHARS);
 }
 
 async function extract() {
@@ -236,15 +325,20 @@ async function extract() {
   const action = ++revision;
   pending = true;
   ready = false;
-  get('review').value = '';
+  clearReviewText();
   resetReview();
   announce('running');
   try {
-    const primary = redactText((await readFile(resume, 15)).slice(0, MAX_TEXT_CHARS));
+    const primary = await readFile(resume, 15);
     if (action !== revision) return;
-    const extra = growth ? redactText((await readFile(growth, 40)).slice(0, MAX_TEXT_CHARS)) : '';
+    const extra = growth ? await readFile(growth, 40) : null;
     if (action !== revision) return;
-    const combined = extra ? `${primary}\n\n# Growth\n\n${extra}` : primary;
+    metadataRemoved = primary.metadataRemoved + (extra?.metadataRemoved ?? 0);
+    if (!primary.text.trim()) {
+      renderReview();
+      throw new Error('empty');
+    }
+    const combined = extra?.text.trim() ? `${primary.text.trimEnd()}\n\n# Growth\n\n${extra.text.trimStart()}` : primary.text;
     const buffer = new Uint8Array(MAX_EXPORT - 1);
     const { read, written } = encoder.encodeInto(combined, buffer);
     const safeText = new TextDecoder().decode(buffer.subarray(0, written));
@@ -253,7 +347,8 @@ async function extract() {
     renderSearch();
     ready = true;
     announce(read < combined.length ? 'scaled' : 'ready');
-    get('review').focus();
+    selectReviewTab(0);
+    get('titles').focus();
   } catch (error) {
     if (action !== revision) return;
     const key = error?.message;
@@ -342,7 +437,7 @@ for (const id of fileInputs) {
   input.addEventListener('change', () => {
     revision++;
     ready = false;
-    get('review').value = '';
+    clearReviewText();
     renderFile(id);
     resetReview();
   });
@@ -368,6 +463,7 @@ for (const id of fileInputs) {
 for (const id of ['review', 'titles', 'region', 'skills', 'channel', 'schedule', 'utc-offset']) get(id).addEventListener('input', () => {
   if (id === 'titles' || id === 'skills') editedSuggestions.add(id);
   if (id === 'titles' || id === 'region') renderSearch();
+  if (id === 'review') renderReview();
   resetReview();
 });
 // Tab-only credential state. No storage, URL, event payload or rendered value carries a key.
@@ -387,6 +483,7 @@ const gemini = setupGemini({
   adopt(text) {
     get('review').value = text;
     resetReview();
+    renderReview();
   },
 });
 function clearSession() {

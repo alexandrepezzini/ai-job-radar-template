@@ -28,6 +28,7 @@ import config as cfg
 from core_setup import enforce_private_actions_guard
 from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS
+from matches_export import MATCHES_PATH, export_enabled, utc_timestamp, write_matches
 from seen_jobs_state import SOURCE_HEALTH, retain_seen_jobs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -2075,7 +2076,27 @@ def _persist_telegram_digest(items, strings):
     return f"{PROTO}github.com/{repo}/actions/runs/{run_id}" if _append_step_summary(text) else ""
 
 
-def run_monitor():
+def _export_matches(
+    postings: Mapping[str, PostingAssessment], seen: Mapping[str, object], *, now: datetime,
+) -> None:
+    rows: list[dict[str, object]] = []
+    for key, posting in postings.items():
+        fit = posting.fit
+        if fit is None or fit["fit_percent"] < cfg.MIN_FIT_PERCENT:
+            continue
+        history = seen.get(key)
+        first_seen = None
+        if isinstance(history, dict):
+            first_seen = utc_timestamp(history.get("first_seen")) or utc_timestamp(history.get("ts"))
+        rows.append({
+            "id": key, "title": posting.title, "company": posting.company, "location": posting.location,
+            "source": posting.job.get("source"), "url": posting.url, "fit_percent": fit["fit_percent"],
+            "salary_info": assess_salary(posting.description)[1], "matched_at": first_seen,
+        })
+    write_matches(MATCHES_PATH, rows, now=now)
+
+
+def run_monitor(*, export_local: bool = False) -> None:
     enforce_private_actions_guard()
     prof = cfg.load_runtime_profile()
     tok, cid = os.environ.get("TELEGRAM_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -2093,9 +2114,20 @@ def run_monitor():
     logger.info(f"Collected {len(raw_jobs)} raw job postings.")
     evaluated_jobs, approved_jobs = [], []
     scan_now = datetime.now(UTC)
+    exporting = export_enabled(export_local)
     postings, _, _ = assess_unique_postings(
-        raw_jobs, resume_text=get_full_resume_text(), target_region=prof.get("target_region"), now=scan_now, seen=seen,
+        raw_jobs, resume_text=get_full_resume_text(), target_region=prof.get("target_region"), now=scan_now,
+        seen=None if exporting else seen,
     )
+    if exporting:
+        _export_matches(postings, seen, now=scan_now)
+        # Preserve alert suppression if any complete copy of an identity was already seen.
+        for job in raw_jobs:
+            company, title, url = (_source_text(job.get(key)).strip() for key in ("company", "title", "url"))
+            if company and title and url:
+                key = compute_posting_hash(job)
+                if key in postings and was_job_seen(seen, company, title, job_hash=key):
+                    postings.pop(key)
     for h, candidate in postings.items():
         fit = candidate.fit
         if fit is None:
@@ -2161,4 +2193,8 @@ def run_monitor():
 
 
 if __name__ == "__main__":
-    run_monitor()
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Scan job sources and send configured notifications")
+    parser.add_argument("--export-local", action="store_true", help="Write the dashboard snapshot to local data/")
+    run_monitor(export_local=parser.parse_args().export_local)

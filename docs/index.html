@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oxnxfrfoqk3cvLIw+Hou+nLjlrN54RumWcFSCPVvNHM='; style-src 'sha256-xNsIyL0AfOVVI2ZbkP2Z8Wd8GGWeOdOlsKbspfCYSeo='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-v+CAofvtYx53FUgVHsAzKuvX30jFAveRihoY0W5dmjw='; style-src 'sha256-xNsIyL0AfOVVI2ZbkP2Z8Wd8GGWeOdOlsKbspfCYSeo='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:,">
 <title>Set up AI Job Radar</title>
 <style>
@@ -179,6 +179,7 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
   <section class="modes mode-card" aria-labelledby="browser-wizard">
     <h2><a id="browser-wizard" class="action" href="profile.html" data-t="browserProfile">Configure Online in Browser (No Installation Required)</a></h2>
     <p data-t="cloudMode">Prepare your profile in the browser. Download your files or publish them to a verified private GitHub copy to run scheduled searches.</p>
+    <p><a id="jobs-viewer" class="action" href="jobs.html" data-t="jobsViewer">View matched jobs and weekly audits</a></p>
     <p><a class="action" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" rel="noreferrer" target="_blank" data-t="create">Create a copy on GitHub (new tab)</a></p>
   </section>
   <details id="local-setup" class="mode-card">
@@ -362,7 +363,12 @@ function render() {
     'es-MX': ['Configurar en el navegador (sin instalación)', 'Alternativa: ejecutar el asistente local desde la terminal (Python 3.12)', 'URL del repositorio de GitHub o propietario/nombre', 'Pega la URL del repositorio o escribe propietario/nombre. Déjalo vacío para una configuración solo local. No ingreses credenciales aquí.'],
   };
   const [browserProfile, localAlternative, repoInput, destinationHelp] = entry[locale];
-  const text = {...copy[locale], ...guide[locale], browserProfile, localAlternative, repoInput, destination: destinationHelp};
+  const jobsViewer = {
+    'en-US': 'View matched jobs and weekly audits',
+    'pt-BR': 'Ver vagas encontradas e auditorias semanais',
+    'es-MX': 'Ver vacantes encontradas y auditorías semanales',
+  }[locale];
+  const text = {...copy[locale], ...guide[locale], browserProfile, localAlternative, repoInput, jobsViewer, destination: destinationHelp};
   document.documentElement.lang = byId('locale').value;
   document.title = text.title;
   document.querySelectorAll('[data-t]').forEach(node => { node.textContent = text[node.dataset.t]; });

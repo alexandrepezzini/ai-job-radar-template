@@ -79,6 +79,7 @@ jobs:
           python -m unittest discover -s tests -p test_browser_pdf.py -v
           python -m unittest discover -s tests -p test_browser_notification_setup.py -v
           python -m unittest discover -s tests -p test_browser_sealed_box.py -v
+          python -m unittest discover -s tests -p test_jobs_viewer.py -v
 
   workflow-lint:
     runs-on: ubuntu-latest

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>AI Job Radar: Private viewer</title>
+  <link rel="stylesheet" href="jobs.css">
+  <script type="module" src="jobs-viewer.mjs"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1 data-t="title">AI Job Radar: Private viewer</h1>
+    <div class="grid preferences">
+      <div>
+        <label for="language" data-t="language">Language</label>
+        <select id="language">
+          <option value="en-US" lang="en-US">English (US)</option>
+          <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+          <option value="es-MX" lang="es-MX">Español (México)</option>
+        </select>
+      </div>
+      <div>
+        <label for="theme" data-t="theme">Appearance</label>
+        <select id="theme">
+          <option value="auto" data-t="auto">Auto</option>
+          <option value="light" data-t="light">Light</option>
+          <option value="dark" data-t="dark">Dark</option>
+        </select>
+      </div>
+    </div>
+  </header>
+  <section class="card" aria-labelledby="access-title">
+    <h2 id="access-title" data-t="access">Open your private repository</h2>
+    <p id="token-help" data-t="tokenHelp">Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.</p>
+    <p data-t="privacy">The token and results stay in this tab and are not saved. Loading sends the token only to GitHub’s API. Clear the session when you’re done.</p>
+    <form id="access-form" autocomplete="off" novalidate>
+      <div class="grid">
+        <div>
+          <label for="repo" data-t="repo">GitHub repository URL or owner/repo</label>
+          <input id="repo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="164">
+        </div>
+        <div>
+          <label for="token" data-t="token">Read-only GitHub token</label>
+          <input id="token" type="password" autocomplete="off" maxlength="512" aria-describedby="token-help">
+        </div>
+      </div>
+      <div class="actions">
+        <button id="load" type="submit" data-t="load">Load private results</button>
+        <button id="clear" type="button" data-t="clear">Clear session</button>
+      </div>
+    </form>
+    <p id="session-status" role="status"></p>
+  </section>
+  <div class="card">
+    <div id="tabs" class="actions" role="tablist" aria-label="Private results" data-label="resultTabs">
+      <button id="jobs-tab" type="button" role="tab" aria-selected="true" aria-controls="jobs-panel" data-t="jobs">Jobs</button>
+      <button id="audit-tab" type="button" role="tab" aria-selected="false" aria-controls="audit-panel" tabindex="-1" data-t="audit">Audit</button>
+    </div>
+    <section id="jobs-panel" role="tabpanel" aria-labelledby="jobs-tab" tabindex="0">
+      <p data-t="fitHelp">Fit is only a triage heuristic for prioritizing roles. It is not an ATS score or a hiring guarantee.</p>
+      <fieldset id="filters" disabled>
+        <legend data-t="filters">Filter and sort jobs</legend>
+        <div class="grid">
+          <div>
+            <label for="search" data-t="search">Search jobs or companies</label>
+            <input id="search" type="search" maxlength="160" autocomplete="off">
+          </div>
+          <div>
+            <label for="source" data-t="source">Source</label>
+            <select id="source"><option value="" data-t="anySource">Any source</option></select>
+          </div>
+          <div>
+            <label for="location" data-t="location">Location</label>
+            <select id="location"><option value="" data-t="anyLocation">Any location</option></select>
+          </div>
+          <div>
+            <label for="age" data-t="found">Found date (UTC)</label>
+            <select id="age">
+              <option value="all" data-t="all">All dates</option>
+              <option value="3" data-t="days3">Past 3 days</option>
+              <option value="7" data-t="days7">Past 7 days</option>
+              <option value="15" data-t="days15">Past 15 days</option>
+            </select>
+          </div>
+          <div>
+            <label for="sort" data-t="sort">Sort by</label>
+            <select id="sort">
+              <option value="date" data-t="newest">Most recently found</option>
+              <option value="fit" data-t="highest">Highest fit</option>
+            </select>
+          </div>
+        </div>
+      </fieldset>
+      <p id="jobs-status" role="status" data-t="noSession">Load your private results to begin.</p>
+      <div id="jobs-data" aria-busy="false">
+        <p id="jobs-generated" hidden></p>
+        <ul id="job-results" class="results" role="list"></ul>
+      </div>
+    </section>
+    <section id="audit-panel" role="tabpanel" aria-labelledby="audit-tab" tabindex="0" hidden>
+      <p id="audit-status" role="status" data-t="noSession">Load your private results to begin.</p>
+      <div id="audit-data" aria-busy="false">
+        <p id="audit-generated" hidden></p>
+        <div id="audit-results"></div>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

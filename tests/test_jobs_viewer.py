@@ -1,0 +1,251 @@
+"""Offline security, rendering, and accessibility checks for the static jobs viewer."""
+
+import os
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page, Route
+
+ROOT = Path(__file__).resolve().parents[1]
+ORIGIN = 'https://viewer-test.invalid'
+API = 'https://api.github.com'
+REPO = 'fixture-owner/private-radar'
+REPO_PATH = f'/repos/{REPO}'
+JOBS_PATH = f'{REPO_PATH}/contents/data/latest_matches.json'
+AUDIT_PATH = f'{REPO_PATH}/contents/data/latest_audit.json'
+TOKEN = '-'.join(('synthetic', 'read-only', 'fixture'))
+
+
+class JobsViewerMarkupTests(unittest.TestCase):
+    def test_only_local_assets_and_github_api_connections(self) -> None:
+        from bs4 import BeautifulSoup
+
+        page = BeautifulSoup((ROOT / 'docs/jobs.html').read_text(encoding='utf-8'), 'html.parser')
+        csp = page.select_one('meta[http-equiv="Content-Security-Policy"]')
+        if csp is None:
+            self.fail('Missing Content Security Policy')
+        self.assertIn('connect-src https://api.github.com;', str(csp.get('content')))
+        self.assertEqual([tag.get('src') for tag in page.select('script')], ['jobs-viewer.mjs'])
+        self.assertIsNotNone(page.select_one('#token[type=password][autocomplete=off]'))
+
+
+@unittest.skipUnless(os.environ.get('RUN_A11Y') == '1', 'requires opt-in Chromium')
+class JobsViewerBrowserTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        now = datetime.now(UTC)
+        self.jobs = {
+            'schema_version': 1,
+            'generated_at': now.isoformat(),
+            'matches': [self.job('New <em>job</em>', 'Example', 54, now - timedelta(days=1)),
+                        self.job('Older job', 'Other', 98, now - timedelta(days=6))],
+        }
+        self.audit = {
+            'schema_version': 1, 'generated_at': now.isoformat(),
+            'source_health': [{'source': 'fixture', 'status': 'complete', 'detail_mode': 'description',
+                               'fetched_count': 3, 'matched_count': 2}],
+            'skill_candidates': [{'skill': 'SQL', 'title': 'Analyst', 'company': 'Example'}],
+        }
+        self.metadata: dict[str, object] = {'full_name': REPO, 'private': True}
+        self.overrides: dict[str, tuple[int, object]] = {}
+        self.gets: list[str] = []
+        self.unexpected: list[str] = []
+        self.page_errors: list[str] = []
+        pw = self.enterContext(sync_playwright())
+        browser = pw.chromium.launch(args=['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'])
+        self.addCleanup(browser.close)
+        context = browser.new_context(locale='en-US', viewport={'width': 375, 'height': 850}, service_workers='block')
+        context.route('**/*', self.route)
+        self.addCleanup(lambda: self.assertEqual(self.unexpected, []))
+        self.addCleanup(lambda: self.assertEqual(self.page_errors, []))
+        self.page: Page = context.new_page()
+        self.page.set_default_timeout(4000)
+        self.page.on('pageerror', lambda error: self.page_errors.append(str(error)))
+        self.page.goto(f'{ORIGIN}/jobs.html')
+
+    @staticmethod
+    def job(title: str, company: str, fit: int, date: datetime) -> dict[str, object]:
+        return {'id': company, 'title': title, 'company': company, 'location': 'Remote',
+                'source': 'fixture', 'url': 'https://jobs.example.invalid/role', 'fit_percent': fit,
+                'salary_info': None, 'matched_at': date.isoformat()}
+
+    def route(self, route: 'Route') -> None:
+        request = route.request
+        url = urlsplit(request.url)
+        origin = f'{url.scheme}://{url.netloc}'
+        assets = {'/jobs.html': 'text/html', '/jobs-viewer.mjs': 'text/javascript', '/jobs.css': 'text/css'}
+        if origin == ORIGIN and request.method == 'GET' and url.path in assets and not url.query:
+            file = ROOT / 'docs' / url.path[1:]
+            if file.is_file():
+                route.fulfill(path=file, content_type=assets[url.path])
+                return
+        payloads = {REPO_PATH: self.metadata, JOBS_PATH: self.jobs, AUDIT_PATH: self.audit}
+        if origin == API and url.path in payloads and not url.query:
+            headers = {'access-control-allow-origin': ORIGIN, 'access-control-allow-headers': 'authorization, accept'}
+            if request.method == 'OPTIONS':
+                route.fulfill(status=204, headers=headers)
+                return
+            if request.method == 'GET' and request.headers.get('authorization') == f'Bearer {TOKEN}':
+                self.gets.append(url.path)
+                status, payload = self.overrides.get(url.path, (200, payloads[url.path]))
+                route.fulfill(status=status, headers=headers, json=payload)
+                return
+        self.unexpected.append(f'{request.method} {origin}{url.path}')
+        route.abort()
+
+    def load(self, repo: str = REPO) -> None:
+        self.page.locator('#repo').fill(repo)
+        self.page.locator('#token').fill(TOKEN)
+        self.page.locator('#load').click()
+
+    def test_template_invalid_and_nonprivate_repos_are_blocked(self) -> None:
+        from playwright.sync_api import expect
+
+        self.load('https://github.com.evil.invalid/fixture-owner/private-radar')
+        expect(self.page.locator('#session-status')).to_contain_text('valid GitHub repository')
+        self.load('https://github.com/AlexandrePezzini/AI-Job-Radar-Template.git')
+        expect(self.page.locator('#session-status')).to_contain_text('public template')
+        self.assertEqual(self.gets, [])
+        self.metadata['private'] = 'true'
+        self.load()
+        expect(self.page.locator('#session-status')).to_contain_text('private repository')
+        self.assertEqual(self.gets, [REPO_PATH])
+
+    def test_filter_sort_render_audit_and_clear(self) -> None:
+        from playwright.sync_api import expect
+
+        self.load(f'https://github.com/{REPO}.git')
+        jobs = self.page.locator('#job-results li')
+        expect(jobs).to_have_count(2)
+        self.assertEqual(self.gets[0], REPO_PATH)
+        self.assertCountEqual(self.gets[1:], [JOBS_PATH, AUDIT_PATH])
+        expect(jobs.first).to_contain_text('New <em>job</em>')
+        expect(jobs.first.locator('em')).to_have_count(0)
+        expect(jobs.first).to_contain_text('Found:')
+        self.page.locator('#sort').select_option('fit')
+        expect(jobs.first).to_contain_text('Older job')
+        self.page.locator('#age').select_option('3')
+        expect(jobs).to_have_count(1)
+        self.page.locator('#search').fill('other')
+        expect(jobs).to_have_count(0)
+        self.page.locator('#age').select_option('all')
+        expect(jobs.first).to_contain_text('Older job')
+        self.page.locator('#jobs-tab').focus()
+        self.page.keyboard.press('ArrowRight')
+        expect(self.page.locator('#audit-tab')).to_be_focused()
+        expect(self.page.locator('#audit-results')).to_contain_text('SQL')
+        expect(self.page.locator('#token')).to_have_value('')
+        self.assertEqual(self.page.evaluate('() => [localStorage.length, sessionStorage.length]'), [0, 0])
+        self.page.locator('#clear').click()
+        expect(jobs).to_have_count(0)
+        expect(self.page.locator('#audit-results')).to_be_empty()
+        expect(self.page.locator('#source option')).to_have_count(1)
+        expect(self.page.locator('#search')).to_have_value('')
+        self.page.locator('#load').click()
+        expect(self.page.locator('#session-status')).to_contain_text('token')
+        self.assertEqual(len(self.gets), 3)
+
+    def test_unsafe_job_url_and_missing_audit_have_separate_messages(self) -> None:
+        from playwright.sync_api import expect
+
+        item = self.job('Unsafe job', 'Example', 70, datetime.now(UTC))
+        self.jobs['matches'] = [dict(item, url='javascript:alert(1)')]
+        self.overrides[AUDIT_PATH] = (404, {})
+        self.load()
+        expect(self.page.locator('#jobs-status')).to_contain_text('unsupported or invalid')
+        expect(self.page.locator('#job-results a')).to_have_count(0)
+        self.page.locator('#audit-tab').click()
+        expect(self.page.locator('#audit-status')).to_contain_text('not been published yet')
+
+    def test_snapshot_bounds_timestamp_and_missing_repository(self) -> None:
+        from playwright.sync_api import expect
+
+        self.overrides[REPO_PATH] = (404, {})
+        self.load()
+        expect(self.page.locator('#session-status')).to_contain_text('not found or inaccessible')
+        self.assertEqual(self.gets, [REPO_PATH])
+        del self.overrides[REPO_PATH]
+        for malformed in (
+            dict(self.jobs, schema_version=2),
+            dict(self.jobs, generated_at='2026-02-31T12:00:00Z'),
+            dict(self.jobs, ignored='x' * 1_048_577),
+        ):
+            self.overrides[JOBS_PATH] = (200, malformed)
+            self.load()
+            expect(self.page.locator('#jobs-status')).to_contain_text('unsupported or invalid')
+            expect(self.page.locator('#job-results')).to_be_empty()
+        self.page.locator('#audit-tab').click()
+        expect(self.page.locator('#audit-results')).to_contain_text('SQL')
+
+    def test_producer_empty_optional_fields_and_localized_health(self) -> None:
+        from playwright.sync_api import expect
+
+        item = self.job('No location', 'Example', 70, datetime.now(UTC))
+        self.jobs['matches'] = [dict(item, location='', salary_info='')]
+        self.audit['source_health'] = [{'source': 'fixture', 'status': 'partial', 'detail_mode': 'title_location_only',
+                                       'fetched_count': 3, 'matched_count': 2}]
+        self.load()
+        expect(self.page.locator('#job-results li')).to_have_count(1)
+        expect(self.page.locator('#location option')).to_have_count(1)
+        expect(self.page.locator('#job-results li')).not_to_contain_text('Salary:')
+        self.page.locator('#language').select_option('es-MX')
+        self.page.locator('#audit-tab').click()
+        expect(self.page.locator('#audit-results')).to_contain_text('Nivel de detalle')
+        expect(self.page.locator('#audit-results')).to_contain_text('Solo título y ubicación')
+
+    def test_clear_repo_edits_and_exit_abort_pending_and_purge(self) -> None:
+        from playwright.sync_api import expect
+
+        self.page.evaluate("""() => {
+          window.pending = [];
+          window.releases = [];
+          const original = window.fetch;
+          window.fetch = (...args) => {
+            if (!args[0].includes('/contents/')) return original(...args);
+            window.pending.push(args[1].signal);
+            return new Promise(resolve => window.releases.push(() => resolve(new Response('{}'))));
+          };
+        }""")
+        for action in ('clear', 'repo', 'pagehide', 'beforeunload'):
+            with self.subTest(action=action):
+                self.page.evaluate('() => { window.pending = []; window.releases = []; }')
+                self.load()
+                self.page.wait_for_function('() => window.pending.length === 2')
+                expect(self.page.locator('#jobs-data')).to_have_attribute('aria-busy', 'true')
+                if action == 'clear':
+                    self.page.locator('#clear').click()
+                elif action == 'repo':
+                    self.page.locator('#repo').fill('other/new-repo')
+                else:
+                    self.page.evaluate('event => window.dispatchEvent(new Event(event))', action)
+                self.assertTrue(self.page.evaluate('window.pending.every(signal => signal.aborted)'))
+                self.page.evaluate('window.releases.forEach(release => release())')
+                expect(self.page.locator('#jobs-data')).to_have_attribute('aria-busy', 'false')
+                expect(self.page.locator('#job-results')).to_be_empty()
+                expect(self.page.locator('#audit-results')).to_be_empty()
+                expect(self.page.locator('#token')).to_have_value('')
+
+    def test_375px_axe_all_languages_themes_and_tabs(self) -> None:
+        from playwright.sync_api import expect
+
+        self.load()
+        expect(self.page.locator('#job-results li')).to_have_count(2)
+        self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8'))
+        for locale in ('en-US', 'pt-BR', 'es-MX'):
+            self.page.locator('#language').select_option(locale)
+            expect(self.page.locator('html')).to_have_attribute('lang', locale)
+            for theme in ('light', 'dark', 'auto'):
+                self.page.locator('#theme').select_option(theme)
+                for tab in ('#jobs-tab', '#audit-tab'):
+                    with self.subTest(locale=locale, theme=theme, tab=tab):
+                        self.page.locator(tab).click()
+                        self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+                        violations = self.page.evaluate("""async () => (await axe.run({runOnly: {type: 'tag',
+                            values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}}))
+                            .violations.map(item => item.id)""")
+                        self.assertEqual(violations, [])

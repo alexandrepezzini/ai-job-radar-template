@@ -30,3 +30,9 @@ linkedin_alert_leads.json
 
 # Generated drafts are local only.
 optimized_resume_suggestion.md
+
+# Dashboard state is written locally only by opt-in. The guarded Actions writer
+# persists these exact paths on verified private copies without using git add.
+/data/latest_matches.json
+/data/latest_audit.json
+/data/.latest_*.json.*.tmp

@@ -137,6 +137,29 @@ assert.equal(redactText(clean), clean);
 assert.equal(redactText(""), "");
 """)
 
+    def test_cleans_atlassian_export_metadata_and_only_pdf_blank_lines(self) -> None:
+        self.run_js(f'import * as data from "{MODULE_URL}";\n' + r'''
+const footer = "Exported from 00000000-0000-4000-8000-000000000001 " +
+  "by 123456:00000000-0000-4000-8000-000000000002 on 2026-12-10 16:02:14.123456 UTC";
+const source = ["Support Engineer", "", footer, "exported_from_atlassian_cloud", "Jira=3",
+  "Exported from a previous role by a teammate on Friday", "Keep exported_from_atlassian_cloud_extra",
+  "Email: fixture@example.test"].join("\r\n");
+const expected = ["Support Engineer", "", "Jira=3", "Exported from a previous role by a teammate on Friday",
+  "Keep exported_from_atlassian_cloud_extra", "Email: [EMAIL_REMOVED]"].join("\n");
+assert.deepEqual(data.prepareReviewText(source, false, 60000), {text: expected, metadataRemoved: 2});
+assert.deepEqual(data.prepareReviewText(source, true, 60000),
+  {text: expected.replace("\n\n", "\n"), metadataRemoved: 2});
+assert.deepEqual(data.prepareReviewText(`${footer} exported_from_atlassian_cloud`, true, 60000),
+  {text: "", metadataRemoved: 2});
+assert.deepEqual(data.prepareReviewText(footer.replace(" by ", "\nby ").replace(" on ", "\non "), true, 20),
+  {text: "", metadataRemoved: 1});
+assert.deepEqual(data.prepareReviewText(`A\n${footer}\nB`, false, 3), {text: "A\nB", metadataRemoved: 1});
+assert.equal(data.redactText(footer), "");
+assert.equal(data.prepareReviewText("# Role\n\n- Jira", false, 60000).text, "# Role\n\n- Jira");
+assert.deepEqual(Array.from(data.redactionMarkers("[EMAIL_REMOVED] [PHONE_REMOVED] [OTHER_REMOVED]"), m => m[0]),
+  ["[EMAIL_REMOVED]", "[PHONE_REMOVED]"]);
+''')
+
     def test_returns_only_wire_profile_fields_with_monitor_defaults(self) -> None:
         self.run_js(r"""
 const profile = makeProfile({

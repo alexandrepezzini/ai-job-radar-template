@@ -11,8 +11,10 @@ message=$1
 shift
 
 paths=()
+private_export=false
 for path in "$@"; do
   case "$path" in
+    data/latest_matches.json|data/latest_audit.json) private_export=true ;;
     seen_jobs.json|user_profile.json|weekly_audit_report.md|state/ats_registry.json|state/pending_roles.json|state/chatops_limits.json) ;;
     *) fail 'State path is not on the allowlist.' ;;
   esac
@@ -27,13 +29,14 @@ done
   fail 'GitHub Actions event context and GH_TOKEN are required.'
 [[ ${GITHUB_REPOSITORY:-} =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ &&
    $GITHUB_REPOSITORY != */. && $GITHUB_REPOSITORY != */.. ]] || fail 'Invalid repository name.'
+unset token
 token=$GH_TOKEN
 unset GH_TOKEN GITHUB_TOKEN
 # Do not inherit trace settings, repository overrides, or injected Git options.
 for variable in ${!GIT_@}; do unset "$variable"; done
 export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1
 
-branch=$(python - "$GITHUB_EVENT_PATH" "$GITHUB_REPOSITORY" <<'PY'
+branch=$(python - "$GITHUB_EVENT_PATH" "$GITHUB_REPOSITORY" "$private_export" <<'PY'
 import json
 import sys
 
@@ -41,6 +44,8 @@ try:
     with open(sys.argv[1], encoding="utf-8") as source:
         repo = json.load(source)["repository"]
     branch = repo["default_branch"]
+    if sys.argv[3] == "true" and repo.get("private") is not True:
+        sys.exit(1)
     if repo["full_name"].casefold() != sys.argv[2].casefold() or not isinstance(branch, str):
         sys.exit(1)
     if not branch or any(ord(char) < 33 or ord(char) > 126 for char in branch):
@@ -53,6 +58,12 @@ PY
 branch_ref="refs/heads/$branch"
 [[ ${GITHUB_REF:-} == "$branch_ref" && ${GITHUB_REF_NAME:-} == "$branch" ]] ||
   fail 'State persistence requires a default-branch run.'
+verify_private_export() {
+  [[ $private_export == false ]] || GITHUB_TOKEN="$token" python -c \
+    'from core_setup import enforce_private_actions_guard; enforce_private_actions_guard()' ||
+    fail 'Could not verify a private repository for dashboard state.'
+}
+verify_private_export
 git check-ref-format "$branch_ref" >/dev/null 2>&1 || fail 'Invalid default branch ref.'
 remote="https://github.com/$GITHUB_REPOSITORY.git"
 [[ $(git ls-remote --get-url "$remote" 2>/dev/null) == "$remote" ]] || fail 'Unexpected remote URL.'
@@ -76,8 +87,8 @@ export GIT_INDEX_FILE="$scratch/index"
 # $1 is a resolved commit ID, $2 is a literal allowlisted path.
 state_oid() {
   local entry parent
-  if [[ $2 == state/* ]]; then
-    parent=$(git ls-tree "$1" -- state) || return 1
+  if [[ $2 == state/* || $2 == data/* ]]; then
+    parent=$(git ls-tree "$1" -- "${2%%/*}") || return 1
     [[ -z $parent || $parent == '040000 tree '* ]] || return 1
   fi
   entry=$(git ls-tree "$1" -- "$2") || return 1
@@ -90,15 +101,18 @@ state_oid() {
 validate() {
   case "$1" in
     seen_jobs.json) python "$merge_script" --validate-seen "$2" ;;
+    data/latest_matches.json) python -m matches_export matches "$2" ;;
+    data/latest_audit.json) python -m matches_export audit "$2" ;;
     *.json) python "$merge_script" --validate-json "$2" ;;
   esac
 }
 
 changed=()
-mkdir -p "$scratch/local/state"
+mkdir -p "$scratch/local/state" "$scratch/local/data"
 for path in "${paths[@]}"; do
-  if [[ $path == state/* ]]; then
-    [[ ! -L state && ( ! -e state || -d state ) ]] || fail 'Unsafe state directory.'
+  if [[ $path == state/* || $path == data/* ]]; then
+    parent=${path%%/*}
+    [[ ! -L $parent && ( ! -e $parent || -d $parent ) ]] || fail 'Unsafe state directory.'
   fi
   [[ ! -L $path ]] || fail 'State paths must not be symlinks.'
   [[ -e $path ]] || continue  # An absent output is never a request to delete state.
@@ -111,10 +125,9 @@ for path in "${paths[@]}"; do
 done
 [[ -n ${changed[0]:-} ]] || exit 0
 
-# Send credentials only to Git's HTTPS transport. Never display transport output,
+# Give Git credentials only in its HTTPS transport. Never display transport output,
 # persist credentials, follow redirects, or put secrets in arguments or URLs.
 auth_header="Authorization: Basic $(printf 'x-access-token:%s' "$token" | base64 | tr -d '\r\n')"
-unset token
 network_git() {
   RADAR_STATE_AUTH="$auth_header" GIT_ASKPASS=/bin/false git \
     -c credential.helper= -c http.extraHeader= -c http.followRedirects=false -c http.sslVerify=true \
@@ -152,6 +165,7 @@ for attempt in 1 2 3; do
   commit=$(git -c user.name='github-actions[bot]' \
     -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit-tree --no-gpg-sign "$tree" -p "$tip" -m "$message [skip ci]")
+  verify_private_export
   if network_git -c push.followTags=false push --quiet --no-verify --no-signed --recurse-submodules=no \
     "$remote" "$commit:$branch_ref"; then
     exit 0
