@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+zU+PLLvK9SO2U0PCHsxhH812cKvop/g3qjLY7wCobo='; style-src 'sha256-E8b+hAVMx7ofXg66/ZKC9rJ3EXlQVtbh2rm2PlqJE9U='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fJDGqOPLoKUtFIZrvJg+0hnuqOX+EoTtfPyJzFm+BkQ='; style-src 'sha256-E8b+hAVMx7ofXg66/ZKC9rJ3EXlQVtbh2rm2PlqJE9U='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:,">
 <title>Set up AI Job Radar</title>
 <style>
@@ -20,7 +20,7 @@
   <section aria-labelledby="mode-title">
     <h2 id="mode-title" data-t="modeTitle">Choose how to use the radar</h2>
     <p><strong data-t="localTitle">Test on your computer.</strong> <span data-t="localMode">Skip Steps 1 and 2 and run the command in Step 3. No GitHub account or credentials are required for local setup.</span></p>
-    <p><strong data-t="cloudTitle">Run scheduled searches on GitHub.</strong> <span data-t="cloudMode">Create a private copy and enable GitHub Actions. Prepare your files in the browser and upload them manually, or publish them with the local wizard. Configure your notification secrets in the private copy. Never upload personal files to the public template.</span></p>
+    <p><strong data-t="cloudTitle">Run scheduled searches on GitHub.</strong> <span data-t="cloudMode">Create a private copy and enable GitHub Actions. Prepare your files in the browser, then publish to the verified private copy or download them and upload them manually. Configure your notification secrets in the private copy. Never upload personal files to the public template.</span></p>
     <p><a class="action" href="profile.html" data-t="browserProfile">Prepare a profile in your browser (no installation)</a></p>
   </section>
   <section aria-labelledby="account-title">
@@ -119,21 +119,21 @@ function render() {
       modeTitle: 'Choose how to use the radar', localTitle: 'Test on your computer.',
       localMode: 'Skip Steps 1 and 2 and run the command in Step 3. No GitHub account or credentials are required for local setup.',
       cloudTitle: 'Run scheduled searches on GitHub.',
-      cloudMode: 'Create a private copy and enable GitHub Actions. Prepare your files in the browser and upload them manually, or publish them with the local wizard. Configure your notification secrets in the private copy. Never upload personal files to the public template.',
+      cloudMode: 'Create a private copy and enable GitHub Actions. Prepare your files in the browser, then publish to the verified private copy or download them and upload them manually. Configure your notification secrets in the private copy. Never upload personal files to the public template.',
       browserProfile: 'Prepare a profile in your browser (no installation)',
     },
     'pt-BR': {
       modeTitle: 'Escolha como usar o radar', localTitle: 'Testar no seu computador.',
       localMode: 'Pule as etapas 1 e 2 e execute o comando da etapa 3. A configuração local não exige conta no GitHub nem credenciais.',
       cloudTitle: 'Ativar buscas agendadas no GitHub.',
-      cloudMode: 'Crie uma cópia privada e habilite o GitHub Actions. Prepare os arquivos no navegador e envie-os manualmente, ou publique-os com o assistente local. Configure os secrets de notificação na cópia privada. Nunca envie arquivos pessoais ao template público.',
+      cloudMode: 'Crie uma cópia privada e habilite o GitHub Actions. Prepare os arquivos no navegador e publique-os na cópia privada verificada, ou baixe-os para enviá-los manualmente. Configure os secrets de notificação na cópia privada. Nunca envie arquivos pessoais ao template público.',
       browserProfile: 'Prepare seu perfil no navegador (sem instalação)',
     },
     'es-MX': {
       modeTitle: 'Elige cómo usar el radar', localTitle: 'Probar en tu computadora.',
       localMode: 'Omite los pasos 1 y 2 y ejecuta el comando del paso 3. La configuración local no requiere una cuenta de GitHub ni credenciales.',
       cloudTitle: 'Activar búsquedas programadas en GitHub.',
-      cloudMode: 'Crea una copia privada y habilita GitHub Actions. Prepara los archivos en el navegador y súbelos manualmente, o publícalos con el asistente local. Configura los secretos de notificación en la copia privada. Nunca subas archivos personales a la plantilla pública.',
+      cloudMode: 'Crea una copia privada y habilita GitHub Actions. Prepara los archivos en el navegador y publícalos en la copia privada verificada, o descárgalos para subirlos manualmente. Configura los secretos de notificación en la copia privada. Nunca subas archivos personales a la plantilla pública.',
       browserProfile: 'Prepara tu perfil en el navegador (sin instalación)',
     },
   };

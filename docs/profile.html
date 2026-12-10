@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Prepare your AI Job Radar profile</title>
 <link rel="stylesheet" href="profile.css">
 <script type="module" src="profile.mjs"></script>
@@ -13,7 +13,7 @@
 <label for="locale" data-t="language">Language</label>
 <select id="locale"><option value="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
 <h1 data-t="title">Prepare your AI Job Radar profile</h1>
-<p data-t="privacy">Your documents stay in this tab. This page does not publish to GitHub or use Gemini. Redaction is not anonymization. Review everything before sharing.</p>
+<p data-t="privacy">Original documents stay in this tab. You can download the reviewed files or explicitly publish them to your private GitHub repository. This page does not use Gemini. Redaction is not anonymization.</p>
 <noscript><p>JavaScript is required. / É preciso ativar o JavaScript. / Necesitas activar JavaScript.</p></noscript>
 <section aria-labelledby="documents-title" id="documents">
 <h2 id="documents-title" data-t="documents">1. Choose documents</h2>
@@ -45,6 +45,22 @@
 <button id="download-resume" type="button" disabled data-t="markdown">Download sanitized_resume.md</button>
 <p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and notification secrets there.</p>
 </section>
-<p id="status" role="status" aria-live="polite"></p>
+<details id="publication">
+<summary data-t="publishTitle">4. Publish to a private GitHub repository (optional)</summary>
+<div id="publish-controls" aria-busy="false">
+<p id="token-help" data-t="tokenHelp">Create a short-lived fine-grained GitHub token for only your private copy, with Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed here. Use it only on a trusted browser.</p>
+<label for="github-repo" data-t="githubRepo">Private repository (owner/name)</label>
+<input id="github-repo" maxlength="140" autocomplete="off" spellcheck="false">
+<label for="github-token" data-t="githubToken">Fine-grained GitHub token</label>
+<input id="github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="token-help">
+<button id="verify-repo" type="button" data-t="verify">Verify private repository</button>
+<p id="verified-destination" hidden></p>
+<p id="privacy-help" data-t="privacyHelp">Redaction removes common identifiers but does not anonymize the files. If you publish, only your reviewed user_profile.json and sanitized_resume.md go directly to the confirmed private repository and remain in its Git history. The token is used in memory only, and the field is cleared after submission. Do not make the repository public.</p>
+<label class="confirm"><input id="publish-consent" type="checkbox" aria-describedby="privacy-help"><span data-t="consent">I understand how my data will be handled and consent to publishing these files to the verified private destination.</span></label>
+<button id="publish" type="button" disabled data-t="publish">Publish reviewed files</button>
+</div>
+<p id="publication-status" aria-live="polite" tabindex="-1"></p>
+</details>
+<p id="status" role="status" aria-live="polite" tabindex="-1"></p>
 </main></body>
 </html>

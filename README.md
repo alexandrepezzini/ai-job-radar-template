@@ -16,7 +16,7 @@ requires a fine-grained token and explicit confirmation of the verified private 
 
 <!-- Maintainers: publish the public guide from Settings > Pages > Deploy from a branch > main > /docs. -->
 
-**Prefer not to install anything?** Use the [browser profile builder](https://hunter.p3zz1n1.com/profile.html). It reads PDF, Markdown, and plain text on your device, then downloads your reviewed `user_profile.json` and `sanitized_resume.md`. Enter skills and years manually. It does not publish to GitHub, request credentials, or call Gemini. For scheduled searches, upload only the reviewed files to the default branch of your own private copy and configure Actions and notification secrets there. Redaction is not anonymization.
+**Prefer not to install anything?** Use the [browser profile builder](https://hunter.p3zz1n1.com/profile.html). It reads PDF, Markdown, and plain text on your device, then downloads your reviewed `user_profile.json` and `sanitized_resume.md`. Enter skills and years manually. Download the files locally or explicitly publish both with a short-lived fine-grained token scoped to your verified private copy. Publishing replaces those two files on the default branch in one commit; GitHub retains past versions in Git history. The builder does not call Gemini, configure secrets, or explicitly dispatch workflows. Configure Actions and notification secrets separately for scheduled searches. Redaction is not anonymization.
 
 ## Prerequisites and setup
 
