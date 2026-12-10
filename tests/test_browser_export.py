@@ -21,9 +21,16 @@ class BrowserExportTests(unittest.TestCase):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
         self.assertEqual(len(page.select("[role=status]")), 1)
-        self.assertEqual(len(page.select("[disabled]")), 2)
+        self.assertEqual(len(page.select("[disabled]")), 3)
+        token_field = page.select_one('#github-token[type="password"]')
+        if token_field is None:
+            self.fail("Missing GitHub password field")
+        self.assertEqual(token_field.get("autocomplete"), "off")
+        self.assertIsNotNone(page.select_one('#publish-consent[type="checkbox"]'))
+        self.assertIsNotNone(page.select_one('#publish[disabled]'))
         self.assertFalse(any(key.startswith("on") for node in page.find_all(True) for key in node.attrs))
-        self.assertIn("connect-src 'none'", str(page.select_one('meta[http-equiv="Content-Security-Policy"]')))
+        policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
+        self.assertIn("connect-src https://api.github.com;", str(policy))
 
     @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
     def test_local_pdf_review_and_export(self) -> None:
@@ -76,6 +83,76 @@ class BrowserExportTests(unittest.TestCase):
                     page.locator("#download-resume").click()
                 self.assertEqual(downloaded_resume.value.suggested_filename, "sanitized_resume.md")
                 self.assertEqual(downloaded_resume.value.path().read_text().strip(), text.strip())
+                page.locator("#publication summary").click()
+                calls: list[str] = []
+                repo_url = "https://api.github.com/repos/example-user/private-radar"
+                head, tree, new_tree, commit = (letter * 40 for letter in "abcd")
+                current = head
+                private = False
+
+                def github(route: Route) -> None:
+                    nonlocal current
+                    req = route.request
+                    calls.append(req.method)
+                    path = req.url.removeprefix(repo_url)
+                    ref = {"ref": "refs/heads/main", "object": {"type": "commit", "sha": current}}
+                    if path == "":
+                        route.fulfill(json={"private": private, "visibility": "private" if private else "public",
+                                            "default_branch": "main", "id": 123,
+                                            "full_name": "example-user/private-radar"})
+                    elif path == "/git/ref/heads/main":
+                        route.fulfill(json=ref)
+                    elif path == f"/git/commits/{head}":
+                        route.fulfill(json={"sha": head, "tree": {"sha": tree}})
+                    elif path == "/git/trees":
+                        payload = req.post_data_json
+                        if not isinstance(payload, dict):
+                            self.fail("Expected a JSON object in tree creation request")
+                        entries = payload["tree"]
+                        self.assertEqual([entry["path"] for entry in entries],
+                                         ["user_profile.json", "sanitized_resume.md"])
+                        self.assertEqual(json.loads(entries[0]["content"])["experience_years"], {"jira": 3})
+                        self.assertEqual(entries[1]["content"].strip(), text.strip())
+                        route.fulfill(status=201, json={"sha": new_tree})
+                    elif path == "/git/commits":
+                        self.assertEqual(req.post_data_json, {
+                            "message": "Publish Job Radar profile", "tree": new_tree, "parents": [head],
+                        })
+                        route.fulfill(status=201, json={"sha": commit})
+                    elif path == "/git/refs/heads/main":
+                        self.assertEqual(req.post_data_json, {"sha": commit, "force": False})
+                        current = commit
+                        ref["object"] = {"type": "commit", "sha": current}
+                        route.fulfill(json=ref)
+                    else:
+                        route.abort()
+
+                context.route(f"{repo_url}**", github)
+                page.locator("#github-repo").fill("AlexandrePezzini/AI-Job-Radar-Template")
+                page.locator("#github-token").fill("synthetic-credential")
+                page.locator("#verify-repo").click()
+                expect(page.locator("#publication-status")).to_contain_text("public template is not allowed")
+                self.assertEqual(calls, [])
+                expect(page.locator("#github-token")).to_have_value("")
+                page.locator("#github-repo").fill("example-user/private-radar")
+                page.locator("#github-token").fill("synthetic-credential")
+                page.locator("#verify-repo").click()
+                expect(page.locator("#publication-status")).to_contain_text("Publication is blocked")
+                expect(page.locator("#publish")).to_be_disabled()
+                expect(page.locator("#github-token")).to_have_value("")
+                self.assertEqual(calls, ["GET"])
+                private = True
+                page.locator("#github-token").fill("synthetic-credential")
+                page.locator("#verify-repo").click()
+                expect(page.locator("#verified-destination")).to_contain_text("example-user/private-radar (main)")
+                expect(page.locator("#publish")).to_be_disabled()
+                page.locator("#publish-consent").check()
+                self.assertEqual(calls, ["GET", "GET"])
+                page.locator("#github-token").fill("synthetic-credential")
+                page.locator("#publish").click()
+                expect(page.locator("#publication-status")).to_contain_text("published in one commit")
+                expect(page.locator("#github-token")).to_have_value("")
+                self.assertEqual([method for method in calls if method != "GET"], ["POST", "POST", "PATCH"])
                 page.locator("#review").fill("Updated text")
                 self.assertTrue(page.locator("#download-profile").is_disabled())
                 page.evaluate((DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text())

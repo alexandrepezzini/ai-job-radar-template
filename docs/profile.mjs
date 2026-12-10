@@ -1,10 +1,11 @@
 import { extractPdf } from './pdf-extract.mjs';
 import { makeProfile, redactText } from './profile-data.mjs';
+import { setupPublication } from './profile-publication.mjs';
 
 const strings = {
   'en-US': {
     back: 'Back to the setup guide', language: 'Language', title: 'Prepare your AI Job Radar profile',
-    privacy: 'Your documents stay in this tab. This page does not publish to GitHub or use Gemini. Redaction is not anonymization. Review everything before sharing.',
+    privacy: 'Original documents stay in this tab. You can download the reviewed files or explicitly publish them to your private GitHub repository. This page does not use Gemini. Redaction is not anonymization.',
     documents: '1. Choose documents', limits: 'PDF, Markdown, or plain text, up to 5 MiB each. PDF extraction reads up to 15 résumé pages or 40 Growth pages. Scanned PDFs without selectable text need a text version.',
     resume: 'Résumé (required)', growth: 'Growth document (optional)', extract: 'Extract and redact',
     reviewTitle: '2. Review and complete your profile', reviewHelp: 'Remove personal or confidential details that remain. Enter job titles separated by commas and enter each skill and its years on a separate line, for example Jira=3.',
@@ -26,7 +27,7 @@ const strings = {
   },
   'pt-BR': {
     back: 'Voltar ao guia de instalação', language: 'Idioma', title: 'Prepare seu perfil do AI Job Radar',
-    privacy: 'Seus documentos ficam nesta aba. Esta página não publica no GitHub nem usa o Gemini. Ocultar dados não é anonimizar. Revise tudo antes de compartilhar.',
+    privacy: 'Os documentos originais ficam nesta aba. Você pode baixar os arquivos revisados ou optar por publicá-los no seu repositório privado do GitHub. Esta página não usa o Gemini. Ocultar dados não é anonimizar.',
     documents: '1. Escolha os documentos', limits: 'PDF, Markdown ou texto simples, até 5 MiB cada. A extração lê até 15 páginas do currículo ou 40 do Growth. PDFs digitalizados sem texto selecionável precisam de uma versão em texto.',
     resume: 'Currículo (obrigatório)', growth: 'Documento de Growth (opcional)', extract: 'Extrair texto e ocultar dados',
     reviewTitle: '2. Revise e complete seu perfil', reviewHelp: 'Remova dados pessoais ou confidenciais que ainda apareçam. Separe os cargos por vírgula e informe uma competência e seus anos por linha, por exemplo Jira=3.',
@@ -48,7 +49,7 @@ const strings = {
   },
   'es-MX': {
     back: 'Volver a la guía de instalación', language: 'Idioma', title: 'Prepara tu perfil de AI Job Radar',
-    privacy: 'Tus documentos permanecen en esta pestaña. Esta página no publica en GitHub ni usa Gemini. Ocultar datos no es anonimizar. Revisa todo antes de compartir.',
+    privacy: 'Los documentos originales permanecen en esta pestaña. Puedes descargar los archivos revisados o elegir publicarlos en tu repositorio privado de GitHub. Esta página no usa Gemini. Ocultar datos no es anonimizar.',
     documents: '1. Elige los documentos', limits: 'PDF, Markdown o texto simple, hasta 5 MiB cada uno. Se leen hasta 15 páginas del CV o 40 de Growth. Los PDF escaneados sin texto seleccionable requieren una versión de texto.',
     resume: 'CV (obligatorio)', growth: 'Documento de Growth (opcional)', extract: 'Extraer texto y ocultar datos',
     reviewTitle: '2. Revisa y completa tu perfil', reviewHelp: 'Elimina los datos personales o confidenciales restantes. Separa los puestos con comas e indica una habilidad y sus años por línea, por ejemplo Jira=3.',
@@ -91,13 +92,17 @@ function updateButtons() {
   const allowed = ready && !pending && get('confirmed').checked;
   get('download-profile').disabled = !allowed;
   get('download-resume').disabled = !allowed;
+  publication.render();
 }
 
 function render() {
   const locale = get('locale').value;
   document.documentElement.lang = locale;
   document.title = strings[locale].title;
-  document.querySelectorAll('[data-t]').forEach(node => { node.textContent = strings[locale][node.dataset.t]; });
+  document.querySelectorAll('[data-t]').forEach(node => {
+    if (!node.closest('#publication')) node.textContent = strings[locale][node.dataset.t];
+  });
+  publication.render();
   announce(status);
 }
 
@@ -120,6 +125,7 @@ async function extract() {
   ready = false;
   get('review').value = '';
   get('confirmed').checked = false;
+  publication.reset();
   updateButtons();
   announce('running');
   try {
@@ -145,8 +151,12 @@ async function extract() {
   }
 }
 
-function download(kind) {
-  if (!ready || pending || !get('confirmed').checked) return;
+function reviewed() {
+  return ready && !pending && get('confirmed').checked;
+}
+
+function files() {
+  if (!reviewed()) return null;
   const text = get('review').value.trim();
   if (!text || encoder.encode(text).byteLength >= MAX_EXPORT || !get('titles').value.split(',').some(t => t.trim())) {
     announce('needsReview');
@@ -160,9 +170,15 @@ function download(kind) {
     announce('badSkills');
     return;
   }
+  return {profile: `${JSON.stringify(profile, null, 2)}\n`, resume: `${text}\n`};
+}
+
+function download(kind) {
+  const snapshot = files();
+  if (!snapshot) return;
   const isProfile = kind === 'profile';
-  const content = isProfile ? JSON.stringify(profile, null, 2) : text;
-  const blob = new Blob([`${content}\n`], { type: isProfile ? 'application/json' : 'text/markdown;charset=utf-8' });
+  const content = isProfile ? snapshot.profile : snapshot.resume;
+  const blob = new Blob([content], { type: isProfile ? 'application/json' : 'text/markdown;charset=utf-8' });
   const href = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = href;
@@ -176,6 +192,7 @@ function download(kind) {
 
 function resetReview() {
   get('confirmed').checked = false;
+  publication.reset();
   announce('');
   updateButtons();
 }
@@ -190,7 +207,8 @@ for (const id of ['resume', 'growth']) get(id).addEventListener('change', () => 
   resetReview();
 });
 for (const id of ['review', 'titles', 'region', 'skills', 'channel']) get(id).addEventListener('input', resetReview);
-get('confirmed').addEventListener('change', updateButtons);
+const publication = setupPublication({get, reviewed, files});
+get('confirmed').addEventListener('change', () => { publication.reset(); updateButtons(); });
 get('extract').addEventListener('click', extract);
 get('download-profile').addEventListener('click', () => download('profile'));
 get('download-resume').addEventListener('click', () => download('markdown'));
