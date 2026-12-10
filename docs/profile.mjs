@@ -1,0 +1,198 @@
+import { extractPdf } from './pdf-extract.mjs';
+import { makeProfile, redactText } from './profile-data.mjs';
+
+const strings = {
+  'en-US': {
+    back: 'Back to the setup guide', language: 'Language', title: 'Prepare your AI Job Radar profile',
+    privacy: 'Your documents stay in this tab. This page does not publish to GitHub or use Gemini. Redaction is not anonymization. Review everything before sharing.',
+    documents: '1. Choose documents', limits: 'PDF, Markdown, or plain text, up to 5 MiB each. PDF extraction reads up to 15 résumé pages or 40 Growth pages. Scanned PDFs without selectable text need a text version.',
+    resume: 'Résumé (required)', growth: 'Growth document (optional)', extract: 'Extract and redact',
+    reviewTitle: '2. Review and complete your profile', reviewHelp: 'Remove personal or confidential details that remain. Enter job titles separated by commas and enter each skill and its years on a separate line, for example Jira=3.',
+    review: 'Redacted text to review', titles: 'Target job titles (required)', region: 'Remote region (blank means Worldwide)',
+    skills: 'Skills and years (one skill=years per line)', channel: 'Notification channel', email: 'Email',
+    exportTitle: '3. Download reviewed files', confirm: 'I reviewed the text and profile settings and removed any details I do not want to share.',
+    profile: 'Download user_profile.json', markdown: 'Download sanitized_resume.md',
+    upload: 'For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and notification secrets there.',
+    running: 'Extracting text locally…', ready: 'Text is ready to review.', needFile: 'Choose a résumé first.',
+    badFile: 'The file could not be read. Use a valid PDF, Markdown, or UTF-8 text file up to 5 MiB.',
+    empty: 'No selectable text was found in a document. Try a text version or a PDF with selectable text.',
+    timeout: 'PDF extraction timed out. Try a shorter PDF or a text version.',
+    pages: 'The PDF is too long. Use up to 15 pages for a résumé or 40 for Growth.',
+    textLimit: 'The PDF exceeds 512 KiB of extracted text. Try a shorter document.',
+    scaled: 'Some text was omitted to fit the export limit. Check the preview and add anything important.',
+    badSkills: 'Enter each skill once, with a nonnegative whole number of years, such as Jira=3.',
+    needsReview: 'Enter at least one title and review nonempty text. The export can contain up to 256 KiB of text.',
+    downloaded: 'The browser was asked to download the reviewed file.',
+  },
+  'pt-BR': {
+    back: 'Voltar ao guia de instalação', language: 'Idioma', title: 'Prepare seu perfil do AI Job Radar',
+    privacy: 'Seus documentos ficam nesta aba. Esta página não publica no GitHub nem usa o Gemini. Ocultar dados não é anonimizar. Revise tudo antes de compartilhar.',
+    documents: '1. Escolha os documentos', limits: 'PDF, Markdown ou texto simples, até 5 MiB cada. A extração lê até 15 páginas do currículo ou 40 do Growth. PDFs digitalizados sem texto selecionável precisam de uma versão em texto.',
+    resume: 'Currículo (obrigatório)', growth: 'Documento de Growth (opcional)', extract: 'Extrair texto e ocultar dados',
+    reviewTitle: '2. Revise e complete seu perfil', reviewHelp: 'Remova dados pessoais ou confidenciais que ainda apareçam. Separe os cargos por vírgula e informe uma competência e seus anos por linha, por exemplo Jira=3.',
+    review: 'Texto tratado para revisão', titles: 'Cargos-alvo (obrigatório)', region: 'Região remota (em branco: mundial)',
+    skills: 'Competências e anos (uma por linha, no formato competência=anos)', channel: 'Canal de notificação', email: 'E-mail',
+    exportTitle: '3. Baixe os arquivos revisados', confirm: 'Revisei o texto e as configurações do perfil e removi os dados que não quero compartilhar.',
+    profile: 'Baixar user_profile.json', markdown: 'Baixar sanitized_resume.md',
+    upload: 'Para buscas agendadas, envie apenas os arquivos revisados à branch padrão da sua própria cópia privada no GitHub. Nunca os envie ao template público. Configure o Actions e os secrets de notificação nessa cópia.',
+    running: 'Extraindo texto no navegador…', ready: 'O texto está pronto para revisão.', needFile: 'Escolha o currículo primeiro.',
+    badFile: 'Não foi possível ler o arquivo. Use um PDF, Markdown ou texto UTF-8 válido de até 5 MiB.',
+    empty: 'Um documento não tem texto selecionável. Tente uma versão em texto ou um PDF com texto selecionável.',
+    timeout: 'A extração do PDF demorou demais. Tente um PDF mais curto ou uma versão em texto.',
+    pages: 'O PDF é longo demais. Use até 15 páginas para currículo ou 40 para Growth.',
+    textLimit: 'O PDF excede 512 KiB de texto extraído. Tente um documento mais curto.',
+    scaled: 'Parte do texto foi omitida para caber no limite de exportação. Confira a prévia e reponha o que for importante.',
+    badSkills: 'Informe cada competência uma vez com um número inteiro de anos igual ou maior que zero, como Jira=3.',
+    needsReview: 'Informe ao menos um cargo e revise um texto não vazio. A exportação aceita até 256 KiB de texto.',
+    downloaded: 'O download do arquivo revisado foi solicitado ao navegador.',
+  },
+  'es-MX': {
+    back: 'Volver a la guía de instalación', language: 'Idioma', title: 'Prepara tu perfil de AI Job Radar',
+    privacy: 'Tus documentos permanecen en esta pestaña. Esta página no publica en GitHub ni usa Gemini. Ocultar datos no es anonimizar. Revisa todo antes de compartir.',
+    documents: '1. Elige los documentos', limits: 'PDF, Markdown o texto simple, hasta 5 MiB cada uno. Se leen hasta 15 páginas del CV o 40 de Growth. Los PDF escaneados sin texto seleccionable requieren una versión de texto.',
+    resume: 'CV (obligatorio)', growth: 'Documento de Growth (opcional)', extract: 'Extraer texto y ocultar datos',
+    reviewTitle: '2. Revisa y completa tu perfil', reviewHelp: 'Elimina los datos personales o confidenciales restantes. Separa los puestos con comas e indica una habilidad y sus años por línea, por ejemplo Jira=3.',
+    review: 'Texto tratado para revisar', titles: 'Puestos objetivo (obligatorio)', region: 'Región remota (en blanco: mundial)',
+    skills: 'Habilidades y años (una por línea, en formato habilidad=años)', channel: 'Canal de notificación', email: 'Correo',
+    exportTitle: '3. Descarga los archivos revisados', confirm: 'Revisé el texto y la configuración del perfil y eliminé los datos que no quiero compartir.',
+    profile: 'Descargar user_profile.json', markdown: 'Descargar sanitized_resume.md',
+    upload: 'Para programar búsquedas, sube solo los archivos revisados a la rama predeterminada de tu propia copia privada en GitHub. Nunca los subas a la plantilla pública. Configura Actions y los secretos de notificación en esa copia.',
+    running: 'Extrayendo texto en el navegador…', ready: 'El texto está listo para revisar.', needFile: 'Primero elige tu CV.',
+    badFile: 'No se pudo leer el archivo. Usa un PDF, Markdown o texto UTF-8 válido de hasta 5 MiB.',
+    empty: 'Un documento no tiene texto seleccionable. Prueba una versión de texto o un PDF con texto seleccionable.',
+    timeout: 'Se agotó el tiempo de extracción. Prueba un PDF más corto o una versión de texto.',
+    pages: 'El PDF es demasiado largo. Usa hasta 15 páginas para el CV o 40 para Growth.',
+    textLimit: 'El PDF supera los 512 KiB de texto extraído. Prueba un documento más corto.',
+    scaled: 'Se omitió parte del texto para respetar el límite de exportación. Revisa la vista previa y agrega lo que sea importante.',
+    badSkills: 'Indica cada habilidad una vez con un número entero de años igual o mayor que cero, como Jira=3.',
+    needsReview: 'Indica al menos un puesto y revisa un texto no vacío. La exportación acepta hasta 256 KiB de texto.',
+    downloaded: 'Se solicitó al navegador que descargue el archivo revisado.',
+  },
+};
+
+const get = id => document.getElementById(id);
+const encoder = new TextEncoder();
+const MAX_FILE = 5 * 1024 * 1024;
+const MAX_TEXT_CHARS = 60_000;
+const MAX_EXPORT = 256 * 1024;
+let revision = 0;
+let pending = false;
+let ready = false;
+let status = '';
+
+function announce(key) {
+  status = key;
+  get('status').textContent = key ? strings[get('locale').value][key] : '';
+}
+
+function updateButtons() {
+  get('extract').disabled = pending;
+  get('documents').setAttribute('aria-busy', String(pending));
+  const allowed = ready && !pending && get('confirmed').checked;
+  get('download-profile').disabled = !allowed;
+  get('download-resume').disabled = !allowed;
+}
+
+function render() {
+  const locale = get('locale').value;
+  document.documentElement.lang = locale;
+  document.title = strings[locale].title;
+  document.querySelectorAll('[data-t]').forEach(node => { node.textContent = strings[locale][node.dataset.t]; });
+  announce(status);
+}
+
+async function readFile(file, maxPages) {
+  if (!file || file.size > MAX_FILE) throw new Error('badFile');
+  const suffix = file.name.split('.').at(-1)?.toLowerCase();
+  if (!['pdf', 'md', 'txt'].includes(suffix)) throw new Error('badFile');
+  const buffer = await file.arrayBuffer();
+  const text = suffix === 'pdf' ? await extractPdf(buffer, maxPages) : new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  if (!text.trim()) throw new Error('empty');
+  return text.replaceAll('\u0000', '');
+}
+
+async function extract() {
+  const resume = get('resume').files[0];
+  const growth = get('growth').files[0];
+  if (!resume || pending) { if (!pending) announce('needFile'); return; }
+  const action = ++revision;
+  pending = true;
+  ready = false;
+  get('review').value = '';
+  get('confirmed').checked = false;
+  updateButtons();
+  announce('running');
+  try {
+    const primary = redactText((await readFile(resume, 15)).slice(0, MAX_TEXT_CHARS));
+    if (action !== revision) return;
+    const extra = growth ? redactText((await readFile(growth, 40)).slice(0, MAX_TEXT_CHARS)) : '';
+    if (action !== revision) return;
+    const combined = extra ? `${primary}\n\n# Growth\n\n${extra}` : primary;
+    const buffer = new Uint8Array(MAX_EXPORT - 1);
+    const { read, written } = encoder.encodeInto(combined, buffer);
+    get('review').value = new TextDecoder().decode(buffer.subarray(0, written));
+    ready = true;
+    announce(read < combined.length ? 'scaled' : 'ready');
+    get('review').focus();
+  } catch (error) {
+    if (action !== revision) return;
+    const key = error?.message;
+    announce(({empty: 'empty', 'pdf-timeout': 'timeout', 'pdf-too-many-pages': 'pages',
+      'pdf-text-too-large': 'textLimit'})[key] || 'badFile');
+  } finally {
+    pending = false;
+    updateButtons();
+  }
+}
+
+function download(kind) {
+  if (!ready || pending || !get('confirmed').checked) return;
+  const text = get('review').value.trim();
+  if (!text || encoder.encode(text).byteLength >= MAX_EXPORT || !get('titles').value.split(',').some(t => t.trim())) {
+    announce('needsReview');
+    return;
+  }
+  let profile;
+  try {
+    profile = makeProfile({ titles: get('titles').value, region: get('region').value, language: get('locale').value,
+      skills: get('skills').value, channel: get('channel').value });
+  } catch {
+    announce('badSkills');
+    return;
+  }
+  const isProfile = kind === 'profile';
+  const content = isProfile ? JSON.stringify(profile, null, 2) : text;
+  const blob = new Blob([`${content}\n`], { type: isProfile ? 'application/json' : 'text/markdown;charset=utf-8' });
+  const href = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = isProfile ? 'user_profile.json' : 'sanitized_resume.md';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+  announce('downloaded');
+}
+
+function resetReview() {
+  get('confirmed').checked = false;
+  announce('');
+  updateButtons();
+}
+
+const preference = navigator.language.toLowerCase();
+get('locale').value = preference.startsWith('pt') ? 'pt-BR' : preference.startsWith('es') ? 'es-MX' : 'en-US';
+get('locale').addEventListener('change', () => { resetReview(); render(); });
+for (const id of ['resume', 'growth']) get(id).addEventListener('change', () => {
+  revision++;
+  ready = false;
+  get('review').value = '';
+  resetReview();
+});
+for (const id of ['review', 'titles', 'region', 'skills', 'channel']) get(id).addEventListener('input', resetReview);
+get('confirmed').addEventListener('change', updateButtons);
+get('extract').addEventListener('click', extract);
+get('download-profile').addEventListener('click', () => download('profile'));
+get('download-resume').addEventListener('click', () => download('markdown'));
+render();
+updateButtons();

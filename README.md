@@ -7,12 +7,16 @@ Find remote job opportunities, compare them with your profile, and receive alert
 
 **New to Git or the terminal? Start with the [interactive setup guide](https://alexandrepezzini.github.io/ai-job-radar-template/)** (Windows, macOS, and Linux; English, Brazilian Portuguese, and Mexican Spanish). It can start the local wizard without Git. If Pages is not published yet, use the manual instructions below.
 
-The guide downloads the public template to a new local folder and never asks for credentials. The optional GitHub owner
+The terminal-based option downloads the public template to a new local folder. The guide itself never asks for credentials.
+Local setup does not require a GitHub account. Scheduled searches require your own private copy with GitHub Actions
+and the notification secrets you use. Never publish personal files to the public template. The optional GitHub owner
 and repository name are passed to the wizard for that launch only. For a later launch without Git, set
 `AI_JOB_RADAR_SETUP_REPO` to `owner/repo` before starting `web_setup.py` again from the same folder. Publishing still
 requires a fine-grained token and explicit confirmation of the verified private destination and branch.
 
 <!-- Maintainers: publish the public guide from Settings > Pages > Deploy from a branch > main > /docs. -->
+
+**Prefer not to install anything?** Use the [browser profile builder](https://alexandrepezzini.github.io/ai-job-radar-template/profile.html). It reads PDF, Markdown, and plain text on your device, then downloads your reviewed `user_profile.json` and `sanitized_resume.md`. Enter skills and years manually. It does not publish to GitHub, request credentials, or call Gemini. For scheduled searches, upload only the reviewed files to the default branch of your own private copy and configure Actions and notification secrets there. Redaction is not anonymization.
 
 ## Prerequisites and setup
 

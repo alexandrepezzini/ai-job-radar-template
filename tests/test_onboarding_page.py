@@ -41,6 +41,7 @@ class OnboardingPageTests(unittest.TestCase):
     def test_local_destination_never_falls_back_when_explicit_value_is_invalid(self) -> None:
         for value, expected in (
             ("account-1/private-copy", "account-1/private-copy"), ("", ""),
+            (core_setup.TEMPLATE_REPO, ""), (core_setup.TEMPLATE_REPO.upper(), ""),
             ("account/..", ""), ("bad/name;command", ""), ("https://github.com/account/repo", ""),
         ):
             with self.subTest(value=value), patch.dict(os.environ, {"AI_JOB_RADAR_SETUP_REPO": value}):
@@ -106,6 +107,14 @@ class OnboardingPageTests(unittest.TestCase):
                 self.assertEqual(page.evaluate("window.copiedCommand"), page.locator("#command").inner_text())
                 self.assertTrue(page.locator("#status").inner_text())
                 self.assertEqual(external, [])
+                page.locator("#owner").fill("AlexandrePezzini")
+                page.locator("#repo").fill("AI-Job-Radar-Template")
+                self.assertTrue(page.locator("#copy").is_disabled())
+                self.assertEqual(page.locator("#command").inner_text(), "")
+                self.assertIn("copia privada", page.locator('[data-t="cloudMode"]').inner_text())
+                builder = page.locator('[data-t="browserProfile"]')
+                self.assertEqual(builder.get_attribute("href"), "profile.html")
+                self.assertIn("sin instalación", builder.inner_text())
                 page.locator("#repo").fill("bad; command")
                 self.assertNotIn("bad; command", page.locator("#command").inner_text())
                 self.assertTrue(page.locator("#copy").is_disabled())
