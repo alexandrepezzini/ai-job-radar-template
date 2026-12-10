@@ -333,7 +333,16 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             expect(self.page.locator('#gemini-key')).to_have_value('')
             expect(self.page.locator('#gemini-consent')).to_be_disabled()
             expect(self.page.locator('#session-token-status')).to_be_empty()
-            self.page.locator('#verify-repo').click()
+            verify = self.page.locator('#verify-repo')
+            verify.scroll_into_view_if_needed()
+            bounds = verify.bounding_box()
+            if bounds is None:
+                self.fail(f'Verify is not visible after {event}')
+            # Keep pointer coordinates fixed across down/up, as with a real mouse.
+            self.page.mouse.move(bounds['x'] + bounds['width'] / 2, bounds['y'] + bounds['height'] / 2)
+            self.page.mouse.down()
+            self.assertEqual(verify.bounding_box(), bounds, f'Verify shifted during the click after {event}')
+            self.page.mouse.up()
             expect(self.page.locator('#publication-status')).to_contain_text('token')
         self.assertEqual(self.calls, [])
 

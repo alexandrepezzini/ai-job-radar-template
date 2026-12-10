@@ -234,9 +234,6 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     render();
   });
   saveGemini.addEventListener('change', () => { setupGeminiKey.value = ''; render(); });
-  get('clear-session-tokens').addEventListener('focusout', () => {
-    if (!githubToken && !geminiSession.get()) get('session-credentials').hidden = true;
-  });
   const controls = get('publish-controls');
   const field = get('github-token');
   const repo = get('github-repo');
@@ -360,8 +357,9 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
       .filter(Boolean).join(' ');
     if (sessionStatus.textContent !== announcement) sessionStatus.textContent = announcement;
     get('clear-session-tokens').textContent = text.clearSessionTokens;
-    // Keep an activated Clear button visible until focus leaves it.
-    get('session-credentials').hidden = !announcement && document.activeElement !== get('clear-session-tokens');
+    // Once shown, keep this card in the layout. Collapsing it while focus moves
+    // can shift a pointer target between pointerdown and pointerup.
+    if (announcement) get('session-credentials').hidden = false;
     saveGemini.disabled = busy || !showSecrets;
     get('setup-gemini-field').hidden = !showSecrets || !saveGemini.checked || hasGemini;
     if (get('setup-gemini-field').hidden) setupGeminiKey.value = '';
