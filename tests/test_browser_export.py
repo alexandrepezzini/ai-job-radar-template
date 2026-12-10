@@ -103,7 +103,28 @@ class BrowserExportTests(unittest.TestCase):
                             })
                             expect(link).to_have_attribute("target", "_blank")
                             self.assertIn("noreferrer", (link.get_attribute("rel") or "").split())
+                            studio_labels = {
+                                'en-US': 'Create a Gemini API key', 'pt-BR': 'Crie uma chave da API do Gemini',
+                                'es-MX': 'Crea una clave de la API de Gemini',
+                            }
+                            page.locator('#gemini summary').click()
+                            studio = page.locator('#gemini-studio-link')
+                            expect(studio).to_contain_text(studio_labels[locale])
+                            expect(studio).to_have_attribute('href', 'https://aistudio.google.com/api-keys')
+                            expect(studio).to_have_attribute('target', '_blank')
+                            expect(studio).to_have_attribute('rel', 'noopener noreferrer')
                             page.locator("#publication summary").click()
+                            visibility = {'en-US': 'Select Private', 'pt-BR': 'Selecione Private',
+                                          'es-MX': 'Selecciona Private'}
+                            notice = page.locator('#private-copy-help')
+                            expect(notice).to_contain_text(visibility[locale])
+                            expect(notice).to_contain_text('Public')
+                            expect(page.locator('#create-private-copy')).to_have_attribute(
+                                'aria-describedby', 'private-copy-help',
+                            )
+                            expect(page.locator('#telegram-credential-help')).to_contain_text('@BotFather')
+                            expect(page.locator('#telegram-credential-help')).to_contain_text('@userinfobot')
+                            expect(page.locator('#gmail-credential-help')).to_contain_text('16')
                             expect(page.locator("#combined-token-help")).to_contain_text(reentry)
                             expect(page.locator('#github-repo + .token-checklist')).to_be_visible()
                             clear_label = {

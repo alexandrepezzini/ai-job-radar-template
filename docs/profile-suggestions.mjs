@@ -94,6 +94,9 @@ const directUsage = new RegExp(
   + `(?:used|worked with|built [\\p{L} ]{1,40} with|usou|usei|utilizou|utilizei|us[oó]|utiliz[oó]|trabalhou com|trabaj[oó] con) )`
   + `((?:${alternatives})(?:(?:[,;/] *(?:(?:and|e|y) )?| (?:and|e|y) )(?:${alternatives}))*)[.!]?$`, "u",
 );
+// Permit responsibility prose in a dated block without assuming that any mention is experience.
+const workAction = /^(?:developed|implemented|maintained|automated|managed|supported|deployed|integrated|desenvolveu|desenvolvi|implementou|implementei|manteve|mantive|automatizou|automatizei|desarrollo|desarrolle|implemento|mantuvo|automatizo)\b/u;
+const limitedUsage = /\b(?:not|never|briefly|without|training|course|apenas|somente|sem|nao|nunca|curso|sin|brevemente|only)\b/u;
 const titleChars = /^[\p{L}\p{M}\p{N} .&+'’/#()\p{Pd}]+$/u;
 const invalidText = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 const linkLike = /^(?:www\.)|[a-z0-9-]+\.[a-z]{2,}\//iu;
@@ -172,12 +175,27 @@ function roleEvidence(lines, currentMonth) {
       }
       continue;
     }
-    const usage = !dated && entry.length <= 500 ? directUsage.exec(key(entry)) : null;
-    if (!active || !usage) {
-      if (!bulleted || dated) active = null;
+    // Employer-only headers are evidence only inside a recognized employment section.
+    const normalized = folded(entry);
+    const next = section === "work" && !bulleted ? folded(compact(lines[index + 1] ?? "")) : "";
+    const nextPeriod = period.exec(next);
+    const employer = dated ? candidate : entry;
+    if (section === "work" && !bulleted && employer.length <= 140 && titleChars.test(employer) &&
+        !workAction.test(folded(employer)) && (dated || (nextPeriod?.index === 0 && nextPeriod[0] === next))) {
+      active = roleInterval(dated ?? nextPeriod, currentMonth);
+      if (!dated) adjacentDateIndex = index + 1;
       continue;
     }
-    for (const match of usage[1].matchAll(skillPattern)) {
+    const exactUsage = !dated && entry.length <= 500 ? directUsage.exec(key(entry)) : null;
+    // A separate duration in prose may refer to a team or project, not the employment interval.
+    const prose = entry.length <= 500 && workAction.test(normalized) && !limitedUsage.test(normalized) &&
+      !/\b\d+(?:[.,]\d+)? +(?:years?|months?|anos?|mes(?:es)?)\b/u.test(normalized);
+    const usage = exactUsage?.[1] ?? (prose && !dated ? key(entry) : null);
+    if (!active || !usage) {
+      if ((!bulleted && !usage) || dated) active = null;
+      continue;
+    }
+    for (const match of usage.matchAll(skillPattern)) {
       const canonical = SKILL_VOCABULARY[match[0]];
       if (!intervals.has(canonical)) intervals.set(canonical, []);
       intervals.get(canonical).push(active);
@@ -195,7 +213,7 @@ function unionYears(intervals) {
     end = Math.max(end, stop);
   }
   const years = Math.floor(total / 12);
-  return years <= 35 ? years : 0;
+  return total ? Math.min(35, Math.max(1, years)) : 0;
 }
 
 /** @param {string[]} lines @param {Map<string, MonthInterval[]>} intervals
