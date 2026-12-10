@@ -18,7 +18,7 @@ const copy = {
     privacyHelp: 'Redaction removes common identifiers but does not anonymize the files. If you publish, only your reviewed user_profile.json and sanitized_resume.md go directly to the confirmed private repository and remain in its Git history. The token is used in memory only. Do not make the repository public.',
     consent: 'I understand how my data will be handled and consent to publishing these files to the verified private destination.',
     verified: 'Verified private destination and default branch:', missingToken: 'Enter your fine-grained token.',
-    invalidRepo: 'Enter your private repository as owner/name. The public template is not allowed.',
+    invalidRepo: 'Enter your private GitHub repository URL or owner/repo. The public template is not allowed.',
     privateRequired: 'GitHub did not confirm the requested private repository and default branch. Publication is blocked.',
     targetChanged: 'The destination or branch changed. Verify the repository again before publishing.',
     verifying: 'Verifying the repository with GitHub…', publishing: 'Publishing the two reviewed files…',
@@ -52,7 +52,7 @@ const copy = {
     privacyHelp: 'A remoção de identificadores comuns não anonimiza os arquivos. Se você publicar, apenas os arquivos revisados user_profile.json e sanitized_resume.md vão diretamente ao repositório privado confirmado e ficam no histórico do Git. O token é usado apenas em memória. Não torne o repositório público.',
     consent: 'Entendo como meus dados serão tratados e autorizo a publicação destes arquivos no destino privado verificado.',
     verified: 'Destino privado e branch padrão verificados:', missingToken: 'Informe seu token granular.',
-    invalidRepo: 'Informe seu repositório privado como proprietário/nome. O template público não é permitido.',
+    invalidRepo: 'Informe a URL do repositório privado do GitHub ou proprietário/nome. O template público não é permitido.',
     privateRequired: 'O GitHub não confirmou o repositório privado solicitado e a branch padrão. A publicação foi bloqueada.',
     targetChanged: 'O destino ou a branch mudou. Verifique o repositório novamente antes de publicar.',
     verifying: 'Verificando o repositório no GitHub…', publishing: 'Publicando os dois arquivos revisados…',
@@ -86,7 +86,7 @@ const copy = {
     privacyHelp: 'Eliminar identificadores comunes no anonimiza los archivos. Si publicas, solo tus archivos revisados user_profile.json y sanitized_resume.md van directamente al repositorio privado confirmado y quedan en el historial de Git. El token solo se usa en memoria. No hagas público el repositorio.',
     consent: 'Entiendo cómo se tratarán mis datos y autorizo la publicación de estos archivos en el destino privado verificado.',
     verified: 'Destino privado y rama predeterminada verificados:', missingToken: 'Ingresa tu token granular.',
-    invalidRepo: 'Ingresa tu repositorio privado como propietario/nombre. No se permite la plantilla pública.',
+    invalidRepo: 'Ingresa la URL del repositorio privado de GitHub o propietario/nombre. No se permite la plantilla pública.',
     privateRequired: 'GitHub no confirmó el repositorio privado solicitado y la rama predeterminada. Se bloqueó la publicación.',
     targetChanged: 'El destino o la rama cambió. Verifica el repositorio de nuevo antes de publicar.',
     verifying: 'Verificando el repositorio en GitHub…', publishing: 'Publicando los dos archivos revisados…',
@@ -112,6 +112,21 @@ const copy = {
   },
 };
 
+const scheduleCopy = {
+  'en-US': {repoInput: 'Private GitHub repository URL or owner/repo', syncCron: 'Also update the job scan schedule on GitHub Actions',
+    cronHelp: 'Updates only the scan schedule in .github/workflows/job_monitor.yml. Requires Contents and Workflows write access in your private copy. If GitHub refuses the change, no profile files are published. Leave unchecked to publish only the reviewed files.',
+    cronPublished: 'Both reviewed files and the scan schedule were published in one commit.',
+    scheduleUnavailable: 'The existing workflow schedule could not be safely updated. No profile files were published.'},
+  'pt-BR': {repoInput: 'URL do repositório privado do GitHub ou proprietário/nome', syncCron: 'Também atualizar o agendamento da busca no GitHub Actions',
+    cronHelp: 'Atualiza apenas o agendamento em .github/workflows/job_monitor.yml. Requer permissão de escrita em Contents e Workflows na cópia privada. Se o GitHub recusar a alteração, os arquivos do perfil não serão publicados. Deixe desmarcado para publicar apenas os arquivos revisados.',
+    cronPublished: 'Os dois arquivos revisados e o agendamento da busca foram publicados em um único commit.',
+    scheduleUnavailable: 'Não foi possível atualizar o agendamento existente com segurança. Os arquivos do perfil não foram publicados.'},
+  'es-MX': {repoInput: 'URL del repositorio privado de GitHub o propietario/nombre', syncCron: 'Actualizar también la programación de búsqueda en GitHub Actions',
+    cronHelp: 'Solo actualiza la programación en .github/workflows/job_monitor.yml. Requiere permiso de escritura en Contents y Workflows de la copia privada. Si GitHub rechaza el cambio, no se publicarán los archivos del perfil. Deja la casilla sin marcar para publicar solo los archivos revisados.',
+    cronPublished: 'Los dos archivos revisados y la programación de búsqueda se publicaron en un solo commit.',
+    scheduleUnavailable: 'No se pudo actualizar de forma segura la programación existente. No se publicaron los archivos del perfil.'},
+};
+
 export function setupPublication({get, reviewed, files}) {
   const controls = get('publish-controls');
   const field = get('github-token');
@@ -130,12 +145,24 @@ export function setupPublication({get, reviewed, files}) {
   let revision = 0;
   let message = '';
 
+  const syncCron = get('sync-cron');
+  function parsedRepository() {
+    try { return repositoryName(repo.value); } catch { return ''; }
+  }
+
   function canProvision() {
-    return published && reviewed() && published.target.name === repo.value.trim();
+    return published && reviewed() && published.target.name === parsedRepository();
   }
 
   function render() {
-    const text = copy[get('locale').value];
+    const locale = get('locale').value;
+    const text = {...copy[locale], ...scheduleCopy[locale]};
+    const name = parsedRepository();
+    const parsed = get('parsed-repository');
+    parsed.hidden = !name;
+    if (parsed.textContent !== name) parsed.textContent = name;
+    repo.setAttribute('aria-invalid', String(Boolean(repo.value.trim()) && !name));
+    syncCron.disabled = busy || !destination;
     get('publication').querySelectorAll('[data-t]').forEach(node => { node.textContent = text[node.dataset.t]; });
     const target = published?.target ?? destination;
     const showSecrets = Boolean(canProvision() && !secretsSaved);
@@ -172,6 +199,7 @@ export function setupPublication({get, reviewed, files}) {
     published = null;
     secretsSaved = scanRequested = false;
     consent.checked = false;
+    syncCron.checked = false;
     field.value = '';
     clearSecretInputs();
     message = '';
@@ -183,7 +211,7 @@ export function setupPublication({get, reviewed, files}) {
 
   function failure(error) {
     const code = error?.message;
-    message = ['invalidRepo', 'privateRequired', 'targetChanged', 'missingToken'].includes(code) ? code : 'githubRequest';
+    message = ['invalidRepo', 'privateRequired', 'targetChanged', 'missingToken', 'scheduleUnavailable'].includes(code) ? code : 'githubRequest';
   }
 
   function setupFailure(error, fallback) {
@@ -235,13 +263,14 @@ export function setupPublication({get, reviewed, files}) {
     const snapshot = files();
     if (!snapshot) { get('status').focus(); return; }
     const target = destination;
+    const {notification_channel: channel, schedule: frequency} = JSON.parse(snapshot.profile);
+    const schedule = syncCron.checked ? frequency : null;
     destination = null;
     reset();
-    return run('publishing', () => publishProfile(target, credential, snapshot.profile, snapshot.resume), commit => {
+    return run('publishing', () => publishProfile(target, credential, snapshot.profile, snapshot.resume, schedule), commit => {
       if (typeof commit !== 'string' || !/^[a-f0-9]{40}$/i.test(commit)) throw new Error('githubRequest');
-      const channel = JSON.parse(snapshot.profile).notification_channel;
       if (Object.hasOwn(channelFields, channel)) published = {target: {...target, commit}, channel};
-      message = 'published';
+      message = schedule === null ? 'published' : 'cronPublished';
     }, failure);
   });
 

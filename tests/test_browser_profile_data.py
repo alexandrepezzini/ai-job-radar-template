@@ -26,6 +26,90 @@ class BrowserProfileDataTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_cron_sync_only_changes_a_recognized_job_schedule(self) -> None:
+        url = (Path(__file__).resolve().parents[1] / 'docs/github-publication.mjs').as_uri()
+        self.run_js(f'import * as github from "{url}";\n' + r'''
+const workflow = `name: Job Monitor
+on:
+  schedule:
+    - cron: '17 12 * * *' # run
+  workflow_dispatch:
+jobs:
+  scan: {}
+`;
+assert.equal(github.updateJobCron(workflow, '4x'), workflow.replace('17 12', '17 0,6,12,18'));
+assert.throws(() => github.updateJobCron(workflow.replace('  schedule:', '  push:'), '2x'), /scheduleUnavailable/);
+const ambiguous = workflow.replace('  workflow_dispatch:', "    - cron: '0 1 * * *'");
+assert.throws(() => github.updateJobCron(ambiguous, '2x'), /scheduleUnavailable/);
+''')
+
+    def test_publication_sync_requires_opt_in_and_does_not_move_ref_on_failure(self) -> None:
+        url = (Path(__file__).resolve().parents[1] / 'docs/github-publication.mjs').as_uri()
+        self.run_js(f'import {{publishProfile}} from "{url}";\n' + r'''
+const target = {name: 'user/my-radar', id: 1, branch: 'main'};
+const path = '.github/workflows/job_monitor.yml';
+const head = 'a'.repeat(40), tree = 'b'.repeat(40), next = 'c'.repeat(40);
+for (const mode of ['off', 'success', 'denied', 'invalid', 'public']) {
+  const writes = [];
+  let downloads = 0;
+  let current = head;
+  globalThis.fetch = async (url, opts) => {
+    const part = url.pathname.replace('/repos/user/my-radar', '');
+    const payload = opts.body ? JSON.parse(opts.body) : null;
+    if (opts.method !== 'GET') writes.push([part, payload]);
+    const ref = () => ({ref: 'refs/heads/main', object: {type: 'commit', sha: current}});
+    if (part === '') return Response.json({id: 1, private: mode !== 'public', visibility: 'private',
+      full_name: target.name, default_branch: 'main'});
+    if (part === '/git/ref/heads/main') return Response.json(ref());
+    if (part === `/git/commits/${head}`) return Response.json({sha: head, tree: {sha: tree}});
+    if (part === `/contents/${path}`) {
+      downloads++;
+      assert.equal(url.searchParams.get('ref'), head);
+      const source = mode === 'invalid' ? 'on: push\n' : "on:\n  schedule:\n    - cron: '17 12 * * *'\n";
+      return Response.json({type: 'file', path, encoding: 'base64', content: btoa(source)});
+    }
+    if (part === '/git/trees') return Response.json({sha: tree}, {status: mode === 'denied' ? 403 : 201});
+    if (part === '/git/commits') return Response.json({sha: next}, {status: 201});
+    if (part === '/git/refs/heads/main') { current = next; return Response.json(ref()); }
+    assert.fail(`Unexpected request: ${part}`);
+  };
+  const publication = publishProfile(target, 'fixture', '{}', 'synthetic', mode === 'off' ? null : '4x');
+  if (mode === 'off' || mode === 'success') {
+    assert.equal(await publication, next);
+    assert.equal(writes[0][1].tree.length, mode === 'off' ? 2 : 3);
+    if (mode === 'success') assert.match(writes[0][1].tree[2].content, /17 0,6,12,18/);
+  } else {
+    await assert.rejects(publication);
+    assert.equal(writes.length, mode === 'denied' ? 1 : 0);
+    assert.equal(current, head);
+  }
+  assert.equal(downloads, ['off', 'public'].includes(mode) ? 0 : 1);
+}
+''')
+
+    def test_schedule_is_preserved_in_profile(self) -> None:
+        self.run_js('''
+const profile = makeProfile({schedule: '4x', utcOffset: 5.75});
+assert.equal(profile.frequency, '4x');
+assert.equal(profile.schedule, '4x');
+assert.equal(profile.utc_offset, 5.75);
+assert.throws(() => makeProfile({schedule: 'weekly'}), RangeError);
+assert.throws(() => makeProfile({utcOffset: 14.25}), RangeError);
+''')
+
+    def test_repository_url_is_parsed_without_accepting_other_destinations(self) -> None:
+        url = (Path(__file__).resolve().parents[1] / 'docs/github-publication.mjs').as_uri()
+        self.run_js(f'import {{repositoryName}} from "{url}";\n' + '''
+for (const value of ['user/my-radar', 'https://github.com/user/my-radar.git/']) {
+  assert.equal(repositoryName(value), 'user/my-radar');
+}
+for (const value of ['https://github.com', 'https://github.com.evil.test/user/repo',
+  'https://github.com/user/repo?x=1', 'https://github.com/user/../repo',
+  'https://github.com/AlexandrePezzini/AI-Job-Radar-Template.git']) {
+  assert.throws(() => repositoryName(value), /invalidRepo/);
+}
+''')
+
     def test_redacts_urls_contact_details_and_identifiers(self) -> None:
         self.run_js(r"""
 const raw = [

@@ -43,6 +43,16 @@ _COPY = {
         "Opcional: verifica el destino privado para publicar al guardar. Otorga Contents: Read and write solo "
         "si vas a publicar. Con un token pero sin confirmación, el asistente solo configura secretos de GitHub.",
     ),
+    "publication_repository_input": (
+        "Private GitHub repository URL or owner/repo",
+        "URL do repositório privado do GitHub ou proprietário/nome",
+        "URL del repositorio privado de GitHub o propietario/nombre",
+    ),
+    "publication_repository_invalid": (
+        "Enter a valid URL or owner/repo for your private copy, not the public template.",
+        "Informe uma URL ou proprietário/nome válido da cópia privada, não do template público.",
+        "Ingresa una URL o propietario/nombre válido de tu copia privada, no de la plantilla pública.",
+    ),
     "publication_lookup": (
         "Verify private publication destination", "Verificar destino privado da publicação",
         "Verificar destino privado de publicación",

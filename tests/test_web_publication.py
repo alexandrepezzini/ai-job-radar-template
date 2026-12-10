@@ -43,6 +43,21 @@ class WebPublicationTests(unittest.TestCase):
         lookup.do_POST()
         return lookup
 
+    def test_repository_url_confirms_only_the_configured_destination(self) -> None:
+        for value, expected in (
+            (f'https://github.com/{REPO}.git/', 200),
+            ('https://github.com/user/private-radar', 403),
+            ('https://github.com/AlexandrePezzini/AI-Job-Radar-Template.git', 400),
+            ('https://github.com.example.test/user/my-radar', 400),
+        ):
+            with self.subTest(value=value):
+                self.lookup.reset_mock()
+                handler = multipart('/publication-target', fields=(('github_pat', PAT), ('github_repository', value)))
+                handler.do_POST()
+                self.assertEqual(read_response(handler)[0], expected)
+                if expected == 400:
+                    self.lookup.assert_not_called()
+
     def test_lookup_returns_only_target_with_no_profile_access_or_mutation(self):
         handler = self.verify_destination()
         status, headers, body = read_response(handler)

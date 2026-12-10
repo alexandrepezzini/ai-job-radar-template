@@ -22,6 +22,19 @@ class OnboardingPageTests(unittest.TestCase):
         self.assertIn(f"[interactive setup guide](https://{hostname}/)", readme)
         self.assertIn(f"[browser profile builder](https://{hostname}/profile.html)", readme)
 
+    def test_browser_is_primary_and_terminal_is_collapsed(self) -> None:
+        page = BeautifulSoup(PAGE.read_text(encoding='utf-8'), 'html.parser')
+        cta = page.select_one('a#browser-wizard')
+        terminal = page.select_one('details#local-setup')
+        if cta is None or terminal is None:
+            self.fail('Missing browser CTA or terminal alternative')
+        self.assertEqual(cta.get('href'), 'profile.html')
+        self.assertIsNone(cta.find_parent('details'))
+        self.assertNotIn('open', terminal.attrs)
+        self.assertEqual(len(terminal.select('.stepper > li')), 3)
+        self.assertEqual(len(terminal.select('#repo')), 1)
+        self.assertIsNone(terminal.select_one('#owner'))
+
     def test_static_contract(self) -> None:
         text = PAGE.read_text(encoding="utf-8")
         page = BeautifulSoup(text, "html.parser")
@@ -96,6 +109,8 @@ class OnboardingPageTests(unittest.TestCase):
             self.assertTrue(radar.is_visible())
             self.assertEqual(radar.get_attribute("aria-hidden"), "true")
             self.assertEqual(page.locator(".mode-card").count(), 2)
+            self.assertFalse(page.locator('#local-setup').evaluate('node => node.open'))
+            page.locator('#local-setup > summary').click()
             self.assertEqual(page.locator(".stepper > li").count(), 3)
             self.assertFalse(page.evaluate("document.getAnimations().some(item => item.playState === 'running')"))
             page.evaluate(axe.read_text(encoding="utf-8"))
@@ -109,7 +124,6 @@ class OnboardingPageTests(unittest.TestCase):
                 ))
                 for locale, (trust, accepted, ready) in translations.items():
                     with self.subTest(scheme=scheme, locale=locale):
-                        page.locator("#owner").clear()
                         page.locator("#repo").clear()
                         page.locator("#locale").select_option(locale)
                         page.locator("#windows").click()
@@ -121,11 +135,11 @@ class OnboardingPageTests(unittest.TestCase):
                         self.assertTrue(page.locator('[data-t="commandReady"]').is_visible())
                         self.assertEqual(page.locator('[data-t="commandReady"]').inner_text(), ready)
                         self.assertFalse(page.locator('[data-t="formatAccepted"]').is_visible())
-                        page.locator("#owner").fill("example-user")
+                        page.locator("#repo").fill("example-user")
                         self.assertTrue(page.locator("#copy").is_disabled())
                         self.assertTrue(page.locator("#input-error").is_visible())
                         self.assertFalse(page.locator('[data-t="commandReady"]').is_visible())
-                        page.locator("#repo").fill("private-radar")
+                        page.locator("#repo").fill("example-user/private-radar")
                         self.assertEqual(page.locator('[data-t="formatAccepted"]').inner_text(), accepted)
                         self.assertTrue(page.locator('[data-t="formatAccepted"]').is_visible())
                         self.assertTrue(page.locator(".terminal-bar #copy").is_enabled())
@@ -160,11 +174,13 @@ class OnboardingPageTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(axe.read_bytes()).hexdigest(),
                                  "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")
                 page.evaluate(axe.read_text(encoding="utf-8"))
+                page.locator('#local-setup > summary').focus()
+                page.keyboard.press('Enter')
                 page.locator("#windows").focus()
                 page.keyboard.press("ArrowRight")
                 self.assertEqual(page.locator("[role=tab][aria-selected=true]").get_attribute("id"), "macos")
-                page.locator("#owner").fill("example-user")
-                page.locator("#repo").fill("private-radar")
+                page.locator("#repo").fill("https://github.com/example-user/private-radar.git/")
+                self.assertEqual(page.locator('#repo-preview').inner_text(), 'example-user/private-radar')
                 for os_id, tools in (
                     ("windows", ("Invoke-WebRequest", "Expand-Archive", "winget")),
                     ("macos", ("curl", "unzip", "python3.12")), ("linux", ("curl", "unzip", "python3.12")),
@@ -184,8 +200,7 @@ class OnboardingPageTests(unittest.TestCase):
                 self.assertEqual(page.evaluate("window.copiedCommand"), page.locator("#command").inner_text())
                 self.assertTrue(page.locator("#status").inner_text())
                 self.assertEqual(external, [])
-                page.locator("#owner").fill("AlexandrePezzini")
-                page.locator("#repo").fill("AI-Job-Radar-Template")
+                page.locator("#repo").fill("https://github.com/AlexandrePezzini/AI-Job-Radar-Template.git")
                 self.assertTrue(page.locator("#copy").is_disabled())
                 self.assertEqual(page.locator("#command").inner_text(), "")
                 self.assertIn("copia privada", page.locator('[data-t="cloudMode"]').inner_text())

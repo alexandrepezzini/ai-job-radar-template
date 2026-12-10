@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DM89OAh3MTWLzKJTPcUHN5mZJQeky0rtDPc2pmtxww0='; style-src 'sha256-xNsIyL0AfOVVI2ZbkP2Z8Wd8GGWeOdOlsKbspfCYSeo='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oxnxfrfoqk3cvLIw+Hou+nLjlrN54RumWcFSCPVvNHM='; style-src 'sha256-xNsIyL0AfOVVI2ZbkP2Z8Wd8GGWeOdOlsKbspfCYSeo='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:,">
 <title>Set up AI Job Radar</title>
 <style>
@@ -176,21 +176,13 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
     </svg>
   </header>
   <noscript><p>JavaScript is required to generate the command. See the <a href="https://github.com/alexandrepezzini/ai-job-radar-template#prerequisites-and-setup">manual setup instructions</a>.</p><p lang="pt-BR">É preciso ativar o JavaScript para gerar o comando.</p><p lang="es-MX">Necesitas activar JavaScript para generar el comando.</p></noscript>
-  <section class="modes" aria-labelledby="mode-title">
-    <h2 id="mode-title" data-t="modeTitle">Choose how to use the radar</h2>
-    <div class="mode-grid">
-      <div class="mode-card">
-        <h3 data-t="localTitle">Test on your computer</h3>
-        <p data-t="localMode">Skip Steps 1 and 2 and run the command in Step 3. No GitHub account or credentials are required for local setup.</p>
-        <p><a href="#setup-title" data-t="jumpSetup">Go to Step 3</a></p>
-      </div>
-      <div class="mode-card">
-        <h3 data-t="cloudTitle">Run scheduled searches on GitHub</h3>
-        <p data-t="cloudMode">Create a private copy and enable GitHub Actions. Prepare your files in the browser, then publish to the verified private copy or download them and upload them manually. Configure your notification secrets in the private copy. Never upload personal files to the public template.</p>
-        <p><a class="action" href="profile.html" data-t="browserProfile">Prepare a profile in your browser (no installation)</a></p>
-      </div>
-    </div>
+  <section class="modes mode-card" aria-labelledby="browser-wizard">
+    <h2><a id="browser-wizard" class="action" href="profile.html" data-t="browserProfile">Configure Online in Browser (No Installation Required)</a></h2>
+    <p data-t="cloudMode">Prepare your profile in the browser. Download your files or publish them to a verified private GitHub copy to run scheduled searches.</p>
+    <p><a class="action" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" rel="noreferrer" target="_blank" data-t="create">Create a copy on GitHub (new tab)</a></p>
   </section>
+  <details id="local-setup" class="mode-card">
+  <summary data-t="localAlternative">Alternative: Run Wizard Locally via Terminal (Python 3.12)</summary>
   <ol class="stepper" role="list">
     <li>
       <span class="step-marker" aria-hidden="true">1</span>
@@ -217,10 +209,9 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
         <p data-t="privacy">On GitHub, choose Private before creating the repository. Do not select Public. The local wizard will independently verify that your copy is private before publishing anything.</p>
         <a class="action" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" rel="noreferrer" target="_blank" data-t="create">Create a copy on GitHub (new tab)</a>
         <p id="destination-help" data-t="destination">To set up optional publishing, enter the owner and repository name exactly as shown in your new GitHub URL. Leave both blank for local-only setup. Do not enter a password or token here.</p>
-        <div class="fields">
-          <div><label for="owner" data-t="owner">Repository owner</label><input id="owner" maxlength="39" aria-describedby="destination-help input-error" autocomplete="off" spellcheck="false"></div>
-          <div><label for="repo" data-t="repo">Repository name</label><input id="repo" maxlength="100" aria-describedby="destination-help input-error" autocomplete="off" spellcheck="false"></div>
-        </div>
+        <label for="repo" data-t="repoInput">GitHub repository URL or owner/repo</label>
+        <input id="repo" maxlength="164" aria-describedby="destination-help input-error repo-preview" autocomplete="off" spellcheck="false">
+        <p id="repo-preview" role="status" hidden></p>
         <p id="input-error" role="alert" hidden></p>
       </section>
     </li>
@@ -254,6 +245,7 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
       </section>
     </li>
   </ol>
+  </details>
 </main>
 <script>
 'use strict';
@@ -364,7 +356,13 @@ function render() {
       browserProfile: 'Prepara tu perfil en el navegador (sin instalación)',
     },
   };
-  const text = {...copy[locale], ...guide[locale]};
+  const entry = {
+    'en-US': ['Configure Online in Browser (No Installation Required)', 'Alternative: Run Wizard Locally via Terminal (Python 3.12)', 'GitHub repository URL or owner/repo', 'Paste the GitHub repository URL or enter owner/repo. Leave blank for local-only setup. Do not enter credentials here.'],
+    'pt-BR': ['Configurar online no navegador (sem instalação)', 'Alternativa: executar o assistente localmente pelo terminal (Python 3.12)', 'URL do repositório do GitHub ou proprietário/nome', 'Cole a URL do repositório ou informe proprietário/nome. Deixe em branco para configurar só localmente. Não informe credenciais aqui.'],
+    'es-MX': ['Configurar en el navegador (sin instalación)', 'Alternativa: ejecutar el asistente local desde la terminal (Python 3.12)', 'URL del repositorio de GitHub o propietario/nombre', 'Pega la URL del repositorio o escribe propietario/nombre. Déjalo vacío para una configuración solo local. No ingreses credenciales aquí.'],
+  };
+  const [browserProfile, localAlternative, repoInput, destinationHelp] = entry[locale];
+  const text = {...copy[locale], ...guide[locale], browserProfile, localAlternative, repoInput, destination: destinationHelp};
   document.documentElement.lang = byId('locale').value;
   document.title = text.title;
   document.querySelectorAll('[data-t]').forEach(node => { node.textContent = text[node.dataset.t]; });
@@ -374,18 +372,19 @@ function render() {
     byId(id).tabIndex = id === system ? 0 : -1;
   });
   byId('setup-panel').setAttribute('aria-labelledby', system);
-  const owner = byId('owner').value.trim();
-  const repo = byId('repo').value.trim();
-  const destination = `${owner}/${repo}`;
-  const invalid = Boolean(owner || repo) && (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(owner) ||
-    !/^[a-z0-9_.-]{1,100}$/i.test(repo) || ['.', '..'].includes(repo) ||
-    destination.toLowerCase() === 'alexandrepezzini/ai-job-radar-template');
-  for (const id of ['owner', 'repo']) byId(id).setAttribute('aria-invalid', String(invalid));
+  const input = byId('repo').value.trim();
+  const url = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/?$/i.exec(input);
+  const destination = url ? url[1].replace(/\.git$/i, '') : input;
+  const invalid = Boolean(input) && (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(destination) ||
+    ['.', '..'].includes(destination.split('/')[1]) || destination.toLowerCase() === 'alexandrepezzini/ai-job-radar-template');
+  byId('repo').setAttribute('aria-invalid', String(invalid));
+  byId('repo-preview').hidden = invalid || !destination;
+  byId('repo-preview').textContent = invalid ? '' : destination;
   byId('input-error').hidden = !invalid;
   byId('input-error').textContent = invalid ? text.invalid : '';
   byId('copy').disabled = invalid;
   byId('status').textContent = '';
-  const target = owner && repo ? destination : '';
+  const target = invalid ? '' : destination;
   byId('command').textContent = invalid ? '' : (system === 'windows' ? windowsCommand(target) : unixCommand(target));
   document.querySelector('.terminal-shell').textContent = system === 'windows' ? 'PowerShell' : `${text.terminal} / Bash`;
   document.querySelector('[data-t="formatAccepted"]').hidden = invalid || !target;
@@ -401,7 +400,7 @@ for (const id of systems) {
   });
 }
 byId('locale').addEventListener('change', render);
-for (const id of ['owner', 'repo']) byId(id).addEventListener('input', render);
+byId('repo').addEventListener('input', render);
 byId('copy').addEventListener('click', async () => {
   let result = 'copied';
   try { await navigator.clipboard.writeText(byId('command').textContent); }
