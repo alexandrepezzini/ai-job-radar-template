@@ -9,6 +9,8 @@ const secretFields = [...Object.values(channelFields).flat(), 'secrets-github-to
 
 const copy = {
   'en-US': {
+    publishGroup: '4 to 6. Set up your private GitHub repository (optional)',
+    combinedTokenHelp: 'Use three short-lived fine-grained tokens, each limited to this private repository and the permissions listed for its step. Alternatively, use one token for this repository with Contents, Secrets, and Actions: Read and write, plus Metadata: Read. If using the same token, enter it again manually for every action that needs it, including after verification. The page clears token fields after submission and does not carry tokens between actions.',
     publishTitle: '4. Publish to a private GitHub repository (optional)',
     tokenHelp: 'Use a short-lived fine-grained token limited to your private copy, with Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed here. The field clears after each request. Enter the token again to publish.',
     githubRepo: 'Private repository (owner/name)', githubToken: 'Fine-grained GitHub token',
@@ -41,6 +43,8 @@ const copy = {
     setupTargetChanged: 'The private destination, default branch or published revision could not be confirmed. Verify the repository and publish the reviewed files again.',
   },
   'pt-BR': {
+    publishGroup: '4 a 6. Configure seu repositório privado do GitHub (opcional)',
+    combinedTokenHelp: 'Use três tokens granulares de curta duração, cada um limitado a este repositório privado e às permissões da sua etapa. Como alternativa, use um só token para este repositório com Contents, Secrets e Actions: Read and write, além de Metadata: Read. Se usar o mesmo token, digite-o novamente em cada ação que o exigir, inclusive após verificar o repositório. A página limpa os campos de token após o envio e não transfere o token entre ações.',
     publishTitle: '4. Publique em um repositório privado do GitHub (opcional)',
     tokenHelp: 'Use um token granular de curta duração, limitado à sua cópia privada, com Contents: Read and write e Metadata: Read. Não é preciso dar acesso a Secrets ou Actions aqui. O campo é limpo após cada solicitação. Informe o token novamente para publicar.',
     githubRepo: 'Repositório privado (proprietário/nome)', githubToken: 'Token granular do GitHub',
@@ -73,6 +77,8 @@ const copy = {
     setupTargetChanged: 'Não foi possível confirmar o destino privado, a branch padrão ou a revisão publicada. Verifique o repositório e publique os arquivos revisados novamente.',
   },
   'es-MX': {
+    publishGroup: '4 a 6. Configura tu repositorio privado de GitHub (opcional)',
+    combinedTokenHelp: 'Usa tres tokens granulares de corta duración, cada uno limitado a este repositorio privado y a los permisos indicados en su paso. También puedes usar un solo token para este repositorio con Contents, Secrets y Actions: Read and write, además de Metadata: Read. Si usas el mismo token, vuelve a ingresarlo manualmente en cada acción que lo requiera, incluida la publicación después de verificar el repositorio. La página limpia los campos de token al enviar y no transfiere el token entre acciones.',
     publishTitle: '4. Publica en un repositorio privado de GitHub (opcional)',
     tokenHelp: 'Usa un token granular de corta duración, limitado a tu copia privada, con Contents: Read and write y Metadata: Read. Aquí no se necesita acceso a Secrets ni Actions. El campo se limpia después de cada solicitud. Vuelve a ingresar el token para publicar.',
     githubRepo: 'Repositorio privado (propietario/nombre)', githubToken: 'Token granular de GitHub',

@@ -5,6 +5,7 @@ import os
 import threading
 import unittest
 from pathlib import Path
+from typing import Literal
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -175,6 +176,11 @@ class WizardAccessibilityTests(unittest.TestCase):
                 worker.join(timeout=5)
 
     def test_wizard_steps_and_locales(self) -> None:
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme):
+                self._check_wizard_steps(theme)
+
+    def _check_wizard_steps(self, theme: Literal["light", "dark"]) -> None:
         from playwright.sync_api import expect, sync_playwright
 
         self.assertTrue(AXE_PATH.is_file(), f"Missing verified axe-core asset: {AXE_PATH}")
@@ -199,12 +205,21 @@ class WizardAccessibilityTests(unittest.TestCase):
                     page.route(f"{origin}/preview-roles", lambda route: route.fulfill(
                         json={"roles": [], "summary": ""},
                     ))
+                    page.emulate_media(color_scheme=theme, reduced_motion="reduce")
                     # Supply the local axe bundle as a same-origin fixture for the wizard's strict CSP.
                     axe_url = f"{origin}/test-axe-{axe_digest}.js"
                     page.route(axe_url, lambda route: route.fulfill(
                         path=str(AXE_PATH), content_type="application/javascript",
                     ))
                     page.goto(f"{origin}/?token={server.setup_token}")
+                    self.assertEqual(page.locator("html").evaluate("el => getComputedStyle(el).colorScheme"), theme)
+                    expect(page.locator("svg.radar[aria-hidden=true]")).to_be_visible()
+                    expect(page.locator(".hero #ui-warn")).to_be_visible()
+                    page.keyboard.press("Tab")
+                    language = page.locator("#lang-sel")
+                    expect(language).to_be_focused()
+                    expect(language).to_have_css("outline-style", "solid")
+                    expect(page.locator("#pfill")).to_have_css("transition-duration", "0s")
                     nonce = page.locator("script[nonce]").evaluate("script => script.nonce")
                     page.evaluate("""async ({url, nonce}) => {
                         await new Promise((resolve, reject) => {
@@ -230,8 +245,21 @@ class WizardAccessibilityTests(unittest.TestCase):
                                 page.locator(f"#step-{step}").wait_for(state="visible", timeout=5000)
                                 if step > 1:
                                     expect(page.locator(f"#leg-{step}")).to_be_focused()
+                                markers = page.locator(".step-markers span").evaluate_all("""nodes => {
+                                    const fill = getComputedStyle(document.getElementById('pfill')).backgroundColor;
+                                    return nodes.map(node => getComputedStyle(node).backgroundColor === fill);
+                                }""")
+                                self.assertEqual(markers, [index == step for index in (1, 2, 3)])
+                                if step == 2:
+                                    region = page.locator("#geo")
+                                    region.clear()
+                                    page.locator("#btn-n3").press("Enter")
+                                    expect(page.locator("#error-msg")).not_to_be_empty()
+                                    expect(region).to_have_attribute("aria-invalid", "true")
+                                    expect(region).to_be_focused()
                                 widths = page.evaluate("""() => ({
                                     viewport: window.innerWidth,
+                                    height: window.innerHeight,
                                     document: document.documentElement.scrollWidth,
                                     overflowing: Array.from(document.body.querySelectorAll('*')).filter(node => {
                                         const rect = node.getBoundingClientRect();
@@ -239,7 +267,7 @@ class WizardAccessibilityTests(unittest.TestCase):
                                         return rect.width > 0 && right > window.innerWidth + 1;
                                     }).slice(0, 20).map(node => node.id || `${node.tagName}.${node.className}`)
                                 })""")
-                                self.assertEqual(widths["viewport"], 375)
+                                self.assertEqual((widths["viewport"], widths["height"]), (375, 812))
                                 self.assertLessEqual(widths["document"], widths["viewport"], widths)
                                 if step == 3:
                                     # Stress the translated button independently of platform font metrics.
@@ -276,8 +304,9 @@ class WizardAccessibilityTests(unittest.TestCase):
                                     self.assertLessEqual(draft_widths["content"], draft_widths["box"], draft_widths)
                                 violations = page.evaluate("""async () => (await axe.run({runOnly: {
                                     type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-                                }})).violations.filter(v => ['serious', 'critical'].includes(v.impact))
-                                    .map(v => ({id: v.id, nodes: v.nodes.map(n => n.target)}))""")
+                                }})).violations.map(v => ({
+                                    id: v.id, impact: v.impact, nodes: v.nodes.map(n => n.target)
+                                }))""")
                                 self.assertEqual(violations, [])
                             if step == 1:
                                 page.locator("#btn-n2").click()
