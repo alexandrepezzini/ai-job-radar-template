@@ -64,6 +64,15 @@
 <textarea id="skills" rows="4" maxlength="12000" aria-describedby="review-help suggestions-help"></textarea>
 <label for="channel" data-t="channel">Notification channel</label>
 <select id="channel"><option value="telegram">Telegram</option><option value="email" data-t="email">Email</option></select>
+<label for="schedule" data-t="schedule">Scan frequency</label>
+<select id="schedule" aria-describedby="schedule-help">
+  <option value="1x" data-t="onceDaily">Once daily</option>
+  <option value="2x" data-t="twiceDaily">Twice daily</option>
+  <option value="4x" data-t="fourDaily">Four times daily</option>
+</select>
+<label for="utc-offset" data-t="utcOffset">Time zone (fixed UTC offset)</label>
+<select id="utc-offset" aria-describedby="schedule-help"><option value="">UTC−05:00</option></select>
+<p id="schedule-help" data-t="scheduleHelp">These settings are saved in your profile. The GitHub Actions schedule changes only if you opt in when publishing. Runs use fixed UTC times; daylight saving time is not applied.</p>
 </section>
 <details class="card" id="gemini">
 <summary data-gemini="title">Draft a résumé with Google Gemini (optional)</summary>
@@ -104,14 +113,17 @@
 <h2 id="publication-title" data-t="publishTitle">4. Publish to a private GitHub repository (optional)</h2>
 <div id="publish-controls" aria-busy="false">
 <p id="token-help" data-t="tokenHelp">Create a short-lived fine-grained GitHub token for only your private copy, with Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed here. Use it only on a trusted browser.</p>
-<label for="github-repo" data-t="githubRepo">Private repository (owner/name)</label>
-<input id="github-repo" maxlength="140" autocomplete="off" spellcheck="false">
+<label for="github-repo" data-t="repoInput">Private GitHub repository URL or owner/repo</label>
+<input id="github-repo" maxlength="164" autocomplete="off" spellcheck="false" aria-describedby="parsed-repository">
+<p id="parsed-repository" role="status" hidden></p>
 <label for="github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="token-help">
 <button id="verify-repo" type="button" data-t="verify">Verify private repository</button>
 <p id="verified-destination" hidden></p>
 <p id="privacy-help" data-t="privacyHelp">Redaction removes common identifiers but does not anonymize the files. If you publish, only your reviewed user_profile.json and sanitized_resume.md go directly to the confirmed private repository and remain in its Git history. The token is used in memory only, and the field is cleared after submission. Do not make the repository public.</p>
 <label class="confirm"><input id="publish-consent" type="checkbox" aria-describedby="privacy-help"><span data-t="consent">I understand how my data will be handled and consent to publishing these files to the verified private destination.</span></label>
+<label class="confirm"><input id="sync-cron" type="checkbox" aria-describedby="cron-help" disabled><span data-t="syncCron">Also update the job scan schedule on GitHub Actions</span></label>
+<p id="cron-help" data-t="cronHelp">Updates only the scan schedule in .github/workflows/job_monitor.yml. Requires Contents and Workflows write access in your private copy. If GitHub refuses the change, no profile files are published. Leave unchecked to publish only the reviewed files.</p>
 <button id="publish" class="primary" type="button" disabled data-t="publish">Publish reviewed files</button>
 </div>
 </section>

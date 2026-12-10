@@ -140,7 +140,7 @@ class BrowserExportTests(unittest.TestCase):
         for node in page.select("label[for]"):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
-        self.assertEqual(len(page.select("[role=status]")), 1)
+        self.assertEqual({tag.get('id') for tag in page.select('[role=status]')}, {'status', 'parsed-repository'})
         for control in ("download-profile", "download-resume", "publish", "save-secrets", "run-first-scan"):
             self.assertIsNotNone(page.select_one(f"#{control}[disabled]"))
         token_field = page.select_one('#github-token[type="password"]')
@@ -187,6 +187,8 @@ class BrowserExportTests(unittest.TestCase):
                 self.assertNotIn("sample@example.test", text)
                 page.locator("#titles").fill("Support Engineer")
                 page.locator("#skills").fill("Jira=3")
+                page.locator('#schedule').select_option('4x')
+                page.locator('#utc-offset').select_option('5.75')
                 self.assertTrue(page.locator("#download-profile").is_disabled())
                 page.locator("#confirmed").check()
                 with page.expect_download() as downloaded:
@@ -194,6 +196,7 @@ class BrowserExportTests(unittest.TestCase):
                 self.assertEqual(downloaded.value.suggested_filename, "user_profile.json")
                 data = json.loads(downloaded.value.path().read_text())
                 self.assertEqual(data["experience_years"], {"jira": 3})
+                self.assertEqual((data['frequency'], data['schedule'], data['utc_offset']), ('4x', '4x', 5.75))
                 self.assertFalse(data["gemini_opt_in"])
                 with page.expect_download() as downloaded_resume:
                     page.locator("#download-resume").click()
@@ -250,7 +253,8 @@ class BrowserExportTests(unittest.TestCase):
                 expect(page.locator("#publication-status")).to_contain_text("public template is not allowed")
                 self.assertEqual(calls, [])
                 expect(page.locator("#github-token")).to_have_value("")
-                page.locator("#github-repo").fill("example-user/private-radar")
+                page.locator("#github-repo").fill("https://github.com/example-user/private-radar.git/")
+                expect(page.locator('#parsed-repository')).to_have_text('example-user/private-radar')
                 page.locator("#github-token").fill("synthetic-credential")
                 page.locator("#verify-repo").click()
                 expect(page.locator("#publication-status")).to_contain_text("Publication is blocked")

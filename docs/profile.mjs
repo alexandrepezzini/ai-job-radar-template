@@ -125,9 +125,28 @@ const editedSuggestions = new Set();
 const fileInputs = ['resume', 'growth'];
 const stepBadges = ['documents', 'review', 'export'];
 
+const scheduleCopy = {
+  'en-US': {schedule: 'Scan frequency', onceDaily: 'Once daily', twiceDaily: 'Twice daily', fourDaily: 'Four times daily',
+    utcOffset: 'Time zone (fixed UTC offset)', scheduleHelp: 'These settings are saved in your profile. The GitHub Actions schedule changes only if you opt in when publishing. Runs use fixed UTC times; daylight saving time is not applied.'},
+  'pt-BR': {schedule: 'Frequência da busca', onceDaily: 'Uma vez por dia', twiceDaily: 'Duas vezes por dia', fourDaily: 'Quatro vezes por dia',
+    utcOffset: 'Fuso horário (offset fixo em relação ao UTC)', scheduleHelp: 'Essas configurações são salvas no perfil. O agendamento do GitHub Actions só muda se você autorizar na publicação. Os horários são fixos em UTC e não seguem o horário de verão.'},
+  'es-MX': {schedule: 'Frecuencia de búsqueda', onceDaily: 'Una vez al día', twiceDaily: 'Dos veces al día', fourDaily: 'Cuatro veces al día',
+    utcOffset: 'Zona horaria (desfase fijo respecto a UTC)', scheduleHelp: 'Estos ajustes se guardan en tu perfil. La programación de GitHub Actions solo cambia si lo autorizas al publicar. Los horarios son fijos en UTC y no siguen el horario de verano.'},
+};
+const offsetSelect = get('utc-offset');
+for (let quarter = -48; quarter <= 56; quarter += 1) {
+  const minutes = Math.abs(quarter) * 15;
+  const hour = String(Math.floor(minutes / 60)).padStart(2, '0');
+  const minute = String(minutes % 60).padStart(2, '0');
+  offsetSelect.add(new Option(`UTC${quarter < 0 ? '−' : '+'}${hour}:${minute}`, String(quarter / 4)));
+}
+offsetSelect.remove(0);
+let offsetEdited = false;
+offsetSelect.addEventListener('input', () => { offsetEdited = true; });
+
 function copy() {
   const locale = get('locale').value;
-  return {...strings[locale], ...interfaceCopy[locale]};
+  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale]};
 }
 
 function announce(key) {
@@ -182,6 +201,7 @@ function updateButtons() {
 
 function render() {
   document.documentElement.lang = get('locale').value;
+  if (!offsetEdited) offsetSelect.value = {'en-US': '-5', 'pt-BR': '-3', 'es-MX': '-6'}[get('locale').value];
   const text = copy();
   document.title = text.title;
   document.querySelectorAll('[data-t]').forEach(node => {
@@ -253,7 +273,8 @@ function files() {
   let profile;
   try {
     profile = makeProfile({ titles: get('titles').value, region: get('region').value, language: get('locale').value,
-      skills: get('skills').value, channel: get('channel').value });
+      skills: get('skills').value, channel: get('channel').value,
+      schedule: get('schedule').value, utcOffset: Number(offsetSelect.value) });
   } catch {
     announce('badSkills');
     return;
@@ -338,7 +359,7 @@ for (const id of fileInputs) {
     input.dispatchEvent(new Event('change', {bubbles: true}));
   });
 }
-for (const id of ['review', 'titles', 'region', 'skills', 'channel']) get(id).addEventListener('input', () => {
+for (const id of ['review', 'titles', 'region', 'skills', 'channel', 'schedule', 'utc-offset']) get(id).addEventListener('input', () => {
   if (id === 'titles' || id === 'skills') editedSuggestions.add(id);
   if (id === 'titles' || id === 'region') renderSearch();
   resetReview();

@@ -3,6 +3,7 @@ import json
 import html
 import webbrowser
 import hmac
+import re
 import secrets
 # The role preview uses a fixed Python worker command with isolated environment and a timeout.
 import subprocess  # nosec B404
@@ -449,20 +450,37 @@ function renderPublicationTarget(){
     repo:byId('publication_repo').value, branch:byId('publication_branch').value
   });
 }
+function parsedPublicationRepository(){
+  const field=byId('github_repository');
+  const raw=field.value.trim();
+  const url=/^https:\/\/github\.com\/([^/]+\/[^/]+)\/?$/i.exec(raw);
+  const name=url?url[1].replace(/\.git$/i,''):raw;
+  const valid=/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(name) &&
+    !['.','..'].includes(name.split('/')[1]) && name.toLowerCase()!=='alexandrepezzini/ai-job-radar-template';
+  field.setAttribute('aria-invalid',String(Boolean(raw)&&!valid));
+  const preview=byId('repository-preview');
+  preview.hidden=!valid;
+  preview.textContent=valid?name:'';
+  return valid?name:'';
+}
 async function lookupPublicationTarget(){
   if(operation)return;
   resetPublication();
   const pat=byId('github_pat');
   const token=pat.value.trim();
+  const repository=byId('github_repository');
+  const name=parsedPublicationRepository();
+  if(repository.value.trim()&&!name){showError('publication_repository_invalid',{field:repository});return;}
   if(!token){showError('publication_token_required',{field:pat});return;}
   startOperation(byId('btn-publication-target'),'publication_checking');
   try{
     const fd=new FormData();
     fd.append('github_pat',token);
+    fd.append('github_repository',name);
     fd.append('lang',langSelect.value);
     const res=await setupPost('/publication-target',fd);
     const data=await responseData(res);
-    if(pat.value.trim()!==token){announce(null);return;}
+    if(pat.value.trim()!==token||parsedPublicationRepository()!==name){announce(null);return;}
     if(!res.ok){showError('publication_unverified',{text:data.error,field:pat});return;}
     byId('publication_repo').value=data.repo;
     byId('publication_branch').value=data.branch;
@@ -538,6 +556,7 @@ byId('gemini_key').addEventListener('input',()=>{
   byId('gemini-key-carried').hidden=true;
 });
 byId('github_pat').addEventListener('input',resetPublication);
+byId('github_repository').addEventListener('input',()=>{resetPublication();parsedPublicationRepository();});
 byId('btn-role-search').addEventListener('click',searchMoreRoles);
 byId('btn-role-select-all').addEventListener('click',selectAllRoles);
 byId('btn-role-add').addEventListener('click',addSelectedRoles);
@@ -891,6 +910,9 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <span class="hint" id="h-pat" {copy_attrs('pat_hint')}</span>
 <input id="github_pat" name="github_pat" type="password" autocomplete="off" spellcheck="false" aria-describedby="h-pat">
 <p class="hint" id="publication-help" {copy_attrs('publication_help')}></p>
+<label for="github_repository" {copy_attrs('publication_repository_input')}></label>
+<input id="github_repository" maxlength="164" autocomplete="off" spellcheck="false" aria-describedby="publication-help repository-preview">
+<p class="hint" id="repository-preview" role="status" hidden></p>
 <button type="button" class="sec" id="btn-publication-target" aria-describedby="publication-help" {copy_attrs('publication_lookup')}></button>
 <div id="publication-details" hidden>
 <p id="publication-destination"></p>
@@ -921,6 +943,19 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 def _upload_payload(part: MIMEPart) -> bytes:
     # With decode=True, the email API returns bytes for leaf parts and None for multipart parts.
     return cast(bytes | None, part.get_payload(decode=True)) or b""
+
+
+def parse_publication_repository(value: str) -> str:
+    """Normalize a GitHub clone or repository URL without resolving it over the network."""
+    value = value.strip()
+    url = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/?", value, re.IGNORECASE | re.ASCII)
+    name = re.sub(r"\.git$", "", url[1], flags=re.IGNORECASE) if url else value
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[a-z0-9_.-]{1,100}", name,
+                         re.IGNORECASE | re.ASCII)
+            or name.split("/")[1] in (".", "..")
+            or name.lower() == "alexandrepezzini/ai-job-radar-template"):
+        return ""
+    return name
 
 
 class SetupHandler(BaseHTTPRequestHandler):
@@ -1037,7 +1072,8 @@ class SetupHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._run_request(self._post, as_json=True)
 
-    _publication_fields = frozenset({"github_pat", "publish_profile", "publication_repo", "publication_branch", "run_now"})
+    _publication_fields = frozenset({"github_pat", "github_repository", "publish_profile", "publication_repo",
+                                     "publication_branch", "run_now"})
 
     def _post(self):
         if not _authorized(self):
@@ -1075,7 +1111,7 @@ class SetupHandler(BaseHTTPRequestHandler):
                 name, fname = part.get_param("name", header="content-disposition"), part.get_filename()
                 if not isinstance(name, str) or not name:
                     continue
-                if lookup and (fname or name not in ("github_pat", "lang")):
+                if lookup and (fname or name not in ("github_pat", "github_repository", "lang")):
                     self._json_error(400, ui["request_failed"])
                     return
                 if name in self._publication_fields and (fname or name in fields):
@@ -1093,7 +1129,7 @@ class SetupHandler(BaseHTTPRequestHandler):
         server = cast(SetupServer, self.server)
         if lookup:
             with server.mutation_lock:
-                self._publication_target(server, fields.get("github_pat", ""))
+                self._publication_target(server, fields.get("github_pat", ""), fields.get("github_repository", ""))
             return
         if not self._supported_locale(fields.get("lang")):
             self.request_locale = self._supported_locale(_read_saved_profile().get("language")) or self.request_locale
@@ -1120,10 +1156,14 @@ class SetupHandler(BaseHTTPRequestHandler):
     def _publication_binding(server: SetupServer, token: str) -> str:
         return hmac.digest(server.setup_token.encode(), token.encode(), "sha256").hex()
 
-    def _publication_target(self, server: SetupServer, token: str):
+    def _publication_target(self, server: SetupServer, token: str, repository: str) -> None:
         server.publication_target = None
+        name = parse_publication_repository(repository)
+        if repository and not name:
+            self._json_error(400, WIZARD_UI_STRINGS[self.request_locale]["publication_repository_invalid"])
+            return
         target = get_private_publication_target(token) if token else None
-        if target is None:
+        if target is None or (name and target[0].lower() != name.lower()):
             self._json_error(403, WIZARD_UI_STRINGS[self.request_locale]["publication_unverified"])
             return
         repo, branch = target

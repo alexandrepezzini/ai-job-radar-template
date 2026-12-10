@@ -68,15 +68,21 @@ function parseSkills(skills) {
  * Make the user_profile.json object from manually entered preferences. Only the supported
  * profile fields are returned. This neither reads résumé text nor accepts notification credentials.
  * Titles and skills are normalized to lower case; invalid skill entries throw with a line number.
- * @param {{titles?: string, region?: string, language?: string, skills?: string, channel?: string}} input
+ * @param {{titles?: string, region?: string, language?: string, skills?: string, channel?: string,
+ *   schedule?: '1x'|'2x'|'4x', utcOffset?: number}} input
  * @returns {object}
  */
-export function makeProfile({ titles = "", region = "", language = "en-US", skills = "", channel = "telegram" } = {}) {
+export function makeProfile({ titles = "", region = "", language = "en-US", skills = "", channel = "telegram",
+  schedule = "1x", utcOffset = LOCALE_OFFSETS.get(language) } = {}) {
   if ([titles, region, language, skills, channel].some((value) => typeof value !== "string")) {
     throw new TypeError("Expected string profile fields");
   }
   if (!LOCALE_OFFSETS.has(language)) throw new RangeError("Unsupported profile language");
   if (!CHANNELS.has(channel)) throw new RangeError("Unsupported notification channel");
+  if (!["1x", "2x", "4x"].includes(schedule)) throw new RangeError("Unsupported scan frequency");
+  if (typeof utcOffset !== 'number' || !Number.isInteger(utcOffset * 4) || utcOffset < -12 || utcOffset > 14) {
+    throw new RangeError("Unsupported UTC offset");
+  }
   return {
     target_titles: [...new Set(titles.split(",").map(normalizedKey).filter(Boolean))],
     target_region: region.trim() || "Worldwide",
@@ -85,13 +91,13 @@ export function makeProfile({ titles = "", region = "", language = "en-US", skil
     notification_channel: channel,
     career_preset: "general_remote",
     gemini_opt_in: false,
-    frequency: "1x",
-    schedule: "1x",
+    frequency: schedule,
+    schedule,
     min_fit_percent: 40,
     max_job_age_days: 30,
     min_salary_brl: 0,
     min_salary_usd: 0,
-    utc_offset: LOCALE_OFFSETS.get(language),
+    utc_offset: utcOffset,
     start_hour: 6,
     end_hour: 22,
     senior_only: true,

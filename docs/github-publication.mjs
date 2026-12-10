@@ -4,7 +4,9 @@ const FILES = ['user_profile.json', 'sanitized_resume.md'];
 const SHA = /^[a-f0-9]{40}$/i;
 
 export function repositoryName(value) {
-  const name = value.trim();
+  const input = value.trim();
+  const url = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/?$/i.exec(input);
+  const name = url ? url[1].replace(/\.git$/i, '') : input;
   if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(name) ||
       ['.', '..'].includes(name.split('/')[1]) || name.toLowerCase() === UPSTREAM) {
     throw new Error('invalidRepo');
@@ -48,7 +50,27 @@ function sha(value) {
   return value;
 }
 
-export async function publishProfile(target, credential, profile, resume) {
+const WORKFLOW = '.github/workflows/job_monitor.yml';
+const CRONS = new Map([['1x', '17 12 * * *'], ['2x', '17 12,22 * * *'], ['4x', '17 0,6,12,18 * * *']]);
+
+// Only rewrite a single, simple schedule entry under the template's top-level `on`.
+// Refuse custom YAML shapes instead of reserializing or guessing at their meaning.
+export function updateJobCron(source, frequency) {
+  const cron = CRONS.get(frequency);
+  const triggers = [...source.matchAll(/^on:[ \t]*(?:#[^\r\n]*)?\r?\n((?: +[^\r\n]*\r?\n|\r?\n)*)/gm)];
+  if (!cron || triggers.length !== 1) throw new Error('scheduleUnavailable');
+  const [block, content] = triggers[0];
+  const schedules = [...content.matchAll(/^  schedule:[ \t]*(?:#[^\r\n]*)?\r?\n((?: {3,}[^\r\n]*\r?\n|\r?\n)*)/gm)];
+  if (schedules.length !== 1) throw new Error('scheduleUnavailable');
+  const [schedule, body] = schedules[0];
+  const match = /^( *- cron: *)(['"])([^'"\r\n]+)\2([ \t]*(?:#[^\r\n]*)?)(\r?\n)(\s*)$/.exec(body);
+  if (!match) throw new Error('scheduleUnavailable');
+  const replaced = schedule.slice(0, -body.length) + `${match[1]}${match[2]}${cron}${match[2]}${match[4]}${match[5]}${match[6]}`;
+  const start = triggers[0].index;
+  return source.slice(0, start) + block.replace(schedule, () => replaced) + source.slice(start + block.length);
+}
+
+export async function publishProfile(target, credential, profile, resume, schedule = null) {
   async function reverify() {
     const current = await verifyRepository(target.name, credential);
     if (current.id !== target.id || current.branch !== target.branch) throw new Error('targetChanged');
@@ -72,6 +94,21 @@ export async function publishProfile(target, credential, profile, resume) {
   const update = FILES.map((path, index) => ({
     path, mode: '100644', type: 'blob', content: index === 0 ? profile : resume,
   }));
+  if (schedule !== null) {
+    const path = `/repos/${repositoryName(target.name)}/contents/${WORKFLOW}?ref=${head}`;
+    const file = await api(path, credential);
+    if (file?.type !== 'file' || file.path !== WORKFLOW || file.encoding !== 'base64' ||
+        typeof file.content !== 'string' || file.content.length > 100_000) throw new Error('scheduleUnavailable');
+    let source;
+    try {
+      source = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(
+        Uint8Array.from(atob(file.content), character => character.charCodeAt(0)));
+    } catch { throw new Error('scheduleUnavailable'); }
+    const content = updateJobCron(source, schedule);
+    if (source !== content) update.push({path: WORKFLOW, mode: '100644', type: 'blob', content});
+    await reverify();
+    if (await readHead() !== head) throw new Error('targetChanged');
+  }
   const created = await api(`${git}/trees`, credential, 'POST', {base_tree: tree, tree: update}, [201]);
   const commit = await api(`${git}/commits`, credential, 'POST', {
     message: 'Publish Job Radar profile', tree: sha(created?.sha), parents: [head],

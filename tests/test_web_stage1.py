@@ -333,7 +333,7 @@ class StaticThemeBrowserTests(unittest.TestCase):
                 self.assertEqual(page.evaluate("() => Object.entries(localStorage)"), [[key, "light"]])
                 page.reload()
                 expect(theme).to_have_value("light")
-                page.get_by_role("link", name="Prepare a profile", exact=False).click()
+                page.get_by_role("link", name="Configure Online in Browser", exact=False).click()
                 expect(theme).to_have_value("light")
                 expect(root).to_have_css("color-scheme", "light")
                 axe = Path(__file__).with_name("vendor") / "axe-4.11.1.min.js"
@@ -349,6 +349,17 @@ class StaticThemeBrowserTests(unittest.TestCase):
                             page.locator("#locale").select_option(locale)
                             expect(page.get_by_label(label, exact=True)).to_have_attribute("id", "theme")
                             self.assertEqual(theme.locator("option").all_text_contents(), options)
+                            if name == 'profile.html':
+                                labels = {
+                                    'en-US': ('Scan frequency', 'Time zone (fixed UTC offset)', 'Four times daily'),
+                                    'pt-BR': ('Frequência da busca', 'Fuso horário (offset fixo em relação ao UTC)',
+                                              'Quatro vezes por dia'),
+                                    'es-MX': ('Frecuencia de búsqueda', 'Zona horaria (desfase fijo respecto a UTC)',
+                                              'Cuatro veces al día'),
+                                }[locale]
+                                expect(page.get_by_label(labels[0], exact=True)).to_have_attribute('id', 'schedule')
+                                expect(page.get_by_label(labels[1], exact=True)).to_have_attribute('id', 'utc-offset')
+                                expect(page.locator('#schedule option[value="4x"]')).to_have_text(labels[2])
                             for mode in ("light", "dark"):
                                 theme.select_option(mode)
                                 expect(root).to_have_css("color-scheme", mode)
@@ -363,9 +374,13 @@ class StaticThemeBrowserTests(unittest.TestCase):
                         theme.select_option(mode)
                         # DevTools evaluation keeps the production CSP in place.
                         page.evaluate(axe.read_text(encoding="utf-8"))
-                        violations = page.evaluate("""async () => (await axe.run('label[for=theme], #theme', {
+                        selectors = ['label[for=theme]', '#theme']
+                        selectors += ['#review-title', '#schedule', '#utc-offset'] if name == 'profile.html' else [
+                            '#browser-wizard', '#local-setup > summary',
+                        ]
+                        violations = page.evaluate("""async selectors => (await axe.run(selectors, {
                           runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}
-                        })).violations.map(v => v.id)""")
+                        })).violations.map(v => v.id)""", selectors)
                         self.assertEqual(violations, [], (name, mode))
                     theme.select_option("auto")
                     expect(root).to_have_css("color-scheme", "dark")
