@@ -305,7 +305,7 @@ const workflow = `on:
 jobs:
   scan: {}
 `;
-for (const [schedule, cron] of [['4x', '17 0,6,12,18 * * *'], ['12x', '0 */2 * * *']]) {
+for (const [schedule, cron] of [['4x', '17 0,6,12,18 * * *'], ['12x', '17 */2 * * *']]) {
   const profile = makeProfile({schedule, utcOffset: 5.5});
   assert.equal(profile.frequency, schedule);
   assert.equal(profile.schedule, schedule);

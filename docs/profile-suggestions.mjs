@@ -73,7 +73,7 @@ const explicitDurations = [
 ];
 
 const workHeading = /^(?:(?:work |professional )?experience|employment(?: history)?|career history|experiencia(?: profissional| laboral| profesional)?|historico profissional|historial laboral)$/u;
-const otherHeading = /^(?:education|educacao|educacion|formacao(?: academica)?|formacion(?: academica)?|(?:technical |core |top )?skills|(?:habilidades|competencias|principais competencias|aptitudes principales)(?: tecnicas)?|certifications|certificacoes|certificaciones|projects|projetos|proyectos|growth(?: & achievements)?|summary|resumo|resumen|languages|idiomas|interests|achievements|references|awards|volunteering|contact|contato|contacto)$/u;
+const otherHeading = /^(?:(?:education|educacao|educacion)(?: (?:&|and|e|y) (?:certifications|certificacoes|certificaciones))?|formacao(?: academica)?|formacion(?: academica)?|(?:technical |core |top )?skills|(?:habilidades|competencias|principais competencias|aptitudes principales)(?: tecnicas)?|certifications|certificacoes|certificaciones|(?:personal |academic |selected |side )?projects|projetos(?: pessoais| academicos)?|proyectos(?: personales| academicos)?|growth(?: & achievements)?|(?:professional |career )?summary|(?:professional )?(?:development|training)|desenvolvimento profissional|desarrollo profesional|resumo|resumen|languages|idiomas|interests|achievements|references|awards|volunteering|contact|contato|contacto)$/u;
 const titleLabel = /^(?:job title|position|role|title|cargo|puesto|funci[oó]n|funç[aã]o)\s*:\s*/iu;
 const bullet = /^(?:[-*•●▪◦·]\s+|\d+[.)]\s+)/u;
 const englishRole = /^(?:(?:senior|staff|principal|lead|junior|mid|associate|enterprise|technical|application|product|security|software|backend|frontend|full[- ]stack|devops|sre|data|qa|solutions?|customer|incident|site|systems?|network|it|support|cloud|platform|escalation|reliability|test|integration|implementation|service|success|program|project|business|quality|assurance|database|research|design|operations) ){1,5}(?:engineer|developer|analyst|architect|specialist|manager|administrator|consultant|lead|technician|designer|scientist)$/u;
@@ -95,14 +95,16 @@ const duration = `(?:[0-9]{1,2} ${unit}(?:(?: (?:and|e|y))? [0-9]{1,2} ${monthUn
 const period = new RegExp(`(?:^|[ |,(])(${date})(?: *[-–—] *| (?:to|a|ate|hasta) )(${date}|${ongoing})\\)?(?: *\\(${duration}\\)| *[·•] *${duration})?$`, "u");
 const endpoint = new RegExp(`^(?:(?:(${month})\\.? (?:de )?|(${numericMonth})[/.-]))?(${year})(?:[-/](${numericMonth}))?$`, "u");
 const tools = "tools|technologies|tech stack|ferramentas|tecnologias|herramientas";
-const directAction = "used|using|work(?:ed|ing) with|built [\\p{L} ]{1,40} with|usou|usei|utilizou|utilizei|uso|utilizo|trabalhou com|trabaj[eo] con";
+const directAction = "used|using|work(?:ed|ing) with|built [\\p{L} ]{1,40} with|usou|usei|utilizou|utilizei|uso|use|utilizo|utilice|trabalh(?:ou|ei) com|trabaj[eo] con";
 const exactUsage = new RegExp(
   `^(?:(?:${tools}): ?|(?:${directAction}) )`
   + `((?:${alternatives})(?:(?:[,;/] *(?:(?:and|e|y) )?| (?:and|e|y) )(?:${alternatives}))*)[.!;]?$`, "u",
 );
 const directProse = new RegExp(`^(?:${directAction}) (?:${alternatives})(?![\\p{L}\\p{N}_+#])`, "u");
-const workAction = /^(?:developed|implemented|maintained|automated|managed|supported|deployed|integrated|provided (?:technical )?support|desenvolveu|desenvolvi|implementou|implementei|manteve|mantive|automatizou|automatizei|desarrollo|desarrolle|implemento|mantuvo|automatizo)\b/u;
-const limitedUsage = /\b(?:not|never|briefly|without|training|course|rarely|occasionally|only|no|apenas|somente|sem|nao|nunca|curso|sin|brevemente|raramente|ocasionalmente|solo|treinamento|capacitacion|learning|exposure)\b|n['’]t\b/u;
+const workAction = /^(?:developed|implemented|maintained|automated|managed|supported|deployed|integrated|administered|analysed|analyzed|built|configured|designed|diagnosed|engineered|investigated|monitored|operated|optimized|resolved|tested|troubleshot|provisioned|provided (?:technical )?support|responsible for|hands-on (?:work|experience) with|desenvolveu|desenvolvi|implementou|implementei|manteve|mantive|automatizou|automatizei|administrei|analisei|configurei|investiguei|monitorei|resolvi|responsavel por|desarrollo|desarrolle|implemento|implemente|mantuvo|mantuve|automatizo|automatice|administro|administre|analizo|analice|configuro|configure|investigo|monitoreo|resolvio|responsable de|diagnostico de)\b/u;
+const limitedUsage = /\b(?:not|never|briefly|without|training|courses?|rarely|occasionally|only|no|apenas|somente|sem|nao|nunca|curso|sin|brevemente|raramente|ocasionalmente|solo|treinamento|capacitacion|learning|exposure|familiar(?:ity)? with|proof of concept|short[- ]term|(?:a )?(?:short|brief|limited) (?:pilot|project|assignment|rotation))\b|n['’]t\b/u;
+const skillDuration = /\b(?:\d+(?:[.,]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|um|uma|un|una|dois|duas|dos|tres|quatro|cuatro|cinco|seis|sete|siete|oito|ocho|nove|nueve|dez|diez) (?:years?|yrs?|months?|mos?|weeks?|days?|anos?|mes(?:es)?|semanas?|dias?)\b/u;
+const externalContext = / (?:for|at|with) (?:an? |the )?(?:company|client|customer|vendor|partner|team) (?:with|using|that (?:uses|used))\b/u;
 const indirectAction = /\b(?:partnered|collaborated|worked alongside|paired|coordinated|liaised|colaborou|colaborei|colaboro|colabore|em parceria)\b/u;
 const indirectSkill = /^(?: (?:team|department|vendor|company|channel|course)\b)/u;
 const locationLine = /^(?:remote|hybrid|on[- ]?site|remoto|hibrido|presencial|[\p{L}\p{M}][\p{L}\p{M} .'-]{0,48}(?:, [\p{L}\p{M}][\p{L}\p{M} .'-]{0,48}){1,2}(?: (?:\((?:remote|hybrid|on[- ]?site|remoto|hibrido|presencial)\)|area))?)$/u;
@@ -148,17 +150,19 @@ function standalonePeriod(line) {
 }
 
 /** @param {string} entry @returns {{text: string, prose: boolean}|null} */
-function roleUsage(entry) {
+function roleUsage(entry, inDatedBlock = false) {
   if (entry.length > 500) return null;
   const normalized = folded(entry);
-  if (limitedUsage.test(normalized)) return null;
+  // A hyphenated estimate such as "six-month" is also a shorter duration,
+  // not evidence of use throughout the employment interval.
+  if (limitedUsage.test(normalized) || skillDuration.test(normalized.replace(/\p{Pd}/gu, ' '))) return null;
   const exact = exactUsage.exec(normalized);
   if (exact) return {text: exact[1], prose: false};
-  // Scope work prose to its affirmative clause. Collaboration and short project
-  // durations are not evidence that the author used those skills for a whole role.
-  const clause = normalized.split(/;|,? (?:but|however|mas|por[eé]m|pero|aunque) |(?:,? (?:and|e|y) )(?=(?:partnered|collaborated|worked alongside|paired|coordinated|liaised|colabor\w+|em parceria)\b)/u, 1)[0];
-  if (indirectAction.test(clause) || /\b(?:\d+(?:[.,]\d+)?|six|one|two|three|four|five|several|few|um|uma|un|una|dos|dois|tres) (?:years?|yrs?|months?|mos?|weeks?|days?|anos?|mes(?:es)?|semanas?|dias?)\b/u.test(normalized)) return null;
-  return workAction.test(clause) || directProse.test(clause) ? {text: clause, prose: true} : null;
+  // Only the affirmative duty counts, not a trailing clause about someone else.
+  const clause = normalized.split(/;|,? (?:but|however|mas|porem|pero|aunque) |(?:,? (?:and|e|y) )(?=(?:partnered|collaborated|worked alongside|paired|coordinated|liaised|colabor\w+|em parceria)\b)/u, 1)[0].split(externalContext, 1)[0];
+  if (indirectAction.test(clause) || /^(?:migrat\w*|transition\w*) (?:from|de)\b/u.test(clause) ||
+      /(?:[=:] *\d|\( *\d|\b\d+\s*[–-]\s*\d+)/u.test(clause)) return null;
+  return clause && (inDatedBlock || workAction.test(clause) || directProse.test(clause)) ? {text: clause, prose: true} : null;
 }
 
 /** @param {string[]} lines @param {number} currentMonth
@@ -194,9 +198,16 @@ function roleEvidence(lines, currentMonth) {
     if (dated) candidate = candidate.slice(0, dated.index).replace(/[\s,|:–—(-]+$/u, "");
     const title = key(candidate.split(/\s+(?:at|na|no)\s+|\s*\|\s*|\s+[-–—]\s+/iu, 1)[0]);
     const recognizedTitle = englishRole.test(folded(title)) || romanceRole.test(folded(title));
-    // Skip at most one blank line and, for a recognized title, one export employer line.
+    // Employment attribution does not require the header to match the job-title
+    // vocabulary. Inside a work section, allow a name-like header followed by
+    // one export employer line and a standalone period; do not infer a title.
+    const employer = dated ? candidate : entry;
+    const employerKey = folded(employer);
+    const headerLike = employer.length <= 140 && !invalidText.test(raw.trim()) && !linkLike.test(employer) &&
+      titleChars.test(employer) && !workAction.test(employerKey) && !roleUsage(employer) &&
+      !limitedUsage.test(employerKey) && !indirectAction.test(employerKey);
     let nearbyDateIndex = lines[index + 1]?.trim() ? index + 1 : index + 2;
-    if (recognizedTitle && companyLine.test(folded(lines[nearbyDateIndex] ?? ""))) nearbyDateIndex++;
+    if ((recognizedTitle || headerLike) && companyLine.test(folded(lines[nearbyDateIndex] ?? ""))) nearbyDateIndex++;
     const adjacent = section === "work" && !dated ? standalonePeriod(lines[nearbyDateIndex] ?? "") : null;
     if (recognizedTitle) {
       active = null;
@@ -213,16 +224,14 @@ function roleEvidence(lines, currentMonth) {
       continue;
     }
     // Employer-only headers are evidence only inside a recognized employment section.
-    const employer = dated ? candidate : entry;
     const dates = dated ?? adjacent;
-    if (section === "work" && !bulleted && employer.length <= 140 && titleChars.test(employer) &&
-        !workAction.test(folded(employer)) && !roleUsage(employer) && dates) {
+    if (section === "work" && !bulleted && headerLike && dates) {
       active = roleInterval(dates, currentMonth);
       afterDate = active !== null;
       if (adjacent) adjacentDateIndex = nearbyDateIndex;
       continue;
     }
-    const usage = dated ? null : roleUsage(entry);
+    const usage = dated ? null : roleUsage(entry, active !== null && !locationLine.test(folded(entry)));
     const location = afterDate && !bulleted && !usage && locationLine.test(folded(entry));
     afterDate = false;
     if (!active || !usage) {

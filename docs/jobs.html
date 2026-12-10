@@ -6,12 +6,15 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>AI Job Radar: Private viewer</title>
+  <meta name="description" content="Open job matches and weekly audit snapshots from your private AI Job Radar repository.">
   <link rel="stylesheet" href="jobs.css">
+  <link rel="stylesheet" href="status-banner.css">
   <script type="module" src="jobs-viewer.mjs"></script>
 </head>
 <body>
 <main>
   <header>
+    <a href="index.html" data-t="setupBack">Back to the setup guide</a>
     <h1 data-t="title">AI Job Radar: Private viewer</h1>
     <div class="grid preferences">
       <div>
@@ -52,7 +55,7 @@
         <button id="clear" type="button" data-t="clear">Clear session</button>
       </div>
     </form>
-    <p id="session-status" role="status"></p>
+    <div id="session-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
   </section>
   <div class="card">
     <div id="tabs" class="actions" role="tablist" aria-label="Private results" data-label="resultTabs">
@@ -94,14 +97,14 @@
           </div>
         </div>
       </fieldset>
-      <p id="jobs-status" role="status" data-t="noSession">Load your private results to begin.</p>
+      <div id="jobs-status" class="status-banner" data-tone="info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true">Load your private results to begin.</span><span role="alert" aria-atomic="true"></span></div>
       <div id="jobs-data" aria-busy="false">
         <p id="jobs-generated" hidden></p>
         <ul id="job-results" class="results" role="list"></ul>
       </div>
     </section>
     <section id="audit-panel" role="tabpanel" aria-labelledby="audit-tab" tabindex="0" hidden>
-      <p id="audit-status" role="status" data-t="noSession">Load your private results to begin.</p>
+      <div id="audit-status" class="status-banner" data-tone="info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true">Load your private results to begin.</span><span role="alert" aria-atomic="true"></span></div>
       <div id="audit-data" aria-busy="false">
         <p id="audit-generated" hidden></p>
         <div id="audit-results"></div>

@@ -1,0 +1,10 @@
+{
+  "name": "job-radar-ui-quality-audit",
+  "private": true,
+  "engines": { "node": ">=22.19" },
+  "dependencies": {
+    "lighthouse": "13.0.3",
+    "pa11y": "9.0.1",
+    "puppeteer": "24.31.0"
+  }
+}

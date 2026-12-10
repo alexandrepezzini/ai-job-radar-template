@@ -788,6 +788,7 @@ a.sec{{display:inline-flex;align-items:center;text-decoration:none}}
 .status,.error{{font-weight:650;overflow-wrap:anywhere}}
 .status{{color:var(--accent)}}.error{{color:var(--error)}}
 .status:not(:empty),.error:not(:empty){{margin-block-end:12px}}
+#btn-publication-target{{margin-block-start:8px}}
 #save-result p,#publication-destination{{overflow-wrap:anywhere}}
 details{{margin-block-start:14px;border:1px solid var(--edge);border-radius:var(--radius-control);padding:4px 12px 8px;background:var(--soft)}}
 summary{{min-block-size:36px;padding-block:6px;font-weight:700;color:var(--accent);cursor:pointer;overflow-wrap:anywhere}}
@@ -929,7 +930,7 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
   <span {copy_attrs('optimize_on_save')}</span>
 </label>
 <div class="nav"><button type="button" class="sec" id="btn-p2" {copy_attrs('prev')}</button><button type="submit" id="btn-save" {copy_attrs('save')}</button></div></fieldset>
-</form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2>
+</form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1">{html.escape(WIZARD_UI_STRINGS.get(detected_locale, WIZARD_UI_STRINGS['en-US'])['saved'])}</h2>
 <div id="linkedin-alert-saved" hidden>
   <p class="hint" id="linkedin-alert-hint-saved" {copy_attrs('linkedin_alert_hint')}></p>
   <div><strong id="linkedin-alert-roles-label-saved" {copy_attrs('linkedin_alert_roles_label')}></strong></div>

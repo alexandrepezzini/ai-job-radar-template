@@ -4,14 +4,32 @@ import re
 import unittest
 from base64 import b64encode
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from bs4 import BeautifulSoup
 
 import core_setup
 
+if TYPE_CHECKING:
+    from playwright.sync_api import Route
+
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs/index.html"
+ORIGIN = "https://onboarding-test.invalid/"
+ASSETS = {
+    "index.html": "text/html",
+    "status-banner.css": "text/css",
+    "status-banner.mjs": "text/javascript",
+}
+
+
+def serve_onboarding(route: "Route") -> None:
+    name = route.request.url.removeprefix(ORIGIN)
+    if name not in ASSETS:
+        route.abort()
+        return
+    route.fulfill(path=PAGE.parent / name, content_type=ASSETS[name])
 
 
 class OnboardingPageTests(unittest.TestCase):
@@ -52,10 +70,11 @@ class OnboardingPageTests(unittest.TestCase):
             for node in page.select(f"[{attribute}]"):
                 self.assertTrue(set(str(node[attribute]).split()).issubset(ids))
         self.assertEqual(len(page.select('[role="tab"]')), 3)
-        self.assertEqual(len(page.select('[aria-live="polite"]')), 1)
+        self.assertIsNotNone(page.select_one('#status > [role="status"]'))
         self.assertEqual({str(node["value"]) for node in page.select("#locale option")}, {"en-US", "pt-BR", "es-MX"})
         self.assertIsNone(page.find(re.compile(r"^(iframe|img|form)$")))
-        self.assertEqual([(node.get("rel"), node.get("href")) for node in page.select("link")], [(["icon"], "data:,")])
+        self.assertEqual([(node.get("rel"), node.get("href")) for node in page.select("link")],
+                         [(["icon"], "data:,"), (["stylesheet"], "status-banner.css")])
         for node in page.find_all(True):
             self.assertFalse(any(attr.startswith("on") or attr == "src" for attr in node.attrs))
         policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
@@ -64,7 +83,7 @@ class OnboardingPageTests(unittest.TestCase):
         directives = dict(item.strip().split(maxsplit=1) for item in str(policy["content"]).split(";"))
         for asset in page.select("style, script"):
             digest = b64encode(hashlib.sha256(asset.get_text().encode()).digest()).decode()
-            self.assertEqual(directives[f"{asset.name}-src"], f"'sha256-{digest}'")
+            self.assertEqual(directives[f"{asset.name}-src"], f"'sha256-{digest}' 'self'")
         self.assertEqual(directives["connect-src"], "'none'")
 
     def test_local_destination_never_falls_back_when_explicit_value_is_invalid(self) -> None:
@@ -108,8 +127,8 @@ class OnboardingPageTests(unittest.TestCase):
                          "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")
         with sync_playwright() as playwright, playwright.chromium.launch() as browser:
             page = browser.new_page(viewport={"width": 375, "height": 812}, reduced_motion="reduce")
-            page.route("http**://**", lambda route: route.abort())
-            page.goto(PAGE.as_uri())
+            page.route("**/*", serve_onboarding)
+            page.goto(ORIGIN + "index.html")
             radar = page.locator(".hero svg")
             self.assertEqual(radar.count(), 1, "A decorative radar belongs in the onboarding hero")
             self.assertTrue(radar.is_visible())
@@ -167,15 +186,17 @@ class OnboardingPageTests(unittest.TestCase):
             browser = playwright.chromium.launch()
             try:
                 page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
-                page.route("http**://**", lambda route: route.abort())
+                page.route("**/*", serve_onboarding)
                 external: list[str] = []
+                expected_urls = {ORIGIN + name for name in ASSETS}
                 page.on(
-                    "request", lambda request: external.append(request.url) if request.url.startswith("http") else None,
+                    "request",
+                    lambda request: external.append(request.url) if request.url not in expected_urls else None,
                 )
                 page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
                     value: {writeText: async text => { window.copiedCommand = text; }}
                 });""")
-                page.goto(PAGE.as_uri())
+                page.goto(ORIGIN + "index.html")
                 axe = ROOT / "tests/vendor/axe-4.11.1.min.js"
                 self.assertEqual(hashlib.sha256(axe.read_bytes()).hexdigest(),
                                  "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")

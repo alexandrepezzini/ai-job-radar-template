@@ -48,7 +48,7 @@ class BrowserNotificationMarkupTests(unittest.TestCase):
         for selector in ("#save-secrets", "#run-first-scan"):
             with self.subTest(selector=selector):
                 self.assertEqual(len(page.select(f"button{selector}[disabled]")), 1)
-        self.assertIsNotNone(page.select_one('#publication-status[aria-live="polite"]'))
+        self.assertIsNotNone(page.select_one('#publication-status > [role="status"]'))
 
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium")
@@ -360,7 +360,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             self.go_to_step(2)
             self.page.locator('#gemini-key').fill('synthetic-gemini-key')
             expect(self.page.locator('#gemini-session-status')).to_contain_text('Gemini key available')
-            expect(self.page.locator('#gemini-generate + #gemini-status + #gemini-session')).to_be_visible()
+            expect(self.page.locator('#gemini-controls + #gemini-status + #gemini-session')).to_be_visible()
             self.go_to_step(3)
             self.page.locator('#github-token').fill(self.credential)
             if event == 'click':
@@ -432,7 +432,8 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         expect(self.page.locator("#open-actions")).to_be_hidden()
         self.assertEqual(self.calls[start:], [])
         run.click()
-        expect(self.page.locator("#publication-status")).to_contain_text("GitHub accepted the first scan request.")
+        if not tracked:
+            expect(self.page.locator("#publication-status")).to_contain_text("GitHub accepted the first scan request.")
         expect(self.page.locator("#scan-progress")).to_have_text(
             "Completed successfully"
             if tracked else "Live status unavailable. Check GitHub Actions before trying again."
@@ -447,6 +448,8 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         viewer.click()
         expect(self.page).to_have_url(f"{ORIGIN}/jobs.html")
         expect(self.page.get_by_label("Read-only GitHub token")).to_have_value("")
+        expect(self.page.locator('#repo')).to_have_value(REPO)
+        self.assertIsNone(self.page.evaluate('sessionStorage.getItem("ai_job_radar_handoff")'))
         expected = [
             GitHubCall("GET", "", ""),
             GitHubCall("GET", f"/git/ref/heads/{BRANCH}", ""),

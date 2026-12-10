@@ -12,9 +12,9 @@ roles geo h_geo freq utc win_s win_e h_win s3 chan c_tg c_em next2 next3 prev sa
 """.split()
 
 SCHEDULE_FREQUENCY_NAMES = {
-    "en-US": {"4x": "Four times daily", "12x": "Every two hours"},
-    "pt-BR": {"4x": "Quatro vezes por dia", "12x": "A cada duas horas"},
-    "es-MX": {"4x": "Cuatro veces al día", "12x": "Cada dos horas"},
+    "en-US": {"4x": "Four times daily", "12x": STRINGS["en-US"]["f12"]},
+    "pt-BR": {"4x": "Quatro vezes por dia", "12x": STRINGS["pt-BR"]["f12"]},
+    "es-MX": {"4x": "Cuatro veces al día", "12x": STRINGS["es-MX"]["f12"]},
 }
 
 # Keep each row together so that additions cannot omit one of the supported locales.

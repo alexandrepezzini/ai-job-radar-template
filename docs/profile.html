@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Prepare your AI Job Radar profile</title>
+<meta name="description" content="Review your résumé locally, configure your profile, and optionally publish to a private GitHub repository.">
 <link rel="stylesheet" href="profile.css">
+<link rel="stylesheet" href="status-banner.css">
 <script type="module" src="profile.mjs"></script>
 </head>
 <body><main>
@@ -74,6 +76,7 @@
 <input id="region" maxlength="200">
 <label for="skills" data-t="skills">Skills and years (one skill=years per line)</label>
 <textarea id="skills" rows="4" maxlength="12000" aria-describedby="review-help suggestions-help"></textarea>
+<button id="recalculate-suggestions" type="button" data-t="recalculateSuggestions" aria-describedby="suggestions-help" disabled>Recalculate skills from text</button>
 <div class="review-tools">
   <div id="review-tabs" class="review-tabs" role="tablist" aria-label="Review text views">
     <button id="review-tab-edit" type="button" role="tab" aria-selected="true" aria-controls="review-edit-panel" data-t="editReview">Edit text</button>
@@ -118,11 +121,11 @@
 <p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.</p>
 <label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
 <button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
-<p id="gemini-status" aria-live="polite"></p>
-<div id="gemini-session" hidden>
-<p id="gemini-session-status" role="status" data-t="geminiSessionActive">Gemini key available in this tab.</p>
-<button id="clear-gemini-key" type="button" data-t="clearGeminiKey">Clear Gemini key</button>
 </div>
+<div id="gemini-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+<div id="gemini-session" hidden>
+<div id="gemini-session-status" class="status-banner" data-tone="success"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 12 3 3 5-6 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true">Gemini key available in this tab.</span><span role="alert" aria-atomic="true"></span></div>
+<button id="clear-gemini-key" type="button" data-t="clearGeminiKey">Clear Gemini key</button>
 </div>
 <div id="gemini-result" hidden>
 <p id="gemini-draft-help" data-gemini="draftHelp">Check every claim and remove private details before copying, exporting, or replacing the reviewed text. Markdown and PDF use your current edits as-is and do not upload them. A draft can contain errors and is never adopted or published automatically. Replacing the reviewed text redacts the draft again and requires a new review.</p>
@@ -134,10 +137,13 @@
 <button id="gemini-print" type="button" disabled data-gemini="print">Print or save draft as PDF</button>
 <button id="gemini-adopt" type="button" disabled data-gemini="adopt">Replace reviewed text with this draft</button>
 </div>
-<p id="gemini-action-status" aria-live="polite"></p>
+<div id="gemini-action-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 </div>
 </details>
+<div class="actions">
+<button type="button" data-go="1" aria-controls="documents" data-t="backDocuments">Back to Documents</button>
 <button type="button" data-go="3" data-t="nextSave">Continue to review confirmation</button>
+</div>
 </section>
 <section class="card" id="save-step" aria-labelledby="export-title" hidden>
 <div class="card-heading"><h2 id="export-title" tabindex="-1" data-t="exportTitle">3. Confirm your review</h2><span id="export-badge" class="badge" hidden></span></div>
@@ -178,19 +184,19 @@
 <span data-t="tokenMetadata">GitHub selects Metadata: Read automatically.</span></li>
 </ol>
 <p data-t="tokenAfterSetup">Once setup is complete, GitHub Actions keeps running even after this token expires or is revoked. Scheduled runs use GitHub’s own GITHUB_TOKEN and the repository secrets you saved.</p>
-<p id="token-copy-status" role="status" aria-live="polite"></p>
+<div id="token-copy-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 </section>
-<p id="parsed-repository" role="status" hidden></p>
+<div id="parsed-repository" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <label for="github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="token-help token-verify-help cron-help">
 <p id="token-help" data-t="tokenHelp">To publish the reviewed files, select only your private copy under Repository access. Under Repository permissions, set Contents: Read and write and keep Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.</p>
 <p id="token-verify-help" data-t="tokenVerifyHelp">If you only want to verify the private repository, Metadata: Read is enough.</p>
 <div id="session-credentials" hidden>
-<p id="session-token-status" role="status"></p>
+<div id="session-token-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <button id="clear-session-tokens" type="button" data-t="clearSessionTokens">Clear session tokens</button>
 </div>
 <button id="verify-repo" type="button" data-t="verify">Verify private repository</button>
-<p id="verified-destination" hidden></p>
+<div id="verified-destination" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <p id="privacy-help" data-t="privacyHelp">Redaction removes common identifiers but does not anonymize the files. If you publish, only your reviewed user_profile.json and sanitized_resume.md go directly to the confirmed private repository and remain in its Git history. The token is used in memory only, and the field is cleared after submission. Do not make the repository public.</p>
 <label class="confirm"><input id="publish-consent" type="checkbox" aria-describedby="privacy-help"><span data-t="consent">I understand how my data will be handled and consent to publishing these files to the verified private destination.</span></label>
 <label class="confirm"><input id="sync-cron" type="checkbox" aria-describedby="cron-help" disabled><span data-t="syncCron">Also update the job scan schedule on GitHub Actions</span></label>
@@ -200,7 +206,10 @@
 </div>
 </section>
 </details>
+<div class="actions">
+<button type="button" data-go="2" aria-controls="profile-step" data-t="backProfile">Back to Profile</button>
 <button type="button" data-go="4" data-t="nextAlerts">Continue to optional alerts</button>
+</div>
 </section>
 <section class="card" id="alerts-step" aria-labelledby="alerts-heading" hidden>
 <h2 id="alerts-heading" data-t="alertsHeading">4. Alerts and audit (optional)</h2>
@@ -245,7 +254,10 @@
 </div>
 <button id="save-secrets" type="button" disabled data-t="saveSecrets">Save notification secrets</button>
 </section>
+<div class="actions">
+<button type="button" data-go="3" aria-controls="save-step" data-t="backSave">Back to Save</button>
 <button type="button" data-go="5" data-t="skipAlerts">Skip to the first scan</button>
+</div>
 </section>
 <section class="card" id="scan-step" aria-labelledby="scan-heading" hidden>
 <h2 id="scan-heading" data-t="scanHeading">5. First scan and next steps</h2>
@@ -265,7 +277,7 @@
 </div>
 <button id="run-first-scan" type="button" disabled aria-describedby="scan-help" data-t="runScan">Run first scan</button>
 </section>
-<p id="scan-progress" role="status" aria-live="polite"></p>
+<div id="scan-progress" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <p><a id="open-actions" target="_blank" rel="noopener noreferrer" data-t="openActions" hidden>Open GitHub Actions (new tab)</a></p>
 <p><a href="jobs.html" id="open-private-viewer" data-t="openPrivateViewer">Open Private Job Viewer</a></p>
 <section class="card" aria-labelledby="linkedin-title">
@@ -274,12 +286,13 @@
 <p id="linkedin-empty" data-t="linkedinEmpty">Enter at least one valid title to build a search link.</p>
 <a id="linkedin-search" target="_blank" rel="noopener noreferrer" aria-describedby="linkedin-help" data-t="linkedinLink" hidden>Open LinkedIn search (new tab)</a>
 </section>
+<button type="button" data-go="4" aria-controls="alerts-step" data-t="backAlerts">Back to Alerts</button>
 </section>
-<p id="status" role="status" aria-live="polite" tabindex="-1"></p>
-<p id="publication-status" aria-live="polite" tabindex="-1"></p>
+<div id="status" class="status-banner" data-tone="" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+<div id="publication-status" class="status-banner" data-tone="" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 </main>
 <section id="gemini-print-sheet" aria-labelledby="gemini-print-title" hidden>
-<h2 id="gemini-print-title"></h2>
+<h2 id="gemini-print-title" data-gemini="printTitle">Résumé draft</h2>
 <div id="gemini-print-text"></div>
 </section>
 </body>

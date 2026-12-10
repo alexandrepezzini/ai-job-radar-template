@@ -1,3 +1,4 @@
+import {renderStatusBanner} from './status-banner.mjs';
 import {redactText} from './profile-data.mjs';
 
 // Trust boundary: the reviewed excerpt and in-memory key go only to Google's API.
@@ -355,7 +356,7 @@ export function setupGemini({get, available, adopt, session}) {
     if (!printing) return;
     printing = false;
     field('print-sheet').hidden = true;
-    field('print-title').textContent = '';
+    field('print-title').textContent = copy[locale()].printTitle;
     field('print-text').textContent = '';
     document.body.classList.remove('printing-gemini');
     window.removeEventListener('afterprint', clearPrint);
@@ -382,9 +383,12 @@ export function setupGemini({get, available, adopt, session}) {
     const noDraft = !draftText();
     for (const action of ['copy', 'adopt', 'download-md', 'print']) field(action).disabled = noDraft;
     const message = status ? text[status] : next ? '' : text.waiting;
-    if (field('status').textContent !== message) field('status').textContent = message;
+    const tone = status === 'running' ? 'progress' : ['ready', 'adopted'].includes(status) ? 'success' :
+      ['quota', 'unavailable', 'outputLimit', 'safety'].includes(status) ? 'warning' : status ? 'error' : 'info';
+    renderStatusBanner(field('status'), message, tone);
     const feedback = actionStatus ? text[actionStatus] : '';
-    if (field('action-status').textContent !== feedback) field('action-status').textContent = feedback;
+    const actionTone = actionStatus.endsWith('Error') ? 'error' : actionStatus === 'copied' ? 'success' : 'info';
+    renderStatusBanner(field('action-status'), feedback, actionTone);
   }
 
   function clearConsent() {

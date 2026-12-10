@@ -153,10 +153,21 @@ assert.match(html, /connect-src 'self' https:\/\/api\.github\.com https:\/\/gene
 const elements = new Map();
 const get = id => {
   assert.match(html, new RegExp(`id="${id}"`));
-  if (!elements.has(id)) elements.set(id, Object.assign(new EventTarget(), {
-    value: '', checked: false, hidden: false, attributes: new Map(),
-    setAttribute(name, value) {this.attributes.set(name, value);}, focus() {}, querySelectorAll: () => [],
-  }));
+  if (!elements.has(id)) {
+    const regions = {status: {textContent: ''}, alert: {textContent: ''}};
+    const attributes = new Map();
+    const path = {
+      getAttribute: name => attributes.get(name), setAttribute: (name, value) => attributes.set(name, value),
+    };
+    elements.set(id, Object.assign(new EventTarget(), {
+      value: '', checked: false, hidden: false, attributes, dataset: {},
+      setAttribute(name, value) {this.attributes.set(name, value);}, focus() {}, querySelectorAll: () => [],
+      querySelector: selector => selector === 'svg path' ? path : regions[selector.split('"')[1]],
+    }));
+    if (/gemini-(?:action-)?status$/.test(id)) Object.defineProperty(elements.get(id), 'textContent', {
+      get: () => regions.status.textContent + regions.alert.textContent,
+    });
+  }
   return elements.get(id);
 };
 const entry = readFileSync(new URL('profile.mjs', docs), 'utf8');
@@ -227,8 +238,8 @@ setKey(); consent(); change('gemini-generate', 'click');
 await until(() => !get('gemini-result').hidden);
 assert.equal(get('gemini-draft').value, '<b>Draft</b>');
 assert.equal(adopted, undefined);
-assert.match(html, /id="gemini-generate"[^>]*>[^<]+<\/button>\s*<p id="gemini-status" aria-live="polite">/);
-assert.match(html, /id="gemini-status"[^>]*><\/p>\s*<div id="gemini-session"/);
+assert.match(html, /id="gemini-generate"[^>]*>[^<]+<\/button>\s*<\/div>\s*<div id="gemini-status"/);
+assert.match(html, /id="gemini-status"[^>]*>[^\n]*<\/div>\s*<div id="gemini-session"/);
 assert.match(html, /id="gemini-draft" class="document-sheet"[^>]*maxlength="32000"/);
 assert.match(html, /<\/main>\s*<[^>]+id="gemini-print-sheet"[^>]+hidden/);
 const edited = '  Reviewed draft\n\n <img src=x onerror=alert(1)> fixture@example.test\n';

@@ -1,3 +1,4 @@
+import {renderStatusBanner} from './status-banner.mjs';
 import { publishProfile, repositoryName, verifyRepository } from './github-publication.mjs';
 import { dispatchFirstScan, saveNotificationSecrets } from './github-provisioning.mjs';
 
@@ -306,7 +307,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   function renderCopyStatus() {
     const text = tokenChecklistCopy[get('locale').value];
     const announcement = copyMessage ? text[copyMessage] : '';
-    if (copyStatus.textContent !== announcement) copyStatus.textContent = announcement;
+    renderStatusBanner(copyStatus, announcement, copyMessage === 'tokenCopyFailed' ? 'error' : 'success');
   }
 
   async function copyChecklistValue(value, success) {
@@ -347,9 +348,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     copyName.setAttribute('aria-label', text.copyTokenName);
     copyRepo.setAttribute('aria-label', text.copyTokenRepo);
     renderCopyStatus();
-    const parsed = get('parsed-repository');
-    parsed.hidden = !name;
-    if (parsed.textContent !== name) parsed.textContent = name;
+    renderStatusBanner(get('parsed-repository'), name);
     repo.setAttribute('aria-invalid', String(Boolean(repo.value.trim()) && !name));
     syncCron.disabled = busy || !destination;
     document.querySelectorAll('[data-t]').forEach(node => {
@@ -357,7 +356,8 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     });
     const scanText = scanCopy[locale];
     const progress = scanState ? scanText[scanState] : '';
-    if (get('scan-progress').textContent !== progress) get('scan-progress').textContent = progress;
+    const scanTone = {queued: 'progress', inProgress: 'progress', success: 'success', failed: 'error', unavailable: 'warning'};
+    renderStatusBanner(get('scan-progress'), progress, scanTone[scanState]);
     const actions = get('open-actions');
     actions.textContent = scanText.openActions;
     actions.hidden = !actionsTarget;
@@ -368,8 +368,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     const showScan = Boolean(canProvision() && (secretsSaved || published.channel === 'none'));
     get('scan-prerequisite').hidden = showScan;
     for (const area of [controls, secretsSection, scanSection]) area.setAttribute('aria-busy', String(busy));
-    verified.hidden = !target;
-    verified.textContent = target ? `${text.verified} ${target.name} (${target.branch})` : '';
+    renderStatusBanner(verified, target ? `${text.verified} ${target.name} (${target.branch})` : '', 'success');
     const reviewComplete = reviewed();
     const publishButton = get('publish');
     get('review-required').hidden = reviewComplete;
@@ -393,7 +392,9 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     get('run-first-scan').disabled = busy || !showScan || scanRequested;
     renderCredentialStatus(text, showSecrets);
     const announcement = message ? text[message] : '';
-    if (status.textContent !== announcement) status.textContent = announcement;
+    const tone = ['verifying', 'publishing', 'savingSecrets', 'dispatching', 'scanQueued'].includes(message) ? 'progress' :
+      ['published', 'cronPublished', 'secretsSaved'].includes(message) ? 'success' : 'error';
+    renderStatusBanner(status, announcement, tone);
   }
 
   function clearSecretInputs() {
@@ -415,7 +416,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
       button.setAttribute('aria-expanded', String(editing));
       button.disabled = busy;
     }
-    if (sessionStatus.textContent !== announcement) sessionStatus.textContent = announcement;
+    renderStatusBanner(sessionStatus, announcement);
     get('clear-session-tokens').textContent = text.clearSessionTokens;
     // Once shown, keep this card in the layout. Collapsing it while focus moves
     // can shift a pointer target between pointerdown and pointerup.
@@ -547,6 +548,13 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     }, error => setupFailure(error, 'secretsFailed'));
   });
 
+  get('open-private-viewer').addEventListener('click', event => {
+    const target = published?.target ?? destination;
+    if (!target || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    try { sessionStorage.setItem('ai_job_radar_handoff', JSON.stringify({repo: target.name})); }
+    catch { /* Storage unavailable: the link still opens the reader. */ }
+  });
+
   get('run-first-scan').addEventListener('click', () => {
     if (busy || !canProvision() || (!secretsSaved && published.channel !== 'none') || scanRequested) return;
     const {target} = published;
@@ -564,6 +572,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
       void trackFirstScan(target, credential, runId, {signal: controller.signal, onStatus(state) {
         if (controller.signal.aborted) return;
         scanState = state;
+        if (message === 'scanQueued' && state !== 'queued') message = '';
         render();
       }});
     }, error => {

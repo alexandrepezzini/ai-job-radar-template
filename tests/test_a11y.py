@@ -187,7 +187,9 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
                     page.locator('#gemini-generate').click()
                     draft = page.locator('#gemini-draft')
                     expect(draft).to_have_value('Synthetic draft')
-                    expect(page.locator('#gemini-generate + #gemini-status + #gemini-session')).to_be_visible()
+                    expect(page.locator(
+                        '#gemini-controls:has(#gemini-generate) + #gemini-status + #gemini-session',
+                    )).to_be_visible()
                     for editor in (review, draft):
                         expect(editor).to_have_class('document-sheet')
                         self.assertLessEqual(editor.evaluate('el => el.getBoundingClientRect().width'), 375)

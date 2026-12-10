@@ -37,9 +37,9 @@ class BrowserExportTests(unittest.TestCase):
         from playwright.sync_api import expect, sync_playwright
 
         expected = {
-            "en-US": ("0 means unknown", "Open LinkedIn", "only in this tab"),
-            "pt-BR": ("0 significa que", "Abrir LinkedIn", "apenas nesta aba"),
-            "es-MX": ("0 significa que", "Abrir LinkedIn", "en esta pestaña"),
+            "en-US": ("0 means the duration is unknown", "Open LinkedIn", "only in this tab"),
+            "pt-BR": ("0 indica duração desconhecida", "Abrir LinkedIn", "apenas nesta aba"),
+            "es-MX": ("0 indica que no se conoce la duración", "Abrir LinkedIn", "en esta pestaña"),
         }
         axe = (DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text()
         with sync_playwright() as pw:
@@ -362,11 +362,11 @@ class BrowserExportTests(unittest.TestCase):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
         self.assertEqual(
-            {tag.get('id') for tag in page.select('[role=status]')},
-            {'status', 'parsed-repository', 'token-copy-status', 'session-token-status', 'gemini-session-status',
-             'scan-progress'},
+            {tag.parent.get('id') for tag in page.select('.status-banner > [role=status]') if tag.parent},
+            {'status', 'parsed-repository', 'verified-destination', 'token-copy-status', 'session-token-status',
+             'gemini-session-status', 'gemini-status', 'gemini-action-status', 'publication-status', 'scan-progress'},
         )
-        self.assertIsNotNone(page.select_one('#scan-step #scan-progress[role="status"][aria-live="polite"]'))
+        self.assertIsNotNone(page.select_one('#scan-step #scan-progress > [role="status"]'))
         for control in ("download-profile", "download-resume", "publish", "save-secrets", "run-first-scan"):
             self.assertIsNotNone(page.select_one(f"#{control}[disabled]"))
         token_field = page.select_one('#github-token[type="password"]')

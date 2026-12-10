@@ -1,3 +1,4 @@
+import {renderStatusBanner} from './status-banner.mjs';
 import { extractPdf } from './pdf-extract.mjs';
 import { makeProfile, prepareReviewText, redactionMarkers } from './profile-data.mjs';
 import { setupPublication } from './profile-publication.mjs';
@@ -199,9 +200,30 @@ offsetSelect.remove(0);
 let offsetEdited = false;
 offsetSelect.addEventListener('input', () => { offsetEdited = true; });
 
+const navigationCopy = {
+  'en-US': {
+    backDocuments: 'Back to Documents', backProfile: 'Back to Profile', backSave: 'Back to Save', backAlerts: 'Back to Alerts',
+    recalculateSuggestions: 'Recalculate skills from text', suggestionsUpdated: 'Suggestions updated. Review them before confirming again.',
+    suggestionsUnchanged: 'No suggestions changed. Your entries were kept.',
+    suggestionsHelp: 'Extraction suggests titles and skills. Select Recalculate skills from text to use the current reviewed text. Neither replaces your entered titles or edited skills. Dates can suggest whole years when a role lists or uses a skill. In suggestions, 0 means the duration is unknown. Review the results before exporting.',
+  },
+  'pt-BR': {
+    backDocuments: 'Voltar para Documentos', backProfile: 'Voltar para Perfil', backSave: 'Voltar para Salvar', backAlerts: 'Voltar para Alertas',
+    recalculateSuggestions: 'Recalcular sugestões', suggestionsUpdated: 'Sugestões atualizadas. Revise antes de confirmar novamente.',
+    suggestionsUnchanged: 'Nenhuma sugestão mudou. Seus dados foram mantidos.',
+    suggestionsHelp: 'A extração sugere cargos e competências. Selecione Recalcular sugestões para usar o texto atual da revisão. Nenhuma das ações substitui os cargos que você informou ou as competências que editou. As datas podem sugerir anos completos quando um cargo lista ou usa uma competência. Nas sugestões, 0 indica duração desconhecida. Revise os resultados antes de exportar.',
+  },
+  'es-MX': {
+    backDocuments: 'Volver a Documentos', backProfile: 'Volver a Perfil', backSave: 'Volver a Guardar', backAlerts: 'Volver a Alertas',
+    recalculateSuggestions: 'Recalcular sugerencias', suggestionsUpdated: 'Se actualizaron las sugerencias. Revísalas antes de volver a confirmar.',
+    suggestionsUnchanged: 'No cambió ninguna sugerencia. Se conservaron tus datos.',
+    suggestionsHelp: 'La extracción sugiere puestos y habilidades. Selecciona Recalcular sugerencias para usar el texto actual de la revisión. Ninguna de las acciones reemplaza los puestos que ingresaste ni las habilidades que editaste. Las fechas pueden sugerir años completos cuando un puesto enumera o usa una habilidad. En las sugerencias, 0 indica que no se conoce la duración. Revisa los resultados antes de exportar.',
+  },
+};
+
 function copy() {
   const locale = get('locale').value;
-  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...stepCopy[locale]};
+  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...stepCopy[locale], ...navigationCopy[locale]};
 }
 
 const reviewTabs = [get('review-tab-edit'), get('review-tab-highlight')];
@@ -300,7 +322,10 @@ function clearReviewText() {
 
 function announce(key) {
   status = key;
-  get('status').textContent = key ? copy()[key] : '';
+  const tone = key === 'running' ? 'progress' : key === 'scaled' ? 'warning' :
+    ['ready', 'downloaded', 'suggestionsUpdated'].includes(key) ? 'success' :
+      key === 'suggestionsUnchanged' ? 'info' : 'error';
+  renderStatusBanner(get('status'), key ? copy()[key] : '', tone);
 }
 
 function renderFile(id) {
@@ -326,20 +351,40 @@ function renderSearch() {
 const suggestionFields = ['titles', 'skills'];
 /** @type {Map<'titles'|'skills', string>} */
 const lastSuggestions = new Map();
-/** @param {string} text Redacted, bounded extraction output. @returns {void} */
+/** @param {string} text Bounded text from the review editor or extraction. @returns {boolean} */
 function useSuggestions(text) {
   const fields = suggestionFields.filter(id => {
     const value = get(id).value;
     return !value.trim() || value === lastSuggestions.get(id);
   });
-  if (!fields.length) return;
+  if (!fields.length) return false;
   const {titles, experienceYears} = suggestProfile(text);
   const values = {titles: titles.join(', '), skills: Object.entries(experienceYears).map(([skill, years]) => `${skill}=${years}`).join('\n')};
+  let changed = false;
   for (const id of fields) {
+    changed ||= get(id).value !== values[id];
     get(id).value = values[id];
     lastSuggestions.set(id, values[id]);
   }
+  return changed;
 }
+
+/** @returns {boolean} */
+function canRecalculateSuggestions() {
+  const text = get('review').value;
+  return !pending && text.length < MAX_EXPORT && Boolean(text.trim()) && encoder.encode(text).byteLength < MAX_EXPORT;
+}
+
+get('recalculate-suggestions').addEventListener('click', () => {
+  if (!canRecalculateSuggestions()) return;
+  if (useSuggestions(get('review').value)) {
+    renderSearch();
+    resetReview();
+    announce('suggestionsUpdated');
+  } else {
+    announce('suggestionsUnchanged');
+  }
+});
 
 for (const id of suggestionFields) get(id).addEventListener('input', () => {
   lastSuggestions.delete(id);
@@ -372,6 +417,7 @@ get('review').addEventListener('input', () => {
 
 function updateButtons() {
   get('extract').disabled = pending;
+  get('recalculate-suggestions').disabled = !canRecalculateSuggestions();
   get('documents').setAttribute('aria-busy', String(pending));
   get('profile-review').setAttribute('aria-busy', String(pending));
   const allowed = ready && !pending && get('confirmed').checked;
@@ -404,6 +450,7 @@ function render() {
   renderSearch();
   updateButtons();
   announce(status);
+  renderStatusBanner(get('gemini-session-status'), text.geminiSessionActive, 'success');
 }
 
 /** @param {File} file @param {number} maxPages */

@@ -147,8 +147,8 @@ class ScheduleLabelTests(unittest.TestCase):
         self.assertEqual(
             core_setup.schedule_times("12x", 5.5, "en-US"),
             (
-                "00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00, 22:00",
-                "05:30, 07:30, 09:30, 11:30, 13:30, 15:30, 17:30, 19:30, 21:30, 23:30, 01:30, 03:30",
+                "00:17, 02:17, 04:17, 06:17, 08:17, 10:17, 12:17, 14:17, 16:17, 18:17, 20:17, 22:17",
+                "05:47, 07:47, 09:47, 11:47, 13:47, 15:47, 17:47, 19:47, 21:47, 23:47, 01:47, 03:47",
             ),
         )
 
@@ -221,7 +221,7 @@ class WizardPersistenceTests(unittest.TestCase):
         workflow.parent.mkdir(parents=True)
         original = "on:\n  schedule:\n    - cron: '17 12 * * *'\n  workflow_dispatch:\n"
         self.resume.write_text(self.text, encoding="utf-8")
-        for freq, cron in (("4x", "17 0,6,12,18 * * *"), ("12x", "0 */2 * * *"), ("weekly", "17 12 * * 1")):
+        for freq, cron in (("4x", "17 0,6,12,18 * * *"), ("12x", "17 */2 * * *"), ("weekly", "17 12 * * 1")):
             with self.subTest(freq=freq), patch.object(web_setup, "test_telegram", return_value=True):
                 workflow.write_text(original, encoding="utf-8")
                 handler = multipart("/", fields=(("utc_offset", "5.5"), ("freq", freq)))
