@@ -695,7 +695,11 @@ a.sec{{display:inline-flex;align-items:center;box-sizing:border-box;text-decorat
 .role-confirmation{{margin:12px 0 0;padding:10px 12px;border:1px solid #376454;border-radius:8px;
 background:#ecfdf5;color:#14532d;font-weight:600;overflow-wrap:anywhere}}
 details{{margin-top:14px;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;background:#f1f5f9}}summary{{min-height:24px;font-weight:700;color:var(--navy);cursor:pointer}}
-.grid2{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:10px}}footer{{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:.82rem;color:var(--muted);text-align:center}}
+.grid2{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+.grid2>div{{display:flex;flex-direction:column;min-width:0}}
+.grid2 label{{flex:1;overflow-wrap:anywhere}}
+@media (max-width:480px){{.grid2{{grid-template-columns:minmax(0,1fr)}}}}
+footer{{margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:.82rem;color:var(--muted);text-align:center}}
 footer a{{display:inline-flex;min-width:24px;min-height:24px;align-items:center}}</style></head>
 <body><main class="card"><div style="display:flex;justify-content:flex-end;margin-bottom:8px">
 <select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language" style="width:auto;padding:4px 8px;font-size:.85rem">{lang_options}</select></div>

@@ -120,6 +120,60 @@ class WizardAccessibilityTests(unittest.TestCase):
                 server.shutdown()
                 worker.join(timeout=5)
 
+    def test_search_preferences_align_across_viewports_and_locales(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        with (
+            SetupServer(("127.0.0.1", 0)) as server,
+            patch("web_setup._read_saved_profile", return_value={}),
+            sync_playwright() as playwright,
+        ):
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                browser = playwright.chromium.launch()
+                try:
+                    page = browser.new_page(service_workers="block")
+                    page.route("**/*", lambda route: (
+                        route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
+                    ))
+                    page.route(f"{origin}/preview-roles", lambda route: route.fulfill(
+                        json={"roles": [], "summary": ""},
+                    ))
+                    page.goto(f"{origin}/?token={server.setup_token}")
+                    page.locator("#cv_file").set_input_files({
+                        "name": "fixture.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n",
+                    })
+                    page.locator("#btn-n2").click()
+                    for locale in ("en-US", "pt-BR", "es-MX"):
+                        page.locator("#lang-sel").select_option(locale)
+                        for width in (375, 640, 1100):
+                            with self.subTest(locale=locale, width=width):
+                                page.set_viewport_size({"width": width, "height": 900})
+                                boxes = page.locator(
+                                    "#step-2 :is(#min_usd, #min_brl, #min_fit, #max_age, #start_hour, #end_hour)"
+                                ).evaluate_all("""nodes => nodes.map(node => {
+                                    const {left, top, right, bottom} = node.getBoundingClientRect();
+                                    return {left, top, right, bottom};
+                                })""")
+                                self.assertEqual(len(boxes), 6)
+                                for first, second in zip(boxes[::2], boxes[1::2], strict=True):
+                                    if width == 375:
+                                        self.assertAlmostEqual(first["left"], second["left"], delta=1)
+                                        self.assertGreaterEqual(second["top"], first["bottom"])
+                                    else:
+                                        self.assertAlmostEqual(first["top"], second["top"], delta=1)
+                                        self.assertAlmostEqual(first["bottom"], second["bottom"], delta=1)
+                                        self.assertGreater(second["left"], first["right"])
+                                self.assertGreaterEqual(boxes[2]["top"], max(boxes[0]["bottom"], boxes[1]["bottom"]))
+                                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                finally:
+                    browser.close()
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
+
     def test_wizard_steps_and_locales(self) -> None:
         from playwright.sync_api import expect, sync_playwright
 
