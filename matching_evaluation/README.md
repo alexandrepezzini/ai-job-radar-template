@@ -37,6 +37,21 @@ Use new output filenames. The exporter and blind review sheet refuse to overwrit
 
 Give reviewers only `review.csv`, not `report.json`. The sheet mixes all newly scored postings with a reproducible sample of other postings below the threshold and does not show scores, score bands, or group membership. Inspect the postings and freeze one label per `posting_key` before opening the technical report. If fewer controls are available than the sampling quotas, the sheet contains fewer rows. This capture is not a full monitor run and does not measure changes to upstream searches.
 
+## Compare SmartRecruiters cards with public posting details
+
+After capturing a local snapshot, opt in explicitly to the [SmartRecruiters Posting API](https://developers.smartrecruiters.com/docs/endpoints) detail pilot. Run from the repository root with the usual dependencies installed:
+
+```bash
+PYTHONPATH=. python3.12 -B matching_evaluation/smartrecruiters_pilot.py \
+  --enrich --snapshot /private/path/snapshot.json --profile /private/path/user_profile.json
+```
+
+Only posting IDs and board slugs from configured SmartRecruiters boards are sent to the provider. The local profile and résumé are used only for the paired comparison, and the JSON report goes to stdout. This does not update the snapshot, seen history, or alerts. It is not a full collection or a measurement of new alert volume.
+
+The pilot makes at most 15 sequential detail requests with a 60-second request budget, no redirects and no retries. It preserves results already gathered and stops on HTTP 401, 403, 422, 429, or 999. Up to five slots are reserved for technical titles outside the configured scope. These titles are reported for manual review and do not receive fit scores. Unknown regions are permitted in the initial sample; the normal filters still determine eligibility afterward.
+
+The paired report counts descriptions of at least 250 characters, locations updated, passes gained after enrichment, and crossings of your configured fit cutoff. These are sample counts, not relevance labels. Use fresh snapshots across runs and count each posting only once across runs before interpreting gains. Review the recovered postings manually before enabling enrichment in the monitor.
+
 ## Read exported LinkedIn alerts offline
 
 Export only job-alert messages you choose to review as local `.eml` files. From the repository root:
