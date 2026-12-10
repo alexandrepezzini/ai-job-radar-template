@@ -104,6 +104,59 @@ class BrowserExportTests(unittest.TestCase):
                             self.assertIn("noreferrer", (link.get_attribute("rel") or "").split())
                             page.locator("#publication summary").click()
                             expect(page.locator("#combined-token-help")).to_contain_text(reentry)
+                            token_link = page.locator('#create-token-link')
+                            expect(token_link).to_have_attribute(
+                                'href', 'https://github.com/settings/personal-access-tokens')
+                            expect(token_link).to_have_attribute('target', '_blank')
+                            self.assertEqual(set((token_link.get_attribute('rel') or '').split()),
+                                             {'noopener', 'noreferrer'})
+                            copy_name = page.locator('#copy-token-name')
+                            copy_repo = page.locator('#copy-token-repo')
+                            for button in (copy_name, copy_repo):
+                                expect(button).to_have_attribute('type', 'button')
+                                self.assertTrue(button.get_attribute('aria-label'))
+                            expect(copy_repo).to_be_disabled()
+                            repo_name = page.locator('#token-repo-name')
+                            expect(repo_name).to_have_text('<your-private-repo>')
+                            page.locator('#github-repo').fill('<b>fixture</b>')
+                            expect(repo_name).to_have_text('<your-private-repo>')
+                            self.assertEqual(repo_name.locator('*').count(), 0)
+                            page.locator('#github-repo').fill('https://github.com/example-user/private-radar.git/')
+                            expect(repo_name).to_have_text('private-radar')
+                            expect(copy_repo).to_be_enabled()
+                            page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {
+                              configurable: true, value: {writeText: async text => { window.copied = text; }}
+                            })""")
+                            token_link.focus()
+                            page.keyboard.press('Tab')
+                            expect(copy_name).to_be_focused()
+                            page.keyboard.press('Enter')
+                            copy_status = page.locator('#token-copy-status')
+                            labels = {
+                                'en-US': ('Copy private repository name', 'Private repository name copied.',
+                                          'Could not copy'),
+                                'pt-BR': ('Copiar nome do repositório privado', 'Nome do repositório privado copiado.',
+                                          'Não foi possível copiar'),
+                                'es-MX': ('Copiar nombre del repositorio privado',
+                                          'Se copió el nombre del repositorio privado.', 'No se pudo copiar'),
+                            }[locale]
+                            expect(copy_status).not_to_be_empty()
+                            self.assertEqual(page.evaluate('window.copied'), 'ai-job-radar-setup')
+                            page.keyboard.press('Tab')
+                            expect(copy_repo).to_be_focused()
+                            expect(copy_repo).to_have_accessible_name(labels[0])
+                            page.keyboard.press('Space')
+                            expect(copy_status).to_have_text(labels[1])
+                            self.assertEqual(page.evaluate('window.copied'), 'private-radar')
+                            page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error(); }; }")
+                            page.keyboard.press('Space')
+                            expect(copy_status).to_contain_text(labels[2])
+                            page.locator('#github-repo').fill(f'example-user/{"r" * 100}')
+                            expect(repo_name).to_have_text('r' * 100)
+                            expect(copy_status).to_be_empty()
+                            checklist = page.locator('.token-checklist')
+                            self.assertTrue(checklist.evaluate("""node => [...node.querySelectorAll('[data-t]')]
+                              .every(item => item.textContent.trim() && item.textContent !== 'undefined')"""))
                             token = page.locator('#github-token')
                             expect(token.locator('xpath=following-sibling::*[1]')).to_have_attribute('id', 'token-help')
                             self.assertIn('token-help', (token.get_attribute('aria-describedby') or '').split())
@@ -147,7 +200,8 @@ class BrowserExportTests(unittest.TestCase):
         for node in page.select("label[for]"):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
-        self.assertEqual({tag.get('id') for tag in page.select('[role=status]')}, {'status', 'parsed-repository'})
+        self.assertEqual({tag.get('id') for tag in page.select('[role=status]')},
+                         {'status', 'parsed-repository', 'token-copy-status'})
         for control in ("download-profile", "download-resume", "publish", "save-secrets", "run-first-scan"):
             self.assertIsNotNone(page.select_one(f"#{control}[disabled]"))
         token_field = page.select_one('#github-token[type="password"]')

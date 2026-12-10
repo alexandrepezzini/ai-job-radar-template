@@ -136,6 +136,51 @@ const scheduleCopy = {
     scheduleUnavailable: 'No se pudo actualizar de forma segura la programación existente. No se publicaron los archivos del perfil.'},
 };
 
+const tokenChecklistCopy = {
+  'en-US': {
+    tokenChecklistTitle: 'Token checklist for Steps 4 to 6',
+    openTokenPage: 'Open GitHub fine-grained token page (new tab)',
+    tokenNameLabel: 'Token name:', tokenExpirationLabel: 'Expiration:',
+    tokenAccessLabel: 'Repository access:', tokenPermissionsLabel: 'Repository permissions:',
+    copyTokenValue: 'Copy', copyTokenName: 'Copy suggested token name', copyTokenRepo: 'Copy private repository name',
+    tokenExpiration: 'Choose 7 days or a shorter period.',
+    tokenRepoAccess: 'Choose Only select repositories and select only your private copy:',
+    tokenWorkflowOptional: '(only if you opt in to update the schedule)',
+    tokenMetadata: 'GitHub selects Metadata: Read automatically.',
+    tokenAfterSetup: 'Once setup is complete, GitHub Actions keeps running even after this token expires or is revoked. Scheduled runs use GitHub’s own GITHUB_TOKEN and the repository secrets you saved.',
+    tokenNameCopied: 'Suggested token name copied.', tokenRepoCopied: 'Private repository name copied.',
+    tokenCopyFailed: 'Could not copy. Select the value and copy it manually.',
+  },
+  'pt-BR': {
+    tokenChecklistTitle: 'Checklist do token para os passos 4 a 6',
+    openTokenPage: 'Abrir página de criação do token no GitHub (nova aba)',
+    tokenNameLabel: 'Nome do token (Token name):', tokenExpirationLabel: 'Validade (Expiration):',
+    tokenAccessLabel: 'Acesso a repositórios (Repository access):', tokenPermissionsLabel: 'Permissões (Repository permissions):',
+    copyTokenValue: 'Copiar', copyTokenName: 'Copiar nome sugerido do token', copyTokenRepo: 'Copiar nome do repositório privado',
+    tokenExpiration: 'Escolha 7 dias (7 days) ou um prazo menor.',
+    tokenRepoAccess: 'Escolha Only select repositories e selecione apenas sua cópia privada:',
+    tokenWorkflowOptional: '(somente se você optar por atualizar o agendamento)',
+    tokenMetadata: 'O GitHub marca Metadata: Read automaticamente.',
+    tokenAfterSetup: 'Após a configuração, o GitHub Actions continua rodando mesmo que esse token expire ou seja revogado. As execuções agendadas usam o GITHUB_TOKEN do próprio GitHub e os secrets que você salvou no repositório.',
+    tokenNameCopied: 'Nome sugerido do token copiado.', tokenRepoCopied: 'Nome do repositório privado copiado.',
+    tokenCopyFailed: 'Não foi possível copiar. Selecione o valor e copie manualmente.',
+  },
+  'es-MX': {
+    tokenChecklistTitle: 'Lista de verificación del token para los pasos 4 a 6',
+    openTokenPage: 'Abrir página de creación del token en GitHub (nueva pestaña)',
+    tokenNameLabel: 'Nombre del token (Token name):', tokenExpirationLabel: 'Vencimiento (Expiration):',
+    tokenAccessLabel: 'Acceso a repositorios (Repository access):', tokenPermissionsLabel: 'Permisos (Repository permissions):',
+    copyTokenValue: 'Copiar', copyTokenName: 'Copiar nombre sugerido del token', copyTokenRepo: 'Copiar nombre del repositorio privado',
+    tokenExpiration: 'Elige 7 días (7 days) o un plazo más corto.',
+    tokenRepoAccess: 'Elige Only select repositories y selecciona solo tu copia privada:',
+    tokenWorkflowOptional: '(solo si eliges actualizar la programación)',
+    tokenMetadata: 'GitHub selecciona Metadata: Read automáticamente.',
+    tokenAfterSetup: 'Una vez terminada la configuración, GitHub Actions sigue funcionando aunque este token caduque o se revoque. Las ejecuciones programadas usan el GITHUB_TOKEN de GitHub y los secretos que guardaste en el repositorio.',
+    tokenNameCopied: 'Se copió el nombre sugerido del token.', tokenRepoCopied: 'Se copió el nombre del repositorio privado.',
+    tokenCopyFailed: 'No se pudo copiar. Selecciona el valor y cópialo manualmente.',
+  },
+};
+
 export function setupPublication({get, reviewed, files}) {
   const controls = get('publish-controls');
   const field = get('github-token');
@@ -159,14 +204,56 @@ export function setupPublication({get, reviewed, files}) {
     try { return repositoryName(repo.value); } catch { return ''; }
   }
 
+  const copyName = get('copy-token-name');
+  const copyRepo = get('copy-token-repo');
+  const copyStatus = get('token-copy-status');
+  let copyAttempt = 0;
+  let copyMessage = '';
+
+  function renderCopyStatus() {
+    const text = tokenChecklistCopy[get('locale').value];
+    const announcement = copyMessage ? text[copyMessage] : '';
+    if (copyStatus.textContent !== announcement) copyStatus.textContent = announcement;
+  }
+
+  async function copyChecklistValue(value, success) {
+    if (!value) return;
+    const attempt = ++copyAttempt;
+    copyMessage = '';
+    renderCopyStatus();
+    try {
+      await navigator.clipboard.writeText(value);
+      if (attempt === copyAttempt) copyMessage = success;
+    } catch {
+      if (attempt === copyAttempt) copyMessage = 'tokenCopyFailed';
+    }
+    renderCopyStatus();
+  }
+
+  // Copy only non-secret checklist values, never credentials or destination input as-is.
+  copyName.addEventListener('click', () => copyChecklistValue(get('setup-token-name').textContent, 'tokenNameCopied'));
+  copyRepo.addEventListener('click', () => copyChecklistValue(parsedRepository().split('/')[1], 'tokenRepoCopied'));
+  repo.addEventListener('input', () => {
+    copyAttempt++;
+    copyMessage = '';
+    renderCopyStatus();
+  });
+
   function canProvision() {
     return published && reviewed() && published.target.name === parsedRepository();
   }
 
   function render() {
     const locale = get('locale').value;
-    const text = {...copy[locale], ...scheduleCopy[locale], ...reviewCopy[locale]};
+    const text = {...copy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...tokenChecklistCopy[locale]};
     const name = parsedRepository();
+    const repoName = get('token-repo-name');
+    const repositoryDisplay = name ? name.split('/')[1] : '<your-private-repo>';
+    if (repoName.textContent !== repositoryDisplay) repoName.textContent = repositoryDisplay;
+    copyRepo.disabled = !name;
+    copyName.setAttribute('aria-label', text.copyTokenName);
+    copyRepo.setAttribute('aria-label', text.copyTokenRepo);
+    renderCopyStatus();
     const parsed = get('parsed-repository');
     parsed.hidden = !name;
     if (parsed.textContent !== name) parsed.textContent = name;

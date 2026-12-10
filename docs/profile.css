@@ -55,6 +55,10 @@ p { margin: .65rem 0; }
 .note, .subcard { padding: .85rem 1rem; border: 1px solid var(--edge); border-radius: .65rem; }
 .note { background: var(--soft); }
 .subcard { margin-block: .85rem; }
+.token-checklist ol, .token-checklist ul { padding-inline-start: 1.25rem; }
+.token-checklist code { overflow-wrap: anywhere; }
+.token-checklist li { margin-block: .2rem; }
+#token-copy-status { margin-block-end: 0; }
 summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--accent); }
 a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 650; text-underline-offset: .15em; }
 label { display: block; margin-top: .65rem; font-weight: 650; }
