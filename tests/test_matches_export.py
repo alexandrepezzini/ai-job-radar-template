@@ -99,6 +99,24 @@ class MatchesExportTests(unittest.TestCase):
         self.assertEqual(entry["id"], monitor.compute_posting_hash(job))
         self.assertNotIn("private", json.dumps(entry))
 
+    def test_monitor_with_alerts_disabled_does_not_send_using_old_secrets(self) -> None:
+        job = {**posting(1), "description": "synthetic posting"}
+        with (
+            patch.dict(os.environ, {"GMAIL_USER": "fixture@example.test"}, clear=True),
+            patch.object(monitor, "MATCHES_PATH", self.path),
+            patch.object(monitor.cfg, "load_runtime_profile", return_value={"notification_channel": "none"}),
+            patch.object(monitor, "load_seen_jobs", return_value={}),
+            patch.object(monitor, "save_seen_jobs"),
+            patch.object(monitor, "get_full_resume_text", return_value="synthetic resume"),
+            patch.object(monitor, "collect_sources", return_value=([job], {})),
+            patch.object(monitor, "passes_mandatory_filters", return_value=(True, "")),
+            patch.object(monitor, "evaluate_job_fit", return_value={"fit_percent": 100, "missing": []}),
+            patch.object(monitor, "send_email_digest") as deliver,
+        ):
+            monitor.run_monitor(export_local=True)
+        deliver.assert_not_called()
+        self.assertEqual(len(read_snapshot(self.path, "matches")["matches"]), 1)
+
     def test_audit_exports_aggregate_health_and_only_manual_skill_evidence(self) -> None:
         job = {**posting(1), "description": "private unstructured description"}
         eligible_job = {**posting(2), "description": "public description"}

@@ -1,3 +1,4 @@
+import {renderStatusBanner} from './status-banner.mjs';
 import { extractPdf } from './pdf-extract.mjs';
 import { makeProfile, prepareReviewText, redactionMarkers } from './profile-data.mjs';
 import { setupPublication } from './profile-publication.mjs';
@@ -134,6 +135,35 @@ let status = '';
 const fileInputs = ['resume', 'growth'];
 const stepBadges = ['documents', 'review', 'export'];
 
+const stepCopy = {
+  'en-US': {
+    stepNav: 'Setup steps', stepDocuments: '1. Documents', stepProfile: '2. Profile', stepSave: '3. Save', stepAlerts: '4. Alerts', stepScan: '5. First scan',
+    manualProfile: 'Enter your profile manually', nextSave: 'Continue to review confirmation', nextAlerts: 'Continue to optional alerts', skipAlerts: 'Skip to the first scan',
+    alertsHeading: '4. Alerts and audit (optional)', scanHeading: '5. First scan and next steps', noAlerts: 'None, use the job viewer',
+    channelHelp: 'Changing the channel updates your profile. Go back to Step 3 to confirm and publish it again before running a scan.',
+    scanPrerequisite: 'Publish your reviewed profile first. Choose no alerts or save credentials for the selected channel to run the scan here.',
+    openPrivateViewer: 'Open Private Job Viewer', everyTwoHours: 'Every 2 hours (12x daily)',
+    fastScheduleHelp: 'Runs every two hours can use more Actions minutes and hit source rate limits. Check your account quota. This setting does not change the weekly Gemini audit.',
+  },
+  'pt-BR': {
+    stepNav: 'Etapas da configuração', stepDocuments: '1. Documentos', stepProfile: '2. Perfil', stepSave: '3. Salvar', stepAlerts: '4. Alertas', stepScan: '5. Primeira busca',
+    manualProfile: 'Preencher o perfil manualmente', nextSave: 'Continuar para confirmar a revisão', nextAlerts: 'Continuar para alertas opcionais', skipAlerts: 'Pular para a primeira busca',
+    alertsHeading: '4. Alertas e auditoria (opcional)', scanHeading: '5. Primeira busca e próximos passos', noAlerts: 'Nenhum, usar o leitor de vagas',
+    channelHelp: 'Mudar o canal altera seu perfil. Volte à etapa 3 para confirmar e publicar novamente antes de executar a busca.',
+    scanPrerequisite: 'Publique o perfil revisado primeiro. Escolha não receber alertas ou salve as credenciais do canal para executar a busca aqui.',
+    openPrivateViewer: 'Abrir leitor privado de vagas', everyTwoHours: 'A cada 2 horas (12 vezes por dia)',
+    fastScheduleHelp: 'Buscas a cada duas horas podem consumir mais minutos do Actions e atingir limites das fontes. Confira a franquia da sua conta. A configuração não altera a auditoria semanal do Gemini.',
+  },
+  'es-MX': {
+    stepNav: 'Pasos de configuración', stepDocuments: '1. Documentos', stepProfile: '2. Perfil', stepSave: '3. Guardar', stepAlerts: '4. Alertas', stepScan: '5. Primera búsqueda',
+    manualProfile: 'Completar el perfil manualmente', nextSave: 'Continuar para confirmar la revisión', nextAlerts: 'Continuar a las alertas opcionales', skipAlerts: 'Ir a la primera búsqueda',
+    alertsHeading: '4. Alertas y auditoría (opcional)', scanHeading: '5. Primera búsqueda y próximos pasos', noAlerts: 'Ninguno, usar el lector de vacantes',
+    channelHelp: 'Cambiar el canal modifica tu perfil. Vuelve al paso 3 para confirmar y publicar de nuevo antes de iniciar la búsqueda.',
+    scanPrerequisite: 'Publica primero el perfil revisado. Elige no recibir alertas o guarda las credenciales del canal para iniciar la búsqueda aquí.',
+    openPrivateViewer: 'Abrir el lector privado de vacantes', everyTwoHours: 'Cada 2 horas (12 veces al día)',
+    fastScheduleHelp: 'Buscar cada dos horas puede consumir más minutos de Actions y alcanzar los límites de las fuentes. Revisa la cuota de tu cuenta. Este ajuste no cambia la auditoría semanal de Gemini.',
+  },
+};
 const scheduleCopy = {
   'en-US': {schedule: 'Scan frequency', onceDaily: 'Once daily', twiceDaily: 'Twice daily', fourDaily: 'Four times daily',
     utcOffset: 'Time zone (fixed UTC offset)', scheduleHelp: 'These settings are saved in your profile. The GitHub Actions schedule changes only if you opt in when publishing. Runs use fixed UTC times; daylight saving time is not applied.'},
@@ -170,9 +200,30 @@ offsetSelect.remove(0);
 let offsetEdited = false;
 offsetSelect.addEventListener('input', () => { offsetEdited = true; });
 
+const navigationCopy = {
+  'en-US': {
+    backDocuments: 'Back to Documents', backProfile: 'Back to Profile', backSave: 'Back to Save', backAlerts: 'Back to Alerts',
+    recalculateSuggestions: 'Recalculate skills from text', suggestionsUpdated: 'Suggestions updated. Review them before confirming again.',
+    suggestionsUnchanged: 'No suggestions changed. Your entries were kept.',
+    suggestionsHelp: 'Extraction suggests titles and skills. Select Recalculate skills from text to use the current reviewed text. Neither replaces your entered titles or edited skills. Dates can suggest whole years when a role lists or uses a skill. In suggestions, 0 means the duration is unknown. Review the results before exporting.',
+  },
+  'pt-BR': {
+    backDocuments: 'Voltar para Documentos', backProfile: 'Voltar para Perfil', backSave: 'Voltar para Salvar', backAlerts: 'Voltar para Alertas',
+    recalculateSuggestions: 'Recalcular sugestões', suggestionsUpdated: 'Sugestões atualizadas. Revise antes de confirmar novamente.',
+    suggestionsUnchanged: 'Nenhuma sugestão mudou. Seus dados foram mantidos.',
+    suggestionsHelp: 'A extração sugere cargos e competências. Selecione Recalcular sugestões para usar o texto atual da revisão. Nenhuma das ações substitui os cargos que você informou ou as competências que editou. As datas podem sugerir anos completos quando um cargo lista ou usa uma competência. Nas sugestões, 0 indica duração desconhecida. Revise os resultados antes de exportar.',
+  },
+  'es-MX': {
+    backDocuments: 'Volver a Documentos', backProfile: 'Volver a Perfil', backSave: 'Volver a Guardar', backAlerts: 'Volver a Alertas',
+    recalculateSuggestions: 'Recalcular sugerencias', suggestionsUpdated: 'Se actualizaron las sugerencias. Revísalas antes de volver a confirmar.',
+    suggestionsUnchanged: 'No cambió ninguna sugerencia. Se conservaron tus datos.',
+    suggestionsHelp: 'La extracción sugiere puestos y habilidades. Selecciona Recalcular sugerencias para usar el texto actual de la revisión. Ninguna de las acciones reemplaza los puestos que ingresaste ni las habilidades que editaste. Las fechas pueden sugerir años completos cuando un puesto enumera o usa una habilidad. En las sugerencias, 0 indica que no se conoce la duración. Revisa los resultados antes de exportar.',
+  },
+};
+
 function copy() {
   const locale = get('locale').value;
-  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale], ...reviewCopy[locale]};
+  return {...strings[locale], ...interfaceCopy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...stepCopy[locale], ...navigationCopy[locale]};
 }
 
 const reviewTabs = [get('review-tab-edit'), get('review-tab-highlight')];
@@ -271,7 +322,10 @@ function clearReviewText() {
 
 function announce(key) {
   status = key;
-  get('status').textContent = key ? copy()[key] : '';
+  const tone = key === 'running' ? 'progress' : key === 'scaled' ? 'warning' :
+    ['ready', 'downloaded', 'suggestionsUpdated'].includes(key) ? 'success' :
+      key === 'suggestionsUnchanged' ? 'info' : 'error';
+  renderStatusBanner(get('status'), key ? copy()[key] : '', tone);
 }
 
 function renderFile(id) {
@@ -297,27 +351,73 @@ function renderSearch() {
 const suggestionFields = ['titles', 'skills'];
 /** @type {Map<'titles'|'skills', string>} */
 const lastSuggestions = new Map();
-/** @param {string} text Redacted, bounded extraction output. @returns {void} */
+/** @param {string} text Bounded text from the review editor or extraction. @returns {boolean} */
 function useSuggestions(text) {
   const fields = suggestionFields.filter(id => {
     const value = get(id).value;
     return !value.trim() || value === lastSuggestions.get(id);
   });
-  if (!fields.length) return;
+  if (!fields.length) return false;
   const {titles, experienceYears} = suggestProfile(text);
   const values = {titles: titles.join(', '), skills: Object.entries(experienceYears).map(([skill, years]) => `${skill}=${years}`).join('\n')};
+  let changed = false;
   for (const id of fields) {
+    changed ||= get(id).value !== values[id];
     get(id).value = values[id];
     lastSuggestions.set(id, values[id]);
   }
+  return changed;
 }
+
+/** @returns {boolean} */
+function canRecalculateSuggestions() {
+  const text = get('review').value;
+  return !pending && text.length < MAX_EXPORT && Boolean(text.trim()) && encoder.encode(text).byteLength < MAX_EXPORT;
+}
+
+get('recalculate-suggestions').addEventListener('click', () => {
+  if (!canRecalculateSuggestions()) return;
+  if (useSuggestions(get('review').value)) {
+    renderSearch();
+    resetReview();
+    announce('suggestionsUpdated');
+  } else {
+    announce('suggestionsUnchanged');
+  }
+});
 
 for (const id of suggestionFields) get(id).addEventListener('input', () => {
   lastSuggestions.delete(id);
 });
 
+const stepIds = ['documents', 'profile-step', 'save-step', 'alerts-step', 'scan-step'];
+const stepButtons = [...document.querySelectorAll('#setup-stepper [data-step]')];
+let currentStep = 1;
+function goToStep(step) {
+  if (!Number.isInteger(step) || step < 1 || step > stepIds.length) return;
+  currentStep = step;
+  stepIds.forEach((id, index) => {
+    const active = index === step - 1;
+    get(id).hidden = !active;
+    if (active) stepButtons[index].setAttribute('aria-current', 'step');
+    else stepButtons[index].removeAttribute('aria-current');
+  });
+  const heading = get(stepIds[step - 1]).querySelector('h2');
+  heading.tabIndex = -1;
+  heading.focus();
+}
+for (const button of stepButtons) button.addEventListener('click', () => goToStep(Number(button.dataset.step)));
+for (const button of document.querySelectorAll('[data-go]')) {
+  button.addEventListener('click', () => goToStep(Number(button.dataset.go)));
+}
+get('manual-profile').addEventListener('click', () => goToStep(2));
+get('review').addEventListener('input', () => {
+  if (!pending) ready = Boolean(get('review').value.trim());
+});
+
 function updateButtons() {
   get('extract').disabled = pending;
+  get('recalculate-suggestions').disabled = !canRecalculateSuggestions();
   get('documents').setAttribute('aria-busy', String(pending));
   get('profile-review').setAttribute('aria-busy', String(pending));
   const allowed = ready && !pending && get('confirmed').checked;
@@ -341,14 +441,16 @@ function render() {
   const text = copy();
   document.title = text.title;
   document.querySelectorAll('[data-t]').forEach(node => {
-    if (!node.closest('#publication')) node.textContent = text[node.dataset.t];
+    if (Object.hasOwn(text, node.dataset.t)) node.textContent = text[node.dataset.t];
   });
+  get('setup-stepper').setAttribute('aria-label', text.stepNav);
   fileInputs.forEach(renderFile);
   get('review-tabs').setAttribute('aria-label', text.reviewViews);
   renderReview();
   renderSearch();
   updateButtons();
   announce(status);
+  renderStatusBanner(get('gemini-session-status'), text.geminiSessionActive, 'success');
 }
 
 /** @param {File} file @param {number} maxPages */
@@ -393,7 +495,7 @@ async function extract() {
     ready = true;
     announce(read < combined.length ? 'scaled' : 'ready');
     selectReviewTab(0);
-    get('titles').focus();
+    if (currentStep === 1) goToStep(2);
   } catch (error) {
     if (action !== revision) return;
     const key = error?.message;

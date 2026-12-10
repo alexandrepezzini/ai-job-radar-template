@@ -1,4 +1,5 @@
 import { api, repositoryName, verifyRepository } from './github-publication.mjs';
+import { requestFirstScan } from './github-scan-tracking.mjs';
 import { sealSecret } from './seal-secret.mjs';
 
 async function checkPublication(target, credential, signal) {
@@ -14,10 +15,10 @@ async function checkPublication(target, credential, signal) {
 }
 
 export async function saveNotificationSecrets(target, credential, channel, identifier, secret, geminiKey = null, signal) {
-  if (typeof identifier !== 'string' || !identifier.trim() || identifier.length > 512 ||
-      typeof secret !== 'string' || !secret.trim() || secret.length > 512) throw new Error('invalidCredentials');
+  if (channel !== 'none' && (typeof identifier !== 'string' || !identifier.trim() || identifier.length > 512 ||
+      typeof secret !== 'string' || !secret.trim() || secret.length > 512)) throw new Error('invalidCredentials');
   const entries = channel === 'telegram' ? [['TELEGRAM_TOKEN', identifier], ['TELEGRAM_CHAT_ID', secret]] :
-    channel === 'email' ? [['GMAIL_USER', identifier], ['GMAIL_APP_PASSWORD', secret.replace(/\s/g, '')]] : null;
+    channel === 'email' ? [['GMAIL_USER', identifier], ['GMAIL_APP_PASSWORD', secret.replace(/\s/g, '')]] : channel === 'none' && geminiKey !== null ? [] : null;
   if (!entries) throw new Error('invalidCredentials');
   if (geminiKey !== null) {
     if (typeof geminiKey !== 'string' || !geminiKey || geminiKey.length > 512 || /\s/u.test(geminiKey)) {
@@ -42,6 +43,7 @@ export async function saveNotificationSecrets(target, credential, channel, ident
 }
 
 export async function dispatchFirstScan(target, credential, signal) {
-  const base = await checkPublication(target, credential, signal);
-  await api(`${base}/workflows/job_monitor.yml/dispatches`, credential, 'POST', {ref: target.branch}, [200, 204], false, signal);
+  const checked = {...target};
+  await checkPublication(checked, credential, signal);
+  return requestFirstScan(checked, credential, signal);
 }

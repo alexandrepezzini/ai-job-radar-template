@@ -1,7 +1,17 @@
+import {renderStatusBanner} from './status-banner.mjs';
 import { publishProfile, repositoryName, verifyRepository } from './github-publication.mjs';
 import { dispatchFirstScan, saveNotificationSecrets } from './github-provisioning.mjs';
 
+import {trackFirstScan} from './github-scan-tracking.mjs';
+
+const scanCopy = {
+  'en-US': {openActions: 'Open GitHub Actions (new tab)', queued: 'Queued', inProgress: 'In progress', success: 'Completed successfully', failed: 'Completed without success. See GitHub Actions.', unavailable: 'Live status unavailable. Check GitHub Actions before trying again.'},
+  'pt-BR': {openActions: 'Abrir GitHub Actions (nova aba)', queued: 'Na fila', inProgress: 'Em andamento', success: 'Concluído com sucesso', failed: 'Concluído sem sucesso. Consulte o GitHub Actions.', unavailable: 'Status ao vivo indisponível. Consulte o GitHub Actions antes de tentar novamente.'},
+  'es-MX': {openActions: 'Abrir GitHub Actions (nueva pestaña)', queued: 'En cola', inProgress: 'En curso', success: 'Completado con éxito', failed: 'Terminó sin éxito. Consulta GitHub Actions.', unavailable: 'Estado en vivo no disponible. Consulta GitHub Actions antes de reintentar.'},
+};
+
 const channelFields = {
+  none: [],
   telegram: ['telegram-token', 'telegram-chat-id'],
   email: ['gmail-email', 'gmail-app-password'],
 };
@@ -9,9 +19,9 @@ const secretFields = [...Object.values(channelFields).flat(), 'secrets-github-to
 
 const copy = {
   'en-US': {
-    publishGroup: '4 to 6. Set up your private GitHub repository (optional)',
+    publishGroup: 'Set up your private GitHub repository (optional)',
     combinedTokenHelp: 'Use three short-lived fine-grained tokens, each limited to this private repository and the permissions listed for its step. Alternatively, use one token for this repository with Contents, Secrets, and Actions: Read and write, plus Metadata: Read. If using the same token, enter it again manually for every action that needs it, including after verification. The page clears token fields after submission and does not carry tokens between actions.',
-    publishTitle: '4. Publish to a private GitHub repository (optional)',
+    publishTitle: 'Publish to a private GitHub repository (optional)',
     tokenHelp: 'To publish the reviewed files, select only your private copy under Repository access. Under Repository permissions, set Contents: Read and write and keep Metadata: Read. No Secrets or Actions permission is needed for this step. Use a short-lived token and enter it again after verification.',
     tokenVerifyHelp: 'If you only want to verify the private repository, Metadata: Read is enough.',
     githubRepo: 'Private repository (owner/name)', githubToken: 'Fine-grained GitHub token',
@@ -44,9 +54,9 @@ const copy = {
     setupTargetChanged: 'The private destination, default branch or published revision could not be confirmed. Verify the repository and publish the reviewed files again.',
   },
   'pt-BR': {
-    publishGroup: '4 a 6. Configure seu repositório privado do GitHub (opcional)',
+    publishGroup: 'Configure seu repositório privado do GitHub (opcional)',
     combinedTokenHelp: 'Use três tokens granulares de curta duração, cada um limitado a este repositório privado e às permissões da sua etapa. Como alternativa, use um só token para este repositório com Contents, Secrets e Actions: Read and write, além de Metadata: Read. Se usar o mesmo token, digite-o novamente em cada ação que o exigir, inclusive após verificar o repositório. A página limpa os campos de token após o envio e não transfere o token entre ações.',
-    publishTitle: '4. Publique em um repositório privado do GitHub (opcional)',
+    publishTitle: 'Publique em um repositório privado do GitHub (opcional)',
     tokenHelp: 'Para publicar os arquivos revisados, selecione apenas sua cópia privada em Repository access. Em Repository permissions, configure Contents: Read and write e mantenha Metadata: Read. Não é preciso dar acesso a Secrets ou Actions nesta etapa. Use um token de curta duração e informe-o novamente após a verificação.',
     tokenVerifyHelp: 'Se quiser apenas verificar o repositório privado, Metadata: Read é suficiente.',
     githubRepo: 'Repositório privado (proprietário/nome)', githubToken: 'Token granular do GitHub',
@@ -79,9 +89,9 @@ const copy = {
     setupTargetChanged: 'Não foi possível confirmar o destino privado, a branch padrão ou a revisão publicada. Verifique o repositório e publique os arquivos revisados novamente.',
   },
   'es-MX': {
-    publishGroup: '4 a 6. Configura tu repositorio privado de GitHub (opcional)',
+    publishGroup: 'Configura tu repositorio privado de GitHub (opcional)',
     combinedTokenHelp: 'Usa tres tokens granulares de corta duración, cada uno limitado a este repositorio privado y a los permisos indicados en su paso. También puedes usar un solo token para este repositorio con Contents, Secrets y Actions: Read and write, además de Metadata: Read. Si usas el mismo token, vuelve a ingresarlo manualmente en cada acción que lo requiera, incluida la publicación después de verificar el repositorio. La página limpia los campos de token al enviar y no transfiere el token entre acciones.',
-    publishTitle: '4. Publica en un repositorio privado de GitHub (opcional)',
+    publishTitle: 'Publica en un repositorio privado de GitHub (opcional)',
     tokenHelp: 'Para publicar los archivos revisados, selecciona solo tu copia privada en Repository access. En Repository permissions, configura Contents: Read and write y conserva Metadata: Read. Este paso no requiere acceso a Secrets ni Actions. Usa un token de corta duración y vuelve a ingresarlo tras la verificación.',
     tokenVerifyHelp: 'Si solo quieres verificar el repositorio privado, Metadata: Read es suficiente.',
     githubRepo: 'Repositorio privado (propietario/nombre)', githubToken: 'Token granular de GitHub',
@@ -142,7 +152,7 @@ const sessionCopy = {
     tokenHelp: 'Publication needs Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.',
     githubSessionActive: 'Using active session GitHub token (in memory only)',
     privateCopyHelp: 'Select Private, never Public, when creating your copy. The wizard automatically blocks public repositories.',
-    telegramCredentialHelp: 'Send /newbot to @BotFather and copy the bot token. For a personal chat, send /start to @userinfobot and copy your numeric ID. Then open your own bot and send /start so it can message you.',
+    telegramCredentialHelp: 'Send /newbot to @BotFather and copy your bot token. Open a private chat with your new bot and send /start or another message. From a trusted local client, call getUpdates on the official Telegram Bot API (api.telegram.org) and copy the numeric message.chat.id from your message. Never give the bot token to a third-party bot or site to find your chat ID.',
     gmailCredentialHelp: 'Enable 2-Step Verification in your Google Account, then create a 16-character App Password. Use that password here, not your usual Google Account password.',
     createPrivateCopy: 'Create a copy on GitHub (new tab)', changeToken: 'Change token',
     clearSessionTokens: 'Clear session tokens',
@@ -157,7 +167,7 @@ const sessionCopy = {
     tokenHelp: 'A publicação exige Contents: Read and write e Metadata: Read. Esta etapa não precisa de Secrets ou Actions. Após a verificação, o mesmo token fica disponível nesta aba.',
     githubSessionActive: 'Usando o token ativo do GitHub (apenas em memória)',
     privateCopyHelp: 'Selecione Private (privado), nunca Public (público), ao criar sua cópia. O assistente bloqueia repositórios públicos automaticamente.',
-    telegramCredentialHelp: 'Envie /newbot para @BotFather e copie o token do bot. Para um chat pessoal, envie /start para @userinfobot e copie seu ID numérico. Depois, abra seu próprio bot e envie /start para que ele possa enviar mensagens a você.',
+    telegramCredentialHelp: 'Envie /newbot para @BotFather e copie o token do bot. Abra uma conversa privada com o novo bot e envie /start ou outra mensagem. Em um cliente local de confiança, chame getUpdates na API oficial de bots do Telegram (api.telegram.org) e copie o message.chat.id numérico da sua mensagem. Nunca informe o token a bots ou sites de terceiros para descobrir o ID do chat.',
     gmailCredentialHelp: 'Ative a verificação em duas etapas na sua Conta do Google e crie uma senha de app de 16 caracteres. Use essa senha aqui, não a senha normal da sua conta.',
     createPrivateCopy: 'Criar uma cópia no GitHub (nova aba)', changeToken: 'Alterar token',
     clearSessionTokens: 'Limpar tokens da sessão',
@@ -172,7 +182,7 @@ const sessionCopy = {
     tokenHelp: 'La publicación requiere Contents: Read and write y Metadata: Read. Este paso no necesita permisos de Secrets ni Actions. Tras la verificación, el mismo token queda disponible en esta pestaña.',
     githubSessionActive: 'Se usa el token activo de GitHub (solo en memoria)',
     privateCopyHelp: 'Selecciona Private (privado), nunca Public (público), al crear tu copia. El asistente bloquea automáticamente los repositorios públicos.',
-    telegramCredentialHelp: 'Envía /newbot a @BotFather y copia el token del bot. Para un chat personal, envía /start a @userinfobot y copia tu ID numérico. Luego abre tu propio bot y envía /start para que pueda enviarte mensajes.',
+    telegramCredentialHelp: 'Envía /newbot a @BotFather y copia el token del bot. Abre un chat privado con el bot nuevo y envía /start u otro mensaje. Desde un cliente local de confianza, llama a getUpdates en la API oficial de bots de Telegram (api.telegram.org) y copia el message.chat.id numérico de tu mensaje. Nunca compartas el token con bots ni sitios de terceros para averiguar el ID del chat.',
     gmailCredentialHelp: 'Activa la verificación en dos pasos en tu Cuenta de Google y crea una contraseña de aplicación de 16 caracteres. Usa esa contraseña aquí, no la contraseña habitual de tu cuenta.',
     createPrivateCopy: 'Crear una copia en GitHub (nueva pestaña)', changeToken: 'Cambiar token',
     clearSessionTokens: 'Borrar los tokens de la sesión',
@@ -186,7 +196,7 @@ const sessionCopy = {
 
 const tokenChecklistCopy = {
   'en-US': {
-    tokenChecklistTitle: 'Token checklist for Steps 4 to 6',
+    tokenChecklistTitle: 'Token checklist for Steps 3 to 5',
     openTokenPage: 'Open GitHub fine-grained token page (new tab)',
     tokenNameLabel: 'Token name:', tokenExpirationLabel: 'Expiration:',
     tokenAccessLabel: 'Repository access:', tokenPermissionsLabel: 'Repository permissions:',
@@ -200,7 +210,7 @@ const tokenChecklistCopy = {
     tokenCopyFailed: 'Could not copy. Select the value and copy it manually.',
   },
   'pt-BR': {
-    tokenChecklistTitle: 'Checklist do token para os passos 4 a 6',
+    tokenChecklistTitle: 'Checklist do token para as etapas 3 a 5',
     openTokenPage: 'Abrir página de criação do token no GitHub (nova aba)',
     tokenNameLabel: 'Nome do token (Token name):', tokenExpirationLabel: 'Validade (Expiration):',
     tokenAccessLabel: 'Acesso a repositórios (Repository access):', tokenPermissionsLabel: 'Permissões (Repository permissions):',
@@ -214,7 +224,7 @@ const tokenChecklistCopy = {
     tokenCopyFailed: 'Não foi possível copiar. Selecione o valor e copie manualmente.',
   },
   'es-MX': {
-    tokenChecklistTitle: 'Lista de verificación del token para los pasos 4 a 6',
+    tokenChecklistTitle: 'Lista de verificación del token para los pasos 3 a 5',
     openTokenPage: 'Abrir página de creación del token en GitHub (nueva pestaña)',
     tokenNameLabel: 'Nombre del token (Token name):', tokenExpirationLabel: 'Vencimiento (Expiration):',
     tokenAccessLabel: 'Acceso a repositorios (Repository access):', tokenPermissionsLabel: 'Permisos (Repository permissions):',
@@ -276,6 +286,9 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   let published = null;
   let secretsSaved = false;
   let scanRequested = false;
+  let scanState = '';
+  let scanController;
+  let actionsTarget;
   let busy = false;
   let revision = 0;
   let message = '';
@@ -294,7 +307,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   function renderCopyStatus() {
     const text = tokenChecklistCopy[get('locale').value];
     const announcement = copyMessage ? text[copyMessage] : '';
-    if (copyStatus.textContent !== announcement) copyStatus.textContent = announcement;
+    renderStatusBanner(copyStatus, announcement, copyMessage === 'tokenCopyFailed' ? 'error' : 'success');
   }
 
   async function copyChecklistValue(value, success) {
@@ -335,18 +348,27 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     copyName.setAttribute('aria-label', text.copyTokenName);
     copyRepo.setAttribute('aria-label', text.copyTokenRepo);
     renderCopyStatus();
-    const parsed = get('parsed-repository');
-    parsed.hidden = !name;
-    if (parsed.textContent !== name) parsed.textContent = name;
+    renderStatusBanner(get('parsed-repository'), name);
     repo.setAttribute('aria-invalid', String(Boolean(repo.value.trim()) && !name));
     syncCron.disabled = busy || !destination;
-    get('publication').querySelectorAll('[data-t]').forEach(node => { node.textContent = text[node.dataset.t]; });
+    document.querySelectorAll('[data-t]').forEach(node => {
+      if (Object.hasOwn(text, node.dataset.t)) node.textContent = text[node.dataset.t];
+    });
+    const scanText = scanCopy[locale];
+    const progress = scanState ? scanText[scanState] : '';
+    const scanTone = {queued: 'progress', inProgress: 'progress', success: 'success', failed: 'error', unavailable: 'warning'};
+    renderStatusBanner(get('scan-progress'), progress, scanTone[scanState]);
+    const actions = get('open-actions');
+    actions.textContent = scanText.openActions;
+    actions.hidden = !actionsTarget;
+    if (actionsTarget) actions.href = `https://github.com/${actionsTarget}/actions`;
+    else actions.removeAttribute('href');
     const target = published?.target ?? destination;
     const showSecrets = Boolean(canProvision() && !secretsSaved);
-    const showScan = Boolean(canProvision() && secretsSaved && !scanRequested);
+    const showScan = Boolean(canProvision() && (secretsSaved || published.channel === 'none'));
+    get('scan-prerequisite').hidden = showScan;
     for (const area of [controls, secretsSection, scanSection]) area.setAttribute('aria-busy', String(busy));
-    verified.hidden = !target;
-    verified.textContent = target ? `${text.verified} ${target.name} (${target.branch})` : '';
+    renderStatusBanner(verified, target ? `${text.verified} ${target.name} (${target.branch})` : '', 'success');
     const reviewComplete = reviewed();
     const publishButton = get('publish');
     get('review-required').hidden = reviewComplete;
@@ -365,11 +387,14 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
         (id === 'secrets-github-token' || channelFields[published.channel].includes(id)));
     }
     secretsConsent.disabled = busy || !showSecrets;
-    get('save-secrets').disabled = busy || !showSecrets || !secretsConsent.checked;
-    get('run-first-scan').disabled = busy || !showScan;
+    get('save-secrets').disabled = busy || !showSecrets || !secretsConsent.checked ||
+      (published.channel === 'none' && !saveGemini.checked);
+    get('run-first-scan').disabled = busy || !showScan || scanRequested;
     renderCredentialStatus(text, showSecrets);
     const announcement = message ? text[message] : '';
-    if (status.textContent !== announcement) status.textContent = announcement;
+    const tone = ['verifying', 'publishing', 'savingSecrets', 'dispatching', 'scanQueued'].includes(message) ? 'progress' :
+      ['published', 'cronPublished', 'secretsSaved'].includes(message) ? 'success' : 'error';
+    renderStatusBanner(status, announcement, tone);
   }
 
   function clearSecretInputs() {
@@ -391,7 +416,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
       button.setAttribute('aria-expanded', String(editing));
       button.disabled = busy;
     }
-    if (sessionStatus.textContent !== announcement) sessionStatus.textContent = announcement;
+    renderStatusBanner(sessionStatus, announcement);
     get('clear-session-tokens').textContent = text.clearSessionTokens;
     // Once shown, keep this card in the layout. Collapsing it while focus moves
     // can shift a pointer target between pointerdown and pointerup.
@@ -414,6 +439,10 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     revision++;
     published = null;
     secretsSaved = scanRequested = false;
+    scanController?.abort();
+    scanController = undefined;
+    scanState = '';
+    actionsTarget = undefined;
     consent.checked = false;
     syncCron.checked = false;
     field.value = '';
@@ -507,10 +536,10 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
       return;
     }
     clearSecretInputs();
-    if (!credential || !identifier || !secret) {
+    if (!credential || (channel === 'none' ? geminiKey === null : !identifier || !secret)) {
       message = credential ? 'missingSecrets' : 'missingToken';
       render();
-      (credential ? get(channelFields[channel][0]) : tokenField).focus();
+      (credential && channel !== 'none' ? get(channelFields[channel][0]) : tokenField).focus();
       return;
     }
     return run('savingSecrets', signal => saveNotificationSecrets(target, credential, channel, identifier, secret, geminiKey, signal), result => {
@@ -519,16 +548,41 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     }, error => setupFailure(error, 'secretsFailed'));
   });
 
+  get('open-private-viewer').addEventListener('click', event => {
+    const target = published?.target ?? destination;
+    if (!target || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    try { sessionStorage.setItem('ai_job_radar_handoff', JSON.stringify({repo: target.name})); }
+    catch { /* Storage unavailable: the link still opens the reader. */ }
+  });
+
   get('run-first-scan').addEventListener('click', () => {
-    if (busy || !canProvision() || !secretsSaved || scanRequested) return;
+    if (busy || !canProvision() || (!secretsSaved && published.channel !== 'none') || scanRequested) return;
     const {target} = published;
     const tokenField = get('scan-github-token');
     const credential = readCredential(tokenField);
     if (!credential) { message = 'missingToken'; render(); tokenField.focus(); return; }
-    return run('dispatching', signal => dispatchFirstScan(target, credential, signal), () => {
+    return run('dispatching', signal => dispatchFirstScan(target, credential, signal), runId => {
       scanRequested = true;
+      actionsTarget = target.name;
       message = 'scanQueued';
-    }, error => setupFailure(error, 'scanFailed'));
+      scanState = runId === null ? 'unavailable' : 'queued';
+      if (runId === null) return;
+      const controller = new AbortController();
+      scanController = controller;
+      void trackFirstScan(target, credential, runId, {signal: controller.signal, onStatus(state) {
+        if (controller.signal.aborted) return;
+        scanState = state;
+        if (message === 'scanQueued' && state !== 'queued') message = '';
+        render();
+      }});
+    }, error => {
+      setupFailure(error, 'scanFailed');
+      if (message !== 'setupTargetChanged') {
+        actionsTarget = target.name;
+        scanState = 'unavailable';
+        scanRequested = true;
+      }
+    });
   });
 
   render();

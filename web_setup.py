@@ -3,6 +3,7 @@ import json
 import html
 import webbrowser
 import hmac
+import hashlib
 import re
 import secrets
 # The role preview uses a fixed Python worker command with isolated environment and a timeout.
@@ -79,6 +80,7 @@ def _authorized(handler):
 class SetupServer(ThreadingHTTPServer):
     def __init__(self, server_address):
         self.setup_token = secrets.token_urlsafe(32)
+        self.review_secret = secrets.token_bytes(32)
         self.optimized_preview = ""
         self.preview_generation = 0
         self.mutation_lock = Lock()
@@ -193,6 +195,51 @@ function uploadFiles(ids){
   }
   return fd;
 }
+const reviewUploads=['cv_file','growth_file'];
+let reviewVersion=0;
+let reviewId='';
+function resetOfflineReview(){
+  reviewVersion++;
+  reviewId='';
+  byId('offline-review-box').hidden=true;
+  for(const id of reviewUploads){
+    const editor=byId('review-'+id);
+    editor.value='';
+    editor.closest('div').hidden=true;
+  }
+  byId('btn-offline-review').disabled=Boolean(operation?.button.id==='btn-offline-review')||
+    !reviewUploads.some(id=>byId(id).files.length);
+}
+async function reviewOfflineUploads(){
+  if(operation||!reviewUploads.some(id=>byId(id).files.length))return;
+  const version=reviewVersion;
+  const selection=reviewUploads.map(id=>byId(id).files[0]);
+  startOperation(byId('btn-offline-review'),'analyzing');
+  const isCurrent=()=>version===reviewVersion&&reviewUploads.every((id,i)=>byId(id).files[0]===selection[i]);
+  try{
+    const res=await setupPost('/preview-roles',uploadFiles(reviewUploads));
+    const data=await responseData(res);
+    if(!isCurrent())return;
+    if(!res.ok){showError('upload_failed',{text:data.error});return;}
+    if(typeof data.review_id!=='string'||!data.review_id||
+        !reviewUploads.every((id,i)=>!selection[i]||typeof data.reviews?.[id]==='string')){
+      showError('upload_failed');return;
+    }
+    reviewId=data.review_id;
+    for(const [i,id] of reviewUploads.entries()){
+      const editor=byId('review-'+id);
+      editor.value=selection[i]?data.reviews[id]:'';
+      editor.closest('div').hidden=!selection[i];
+    }
+    byId('offline-review-box').hidden=false;
+    announce('processed');
+    byId('review-'+reviewUploads.find((_,i)=>selection[i])).focus();
+  }catch{if(isCurrent())showError('upload_failed');}
+  finally{
+    endOperation();
+    byId('btn-offline-review').disabled=!reviewUploads.some(id=>byId(id).files.length);
+  }
+}
 async function runOptimizeOnly(){
   if(operation)return;
   const cv=byId('cv_file');
@@ -255,7 +302,8 @@ async function adoptOptimizedResume(){
     const data=await responseData(res);
     if(!res.ok){showError('request_failed',{text:data.error||data.message});return;}
     HAS_CV=true;
-    for(const id of ['cv_file','growth_file'])byId(id).value='';
+    for(const id of reviewUploads)byId(id).value='';
+    resetOfflineReview();
     byId('cv_file').required=false;
     setLang(langSelect.value);
     // The server consumes a preview after applying it; leave it available to copy only.
@@ -501,6 +549,12 @@ async function onSaveSubmit(event){
   startOperation(button,'saving');
   try{
     const formData=new FormData(form);
+    if(reviewId){
+      formData.set('review_id',reviewId);
+      for(const id of reviewUploads){
+        if(byId(id).files.length)formData.set('review_'+id,byId('review-'+id).value);
+      }
+    }
     if(!byId('gemini_opt_in').checked)formData.delete('gemini_key');
     byId('github_pat').value='';
     resetPublication();
@@ -575,6 +629,9 @@ byId('channel').addEventListener('change',()=>{clearError();toggleChannel();});
 for(const type of ['input','change'])form.addEventListener(type,event=>{
   if(event.target===currentError?.field)clearError();
 });
+for(const id of reviewUploads)byId(id).addEventListener('change',resetOfflineReview);
+byId('btn-offline-review').addEventListener('click',reviewOfflineUploads);
+resetOfflineReview();
 byId('btn-opt-only').addEventListener('click',runOptimizeOnly);
 byId('btn-adopt').addEventListener('click',adoptOptimizedResume);
 byId('btn-copy').addEventListener('click',async()=>{
@@ -602,17 +659,45 @@ def _read_saved_profile() -> dict:
     return {}
 
 
-def _read_profile_uploads(files: dict) -> str:
-    if "cv_file" in files:
-        text = "# Sanitized Professional Profile\n\n" + validate_and_extract_upload(
-            *files["cv_file"], max_chars=RESUME_MAX_CHARS,
-        )
-    else:
-        text = read_saved_resume("sanitized_resume.md")
-    if "growth_file" in files:
-        growth = validate_and_extract_upload(*files["growth_file"], max_chars=RESUME_MAX_CHARS, growth=True)
-        text += "\n\n## Growth\n" + growth
-    return text
+_REVIEW_UPLOADS = ("cv_file", "growth_file")
+_REVIEW_FIELDS = frozenset({"review_id", *(f"review_{name}" for name in _REVIEW_UPLOADS)})
+type SetupUploads = dict[str, tuple[bytes, str]]
+
+
+def _profile_upload_parts(files: SetupUploads, edits: dict[str, str] | None = None) -> dict[str, str]:
+    parts = {}
+    for name in _REVIEW_UPLOADS:
+        if name not in files:
+            continue
+        if edits is not None and name in edits:
+            # This text is untrusted even though the server generated the original preview.
+            parts[name] = validate_and_extract_upload(edits[name].encode("utf-8"), "review.txt", max_chars=RESUME_MAX_CHARS)
+        else:
+            parts[name] = validate_and_extract_upload(*files[name], max_chars=RESUME_MAX_CHARS, growth=name == "growth_file")
+    return parts
+
+
+def _combine_profile_uploads(parts: dict[str, str], saved: str) -> str:
+    text = "# Sanitized Professional Profile\n\n" + parts["cv_file"] if "cv_file" in parts else saved
+    growth = parts.get("growth_file")
+    return text + "\n\n## Growth\n" + growth if growth else text
+
+
+def _read_profile_uploads(files: SetupUploads) -> str:
+    saved = "" if "cv_file" in files else read_saved_resume("sanitized_resume.md")
+    parts = _profile_upload_parts(files)
+    if parts.get("growth_file") == "":
+        return _combine_profile_uploads(parts, saved) + "\n\n## Growth\n"
+    return _combine_profile_uploads(parts, saved)
+
+
+def _offline_review_id(server: SetupServer, files: SetupUploads, saved: str) -> str:
+    # Bind editable text to the exact validated document selection and any reused local CV.
+    # Keep neither the uploads nor the preview contents in server state.
+    binding = [(name, files[name][1], hashlib.sha256(files[name][0]).hexdigest())
+               for name in _REVIEW_UPLOADS if name in files]
+    payload = json.dumps([binding, hashlib.sha256(saved.encode("utf-8")).hexdigest()]).encode()
+    return hmac.digest(server.review_secret, b"offline-review\0" + payload, "sha256").hex()
 
 
 def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") -> str:
@@ -715,7 +800,7 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
   --canvas:#101922;--surface:#172532;--soft:#203240;--hero:#18333e;
   --ink:#eef5fa;--muted:#bbcedb;--edge:#3b5364;--control:#7894a7;
   --accent:#a9e7ef;--primary:#9bdfeb;--on-primary:#082b37;--focus:#ffda8b;
-  --track:#344d5e;--trust:#203f4b;--error:#ffb4be;--success:#b3ebcc;--success-bg:#203e34;
+  --track:#344d5e;--trust:#203f4b;--error:#ffb4be;--error-bg:#472936;--success:#b3ebcc;--success-bg:#203e34;
   --shadow:0 12px 32px rgb(0 0 0 / .26);
 """
 
@@ -726,7 +811,7 @@ def render_html(setup_token: str, nonce: str, detected_locale: str = "en-US") ->
   --canvas:#edf3f8;--surface:#fff;--soft:#f1f6fa;--hero:#e2f1f5;
   --ink:#142638;--muted:#465969;--edge:#b9c9d5;--control:#647a8b;
   --accent:#09576a;--primary:#09576a;--on-primary:#fff;--focus:#175bc3;
-  --track:#d2e0ea;--trust:#f1fbff;--error:#a12234;--success:#175940;--success-bg:#e6f5ee;
+  --track:#d2e0ea;--trust:#f1fbff;--error:#a12234;--error-bg:#fcebef;--success:#175940;--success-bg:#e6f5ee;
   --shadow:0 12px 32px rgb(22 46 63 / .09);
   --radius-card:20px;--radius-control:10px;--pill:999px;
   --gutter:clamp(12px,4vw,36px);--inset:clamp(14px,4vw,32px);--target:44px;
@@ -785,9 +870,11 @@ a.sec{{display:inline-flex;align-items:center;text-decoration:none}}
 .ok-box,.role-confirmation{{padding:10px 12px;border-radius:var(--radius-control);border-inline-start:3px solid var(--success);background:var(--success-bg);color:var(--success);overflow-wrap:anywhere}}
 .ok-box{{font-size:.875rem;margin-block-end:10px}}
 .role-confirmation{{margin-block:12px 0;font-weight:650}}
-.status,.error{{font-weight:650;overflow-wrap:anywhere}}
-.status{{color:var(--accent)}}.error{{color:var(--error)}}
-.status:not(:empty),.error:not(:empty){{margin-block-end:12px}}
+/* Keep empty live regions mounted so their next update can be announced. */
+.message-banner:not(:empty){{margin-block-end:12px;padding:10px 12px;border-inline-start:3px solid currentColor;border-radius:var(--radius-control);font-weight:650;overflow-wrap:anywhere}}
+.message-banner[role=status]{{color:var(--accent);background:var(--trust)}}
+.message-banner[role=alert]{{color:var(--error);background:var(--error-bg)}}
+#btn-publication-target{{margin-block-start:8px}}
 #save-result p,#publication-destination{{overflow-wrap:anywhere}}
 details{{margin-block-start:14px;border:1px solid var(--edge);border-radius:var(--radius-control);padding:4px 12px 8px;background:var(--soft)}}
 summary{{min-block-size:36px;padding-block:6px;font-weight:700;color:var(--accent);cursor:pointer;overflow-wrap:anywhere}}
@@ -825,7 +912,8 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <div class="step-markers" aria-hidden="true"><span>1</span><span>2</span><span>3</span></div>
 <span id="pct-label">{pct_text}</span></div>
 <div class="prog-wrap" role="progressbar" id="pbar" aria-label="{text('progress')}" data-aria-label="progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33" aria-valuetext="{step_text}, {pct_text}"><div class="prog-bar" id="pfill"></div></div></div>
-<div id="live-msg" class="status" role="status"></div><div id="error-msg" class="error" role="alert"></div>
+<div id="live-msg" class="message-banner" role="status" aria-atomic="true"></div>
+<div id="error-msg" class="message-banner" role="alert" aria-atomic="true"></div>
 <form method="POST" action="/" enctype="multipart/form-data" id="wiz-form" novalidate>
 <fieldset id="step-1"><legend id="leg-1" tabindex="-1" {copy_attrs('s1')}</legend>
 <div id="prior-resume" class="ok-box" {'' if has_cv else 'hidden'} {copy_attrs('prior_resume')}</div>
@@ -833,6 +921,16 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <input type="file" id="cv_file" name="cv_file" accept=".pdf" aria-describedby="h-cv" {'' if has_cv else 'required'}>
 <label for="growth_file" id="lbl-gr" {copy_attrs('gr')}</label><span class="hint" id="h-gr" {copy_attrs('h_gr')}</span>
 <input type="file" id="growth_file" name="growth_file" accept=".pdf,.md,.txt" aria-describedby="h-gr">
+<p><button type="button" class="sec" id="btn-offline-review" disabled {copy_attrs('review_uploads')}></button></p>
+<div id="offline-review-box" hidden>
+  <p class="hint" id="offline-review-help" {copy_attrs('review_help')}></p>
+  <div hidden><label for="review-cv_file" {copy_attrs('review_cv')}></label>
+    <textarea id="review-cv_file" rows="8" maxlength="{RESUME_MAX_CHARS}" spellcheck="false"
+              aria-describedby="offline-review-help"></textarea></div>
+  <div hidden><label for="review-growth_file" {copy_attrs('review_growth')}></label>
+    <textarea id="review-growth_file" rows="8" maxlength="{RESUME_MAX_CHARS}" spellcheck="false"
+              aria-describedby="offline-review-help"></textarea></div>
+</div>
 <details><summary {copy_attrs('connections_heading')}</summary>
 <p id="connections-hint" class="hint" {copy_attrs('connections_intro')}</p>
 <ol class="hint"><li {copy_attrs('connections_step1')}</li><li {copy_attrs('connections_step2')}</li><li {copy_attrs('connections_step3')}</li></ol></details>
@@ -860,7 +958,8 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <label for="titles" id="lbl-roles" {copy_attrs('roles')}</label><input id="titles" name="titles" value="{titles_v}" data-placeholder="roles_placeholder" placeholder="{text('roles_placeholder')}">
 <label for="geo" id="lbl-geo" {copy_attrs('geo')}</label><span class="hint" id="h-geo" {copy_attrs('h_geo')}</span><input id="geo" name="geo" value="{geo_v}" aria-describedby="h-geo" required>
 <label for="freq" id="lbl-freq" {copy_attrs('freq')}</label>
-<select id="freq" name="freq">{freq_options}</select>
+<select id="freq" name="freq" aria-describedby="schedule-help">{freq_options}</select>
+<p class="hint" id="schedule-help" {copy_attrs('schedule_help')}</p>
 <div class="grid2">
 <div><label for="min_usd" {copy_attrs('salary_usd')}</label><input id="min_usd" name="min_usd" type="number" min="0" value="{integer('min_salary_usd', 0)}"></div>
 <div><label for="min_brl" {copy_attrs('salary_brl')}</label><input id="min_brl" name="min_brl" type="number" min="0" value="{integer('min_salary_brl', 0)}"></div>
@@ -928,7 +1027,7 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
   <span {copy_attrs('optimize_on_save')}</span>
 </label>
 <div class="nav"><button type="button" class="sec" id="btn-p2" {copy_attrs('prev')}</button><button type="submit" id="btn-save" {copy_attrs('save')}</button></div></fieldset>
-</form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1"></h2>
+</form><section id="save-result" hidden><h2 id="save-heading" tabindex="-1">{html.escape(WIZARD_UI_STRINGS.get(detected_locale, WIZARD_UI_STRINGS['en-US'])['saved'])}</h2>
 <div id="linkedin-alert-saved" hidden>
   <p class="hint" id="linkedin-alert-hint-saved" {copy_attrs('linkedin_alert_hint')}></p>
   <div><strong id="linkedin-alert-roles-label-saved" {copy_attrs('linkedin_alert_roles_label')}></strong></div>
@@ -1117,7 +1216,17 @@ class SetupHandler(BaseHTTPRequestHandler):
                 if name in self._publication_fields and (fname or name in fields):
                     self._json_error(400, ui["request_failed"])
                     return
-                if fname:
+                if name in _REVIEW_FIELDS:
+                    if fname or name in fields or self.path != "/":
+                        self._json_error(400, ui["request_failed"])
+                        return
+                    try:
+                        # Browser text fields are UTF-8 even without a MIME charset.
+                        fields[name] = _upload_payload(part).decode("utf-8")
+                    except UnicodeError:
+                        self._json_error(400, ui["request_failed"])
+                        return
+                elif fname:
                     files[name] = (_upload_payload(part), fname)
                 elif name in (GEMINI_OPT_IN_FIELD, "lang") and name in fields:
                     fields[name] = ""  # Ambiguous consent/locale is ignored.
@@ -1137,7 +1246,7 @@ class SetupHandler(BaseHTTPRequestHandler):
             with server.mutation_lock:
                 self._apply_preview(server)
         elif self.path == "/preview-roles":
-            self._preview_roles(files)
+            self._preview_roles(server, files)
         elif self.path == "/discover-roles":
             if not server.role_search_lock.acquire(blocking=False):
                 self._json_error(409, ui["role_search_busy"])
@@ -1194,15 +1303,22 @@ class SetupHandler(BaseHTTPRequestHandler):
         server.optimized_preview = ""
         self._json_response(200, {"message": strings["adopted"]})
 
-    def _preview_roles(self, files):
+    def _preview_roles(self, server: SetupServer, files: SetupUploads) -> None:
         try:
-            roles = extract_recent_roles(_read_profile_uploads(files))
+            saved = "" if "cv_file" in files else read_saved_resume("sanitized_resume.md")
+            parts = _profile_upload_parts(files)
+            roles = extract_recent_roles(_combine_profile_uploads(parts, sanitize_pii(saved)))
             conns = parse_linkedin_connections_csv(*files["connections_file"]) if "connections_file" in files else {}
         except ValueError:
             self._json_error(400, WIZARD_UI_STRINGS[self.request_locale]["upload_failed"])
             return
         summary = WIZARD_UI_STRINGS[self.request_locale]["processed"]
-        self._json_response(200, {"roles": roles, "summary": summary, "company_count": len(conns)})
+        self._json_response(200, {
+            # Plain text for textarea.value, not HTML. Save re-applies the storage escaping.
+            "roles": roles, "summary": summary, "company_count": len(conns),
+            "reviews": {name: html.unescape(text) for name, text in parts.items()},
+            "review_id": _offline_review_id(server, files, saved) if parts else "",
+        })
 
     def _discover_roles(self, fields: dict, files: dict) -> None:
         ui = WIZARD_UI_STRINGS[self.request_locale]
@@ -1291,7 +1407,7 @@ class SetupHandler(BaseHTTPRequestHandler):
         else:
             self._json_response(200 if ok_opt else 400, {"message": detail_opt, "content": content_opt})
 
-    def _save(self, server, fields, files):
+    def _save(self, server: SetupServer, fields: dict[str, str], files: SetupUploads) -> None:
         gemini_opt_in = fields.get(GEMINI_OPT_IN_FIELD) == "1"
         locale = self.request_locale
         gh_text = PROVISIONING_STRINGS[locale]
@@ -1322,7 +1438,17 @@ class SetupHandler(BaseHTTPRequestHandler):
                 parse_linkedin_connections_csv(*files["connections_file"])
                 if "connections_file" in files else dict(prev.get("network_connections") or {})
             )
-            full = _read_profile_uploads(files)
+            if _REVIEW_FIELDS.intersection(fields):
+                saved = "" if "cv_file" in files else read_saved_resume("sanitized_resume.md")
+                edits = {name: fields[f"review_{name}"] for name in _REVIEW_UPLOADS if f"review_{name}" in fields}
+                receipt = fields.get("review_id", "")
+                if (not edits or edits.keys() - files.keys()
+                        or not _token_matches(receipt, _offline_review_id(server, files, saved))):
+                    self._json_error(409, ui["review_stale"])
+                    return
+                full = _combine_profile_uploads(_profile_upload_parts(files, edits), saved)
+            else:
+                full = _read_profile_uploads(files)
         except ValueError:
             self._json_error(400, WIZARD_UI_STRINGS[locale]["upload_failed"])
             return

@@ -1,3 +1,5 @@
+import {renderStatusBanner} from './status-banner.mjs';
+
 const UPSTREAM = 'alexandrepezzini/ai-job-radar-template';
 const API = 'https://api.github.com';
 const DAY = 86_400_000;
@@ -5,7 +7,9 @@ const DAY = 86_400_000;
 // UI strings only. Source names, diagnostics and job descriptions are artifact data.
 const strings = {
   'en-US': {
-    title: 'AI Job Radar: Private viewer', language: 'Language', theme: 'Appearance', auto: 'Auto', light: 'Light', dark: 'Dark',
+    title: 'AI Job Radar: Private viewer', setupBack: 'Back to the setup guide',
+    partialResults: 'Some private results could not be loaded. See the Jobs and Audit tabs for details.', partialSources: 'Some sources returned partial results or were unavailable.',
+    language: 'Language', theme: 'Appearance', auto: 'Auto', light: 'Light', dark: 'Dark',
     access: 'Open your private repository', repo: 'GitHub repository URL or owner/repo', token: 'Read-only GitHub token',
     tokenHelp: 'Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.',
     privacy: 'The token and results stay in this tab and are not saved. Loading sends the token only to GitHub’s API. Clear the session when you’re done.',
@@ -20,13 +24,16 @@ const strings = {
     repoMissing: 'Repository not found or inaccessible. Check the name and token access.',
     failed: 'Could not load this data. Check your connection and token access, then try again.',
     invalidData: 'This data uses an unsupported or invalid format.', missing: 'This file has not been published yet or is not accessible.',
+    matchesMissing: 'No matches file yet, or it is not accessible. Run Job Monitor at least once on the default branch of your private repository, then reload.',
     complete: 'Finished loading private results.', noJobs: 'No jobs in the latest snapshot.', noFilter: 'No jobs match these filters.',
     count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
     fit: 'Fit', salary: 'Salary', sources: 'Source health', status: 'Status', details: 'Detail mode', fetched: 'Fetched', matched: 'Matched',
     skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab',
   },
   'pt-BR': {
-    title: 'AI Job Radar: Visualizador privado', language: 'Idioma', theme: 'Aparência', auto: 'Automático', light: 'Claro', dark: 'Escuro',
+    title: 'AI Job Radar: Visualizador privado', setupBack: 'Voltar ao guia de instalação',
+    partialResults: 'Não foi possível carregar todos os resultados privados. Veja os detalhes nas abas Vagas e Auditoria.', partialSources: 'Algumas fontes retornaram resultados parciais ou estavam indisponíveis.',
+    language: 'Idioma', theme: 'Aparência', auto: 'Automático', light: 'Claro', dark: 'Escuro',
     access: 'Abra seu repositório privado', repo: 'URL do repositório GitHub ou proprietário/repositório', token: 'Token do GitHub somente para leitura',
     tokenHelp: 'Use um token de acesso granular e curta duração, restrito a este repositório privado, com Contents e Metadata somente para leitura. Não é preciso dar permissão de escrita.',
     privacy: 'O token e os resultados ficam nesta aba e não são salvos. Ao carregar, o token é enviado apenas à API do GitHub. Limpe a sessão ao terminar.',
@@ -41,13 +48,16 @@ const strings = {
     repoMissing: 'Repositório não encontrado ou inacessível. Confira o nome e as permissões do token.',
     failed: 'Não foi possível carregar estes dados. Confira a conexão e o acesso do token e tente novamente.',
     invalidData: 'Estes dados estão em um formato inválido ou incompatível.', missing: 'Este arquivo ainda não foi publicado ou não está acessível.',
+    matchesMissing: 'O arquivo de vagas ainda não existe ou não está acessível. Execute Job Monitor pelo menos uma vez na branch padrão do seu repositório privado e recarregue.',
     complete: 'Carregamento dos resultados privados concluído.', noJobs: 'Não há vagas no registro mais recente.', noFilter: 'Nenhuma vaga corresponde aos filtros.',
     count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidade', salary: 'Salário', sources: 'Estado das fontes', status: 'Status', details: 'Nível de detalhes', fetched: 'Coletadas', matched: 'Correspondências',
     skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba',
   },
   'es-MX': {
-    title: 'AI Job Radar: Visor privado', language: 'Idioma', theme: 'Apariencia', auto: 'Automático', light: 'Claro', dark: 'Oscuro',
+    title: 'AI Job Radar: Visor privado', setupBack: 'Volver a la guía de instalación',
+    partialResults: 'No se pudieron cargar todos los resultados privados. Consulta las pestañas Vacantes y Auditoría para ver los detalles.', partialSources: 'Algunas fuentes devolvieron resultados parciales o no estaban disponibles.',
+    language: 'Idioma', theme: 'Apariencia', auto: 'Automático', light: 'Claro', dark: 'Oscuro',
     access: 'Abre tu repositorio privado', repo: 'URL del repositorio de GitHub o propietario/repositorio', token: 'Token de GitHub de solo lectura',
     tokenHelp: 'Usa un token de acceso granular de corta duración, limitado a este repositorio privado, con Contents y Metadata de solo lectura. No se necesitan permisos de escritura.',
     privacy: 'El token y los resultados se quedan en esta pestaña y no se guardan. Al cargar, el token solo se envía a la API de GitHub. Borra la sesión al terminar.',
@@ -62,6 +72,7 @@ const strings = {
     repoMissing: 'No se encontró el repositorio o no es accesible. Verifica el nombre y el acceso del token.',
     failed: 'No se pudieron cargar estos datos. Verifica la conexión y el acceso del token e inténtalo de nuevo.',
     invalidData: 'Estos datos tienen un formato inválido o incompatible.', missing: 'Este archivo aún no se publica o no es accesible.',
+    matchesMissing: 'El archivo de vacantes no existe todavía o no es accesible. Ejecuta Job Monitor al menos una vez en la rama predeterminada de tu repositorio privado y vuelve a cargar.',
     complete: 'Terminó la carga de los resultados privados.', noJobs: 'No hay vacantes en el registro más reciente.', noFilter: 'Ninguna vacante coincide con los filtros.',
     count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidad', salary: 'Sueldo', sources: 'Estado de las fuentes', status: 'Estado', details: 'Nivel de detalle', fetched: 'Recopiladas', matched: 'Coincidencias',
@@ -218,6 +229,17 @@ let locale = navigator.languages.map(value => ({en: 'en-US', pt: 'pt-BR', es: 'e
 let session = '';
 let active = null;
 let artifacts = {};
+// The wizard may suggest a destination, never a credential. The reader still verifies it.
+try {
+  const raw = sessionStorage.getItem('ai_job_radar_handoff');
+  sessionStorage.removeItem('ai_job_radar_handoff');
+  if (raw && raw.length <= 256) {
+    const handoff = JSON.parse(raw);
+    if (handoff && Object.keys(handoff).length === 1 && typeof handoff.repo === 'string') {
+      element('repo').value = repositoryName(handoff.repo);
+    }
+  }
+} catch { /* Storage is optional; the reader still accepts manual input. */ }
 let lastRepo = element('repo').value;
 const t = key => strings[locale][key];
 
@@ -247,9 +269,12 @@ function translate() {
   render();
 }
 
-function status(id, value) {
-  const node = element(id);
-  if (node.textContent !== value) node.textContent = value;
+function status(id, value, tone = 'info') {
+  renderStatusBanner(element(id), value, tone);
+}
+
+function artifactTone(error) {
+  return error === 'missing' || error === 'matchesMissing' ? 'warning' : error ? 'error' : active ? 'progress' : 'info';
 }
 
 function appendLink(container, title, url) {
@@ -287,7 +312,8 @@ function renderJobs() {
   generated.hidden = !snapshot;
   generated.textContent = snapshot ? `${t('generated')}: ${displayDate(snapshot.generated)}` : '';
   if (!snapshot) {
-    status('jobs-status', t(artifacts.jobs?.error || (active ? 'loading' : 'noSession')));
+    const error = artifacts.jobs?.error;
+    status('jobs-status', t(error || (active ? 'loading' : 'noSession')), artifactTone(error));
     return;
   }
   const search = element('search').value.trim().toLocaleLowerCase(locale);
@@ -342,7 +368,10 @@ function renderAudit() {
   result.replaceChildren();
   generated.hidden = !snapshot;
   generated.textContent = snapshot ? `${t('generated')}: ${displayDate(snapshot.generated)}` : '';
-  status('audit-status', t(snapshot ? 'auditReady' : artifacts.audit?.error || (active ? 'loading' : 'noSession')));
+  const error = artifacts.audit?.error;
+  const partial = snapshot?.sources.some(source => source.status !== 'complete');
+  status('audit-status', t(snapshot ? partial ? 'partialSources' : 'auditReady' : error || (active ? 'loading' : 'noSession')),
+    snapshot ? partial ? 'warning' : 'success' : artifactTone(error));
   if (!snapshot) return;
   const number = new Intl.NumberFormat(locale);
   result.append(auditSection('sources', snapshot.sources, (item, source) => {
@@ -360,7 +389,8 @@ function renderAudit() {
 }
 
 function render() {
-  status('session-status', session ? t(session) : '');
+  const tone = {loading: 'progress', partialResults: 'warning', complete: 'success', cleared: 'info'}[session] || 'error';
+  status('session-status', session ? t(session) : '', tone);
   element('load').disabled = !!active;
   for (const name of tabs) element(`${name}-data`).setAttribute('aria-busy', String(!!active));
   const matches = artifacts.jobs?.data?.matches || [];
@@ -384,7 +414,10 @@ function clear(message = '') {
 
 async function getArtifact(repo, token, signal, kind, file) {
   try { return {data: parseSnapshot(await github(repo, token, signal, file), kind)}; }
-  catch (error) { return {error: error instanceof ViewerError ? error.message : 'failed'}; }
+  catch (error) {
+    const code = error instanceof ViewerError ? error.message : 'failed';
+    return {error: code === 'missing' && kind === 'jobs' ? 'matchesMissing' : code};
+  }
 }
 
 async function load(event) {
@@ -417,7 +450,7 @@ async function load(event) {
     const [jobs, audit] = await Promise.all([jobsRequest, auditRequest]);
     if (active !== controller) return;
     artifacts = {jobs, audit};
-    session = jobs.data || audit.data ? 'complete' : 'failed';
+    session = jobs.data && audit.data ? 'complete' : jobs.data || audit.data ? 'partialResults' : 'failed';
   } catch (error) {
     if (!controller || active === controller) session = error instanceof ViewerError ? error.message : 'failed';
   } finally {

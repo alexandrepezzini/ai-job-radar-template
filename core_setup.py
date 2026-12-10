@@ -23,6 +23,18 @@ _GITHUB_REMOTE = re.compile(
 )
 
 
+# Atlassian PDF text can wrap a footer at spaces. Require the complete record so ordinary
+# descriptions of an export or a past role are not removed.
+_ATLASSIAN_EXPORT_FOOTER = re.compile(
+    r"^[ \t]*Exported[ \t\n]{1,64}from[ \t\n]{1,64}[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+    r"[ \t\n]{1,64}by[ \t\n]{1,64}[\w:-]{1,128}[ \t\n]{1,64}on[ \t\n]{1,64}"
+    r"\d{4}-\d{2}-\d{2}[T \t\n]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?"
+    r"(?:[ \t]?(?:Z|UTC|GMT|[+-]\d{2}:?\d{2}))?[ \t]*(?:\n|$)", re.IGNORECASE | re.MULTILINE | re.ASCII,
+)
+_ATLASSIAN_EXPORT_MARKER_LINE = re.compile(r"^[ \t]*exported_from_atlassian_cloud[ \t]*(?:\n|$)", re.I | re.M)
+_ATLASSIAN_EXPORT_MARKER = re.compile(r"(?<!\w)exported_from_atlassian_cloud(?!\w)", re.I)
+
+
 def sanitize_pii(text: str) -> str:
     """Best-effort local redaction for resume text, not an anonymization guarantee."""
     from unicodedata import category, normalize
@@ -32,7 +44,10 @@ def sanitize_pii(text: str) -> str:
 
     punctuation = str.maketrans("’‐‑–", "'---")
     candidate_marker = "[CANDIDATE_NAME_REMOVED]"
-    lines = [line.strip() for line in (text or "").splitlines()]
+    normalized = normalize("NFKC", text or "").replace("\r\n", "\n").replace("\r", "\n")
+    normalized = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u061c]", "", normalized)
+    normalized = _ATLASSIAN_EXPORT_MARKER.sub("", _ATLASSIAN_EXPORT_MARKER_LINE.sub("", normalized))
+    lines = [line.strip() for line in _ATLASSIAN_EXPORT_FOOTER.sub("", normalized).splitlines()]
     headings = {
         "contact", "top skills", "languages", "certifications", "summary", "experience", "education",
         "contato", "principais competencias", "idiomas", "certificacoes", "resumo", "experiencia",
@@ -86,7 +101,7 @@ def sanitize_pii(text: str) -> str:
         r"\d{1,2}\s+(?:de\s+)?[^\W\d_]+\.?\s+(?:de\s+)?\d{4}|[^\W\d_]+\.?\s+\d{1,2},?\s+\d{4})"
     )
     rules = (
-        (r"[a-z0-9_.+%-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", "[EMAIL_REMOVED]"),
+        (r"(?<![a-z0-9_.+%-])[a-z0-9_.+%-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", "[EMAIL_REMOVED]"),
         (r"(?<![\w./@-])(?:https?://)?(?:www\.)?(?:linkedin\.com/in|github\.com|gitlab\.com)"
          r"/[\w%+-][^\s<>\[\](){}|,;\"']*", "[PROFILE_URL_REMOVED]"),
         (rf"(\b(?:date of birth|data de nascimento|fecha de nacimiento|nascimento|dob)\b{label_sep})"
@@ -460,7 +475,13 @@ def get_private_publication_target(token: str) -> tuple[str, str] | None:
         return (repo, branch) if branch is not None else None
 
 
-SCHEDULE_CRONS = {"1x": "17 12 * * *", "2x": "17 12,22 * * *", "weekly": "17 12 * * 1"}
+SCHEDULE_CRONS = {
+    "1x": "17 12 * * *",
+    "2x": "17 12,22 * * *",
+    "4x": "17 0,6,12,18 * * *",
+    "12x": "17 */2 * * *",
+    "weekly": "17 12 * * 1",
+}
 WIZARD_UTC_OFFSETS = (-8, -6, -5, -4, -3, 0, 1, 2, 5.5, 9)
 WIZARD_DEFAULT_OFFSETS = {"en-US": -5, "pt-BR": -3, "es-MX": -6}
 
@@ -494,7 +515,8 @@ def utc_offset_label(offset: float) -> str:
 def schedule_times(freq: str, offset: float, locale: str) -> tuple[str, str]:
     """Return UTC and local time labels for a wizard cron expression."""
     minute, hours, _, _, weekday = SCHEDULE_CRONS[freq].split()
-    utc_minutes = [int(h) * 60 + int(minute) for h in hours.split(",")]
+    clock_hours = range(0, 24, int(hours[2:])) if hours.startswith("*/") else [int(h) for h in hours.split(",")]
+    utc_minutes = [hour * 60 + int(minute) for hour in clock_hours]
     local_minutes = [m + round(offset * 60) for m in utc_minutes]
     utc_text = ", ".join(map(_clock, utc_minutes))
     local_text = ", ".join(map(_clock, local_minutes))
@@ -507,9 +529,14 @@ def schedule_times(freq: str, offset: float, locale: str) -> tuple[str, str]:
 
 
 def schedule_label(freq: str, offset: float, locale: str) -> str:
+    # The wizard copy also imports CLI setup; keep this import out of module initialization.
+    from wizard_i18n import SCHEDULE_FREQUENCY_NAMES
+
     strings = STRINGS.get(locale, STRINGS["en-US"])
     utc_times, local_times = schedule_times(freq, offset, locale)
-    name = strings[{"1x": "f1", "2x": "f2", "weekly": "fw"}[freq]]
+    shared_key = {"1x": "f1", "2x": "f2", "weekly": "fw"}.get(freq)
+    names = SCHEDULE_FREQUENCY_NAMES.get(locale, SCHEDULE_FREQUENCY_NAMES["en-US"])
+    name = strings[shared_key] if shared_key is not None else names[freq]
     return strings["schedule_label"].format(
         name=name, utc=utc_times, local=local_times, offset=utc_offset_label(offset),
     )

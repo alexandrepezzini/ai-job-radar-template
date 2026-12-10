@@ -1,0 +1,60 @@
+.status-banner {
+  --banner-bg: light-dark(#eaf2fe, #182f4b);
+  --banner-ink: light-dark(#17447a, #c0dcff);
+  position: relative;
+  margin: 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.status-banner[data-tone='success'] {
+  --banner-bg: light-dark(#e4f4e9, #153b2a);
+  --banner-ink: light-dark(#195334, #aff0c9);
+}
+.status-banner[data-tone='warning'] {
+  --banner-bg: light-dark(#fff2d6, #473416);
+  --banner-ink: light-dark(#694105, #ffe1a3);
+}
+.status-banner[data-tone='error'] {
+  --banner-bg: light-dark(#fce9eb, #48242c);
+  --banner-ink: light-dark(#882339, #ffd1d8);
+}
+.status-banner[data-tone='progress'] {
+  --banner-bg: light-dark(#efeafb, #30254c);
+  --banner-ink: light-dark(#523484, #e1ccff);
+}
+.status-banner[data-tone]:not([data-tone='']) {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  align-items: start;
+  gap: .55rem;
+  margin-block: .75rem;
+  padding: .6rem .75rem;
+  border: 1px solid currentColor;
+  border-inline-start-width: .25rem;
+  border-radius: .6rem;
+  background: #eaf2fe;
+  color: #17447a;
+  background: var(--banner-bg);
+  color: var(--banner-ink);
+  overflow-wrap: anywhere;
+}
+.status-banner > svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: .15em;
+}
+/* The profile stylesheet reserves height on its legacy #status selector. */
+#status.status-banner[data-tone=''] { min-height: 0; }
+.status-banner[data-tone=''] > svg { display: none; }
+/* Empty live regions stay in the accessibility tree without occupying layout. */
+.status-banner > span:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+@media (forced-colors: active) {
+  .status-banner[data-tone]:not([data-tone='']) { background: Canvas; color: CanvasText; }
+}
+/* Status icons are static, including the progress glyph. */

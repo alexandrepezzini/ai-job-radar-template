@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Prepare your AI Job Radar profile</title>
+<meta name="description" content="Review your résumé locally, configure your profile, and optionally publish to a private GitHub repository.">
 <link rel="stylesheet" href="profile.css">
+<link rel="stylesheet" href="status-banner.css">
 <script type="module" src="profile.mjs"></script>
 </head>
 <body><main>
@@ -34,6 +36,15 @@
   <p data-t="privacy">Original documents are processed locally in this tab. The optional Gemini draft sends only the excerpt you review and approve. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.</p>
 </header>
 <noscript><p>JavaScript is required. / É preciso ativar o JavaScript. / Necesitas activar JavaScript.</p></noscript>
+<nav id="setup-stepper" aria-label="Setup steps">
+<ol>
+<li><button type="button" data-step="1" aria-controls="documents" aria-current="step" data-t="stepDocuments">1. Documents</button></li>
+<li><button type="button" data-step="2" aria-controls="profile-step" data-t="stepProfile">2. Profile</button></li>
+<li><button type="button" data-step="3" aria-controls="save-step" data-t="stepSave">3. Save</button></li>
+<li><button type="button" data-step="4" aria-controls="alerts-step" data-t="stepAlerts">4. Alerts</button></li>
+<li><button type="button" data-step="5" aria-controls="scan-step" data-t="stepScan">5. First scan</button></li>
+</ol>
+</nav>
 <section class="card" aria-labelledby="documents-title" id="documents">
 <div class="card-heading"><h2 id="documents-title" data-t="documents">1. Choose documents</h2><span id="documents-badge" class="badge" hidden></span></div>
 <p id="limits" data-t="limits">PDF, Markdown, or plain text, up to 5 MiB each. PDF extraction reads up to 15 résumé pages or 40 Growth pages. Scanned PDFs without selectable text need a text version.</p>
@@ -52,8 +63,10 @@
   </div>
 </div>
 <button id="extract" class="primary" type="button" data-t="extract">Extract and redact</button>
+<button id="manual-profile" type="button" data-t="manualProfile">Enter your profile manually</button>
 </section>
-<section class="card" id="profile-review" aria-labelledby="review-title" aria-busy="false">
+<section id="profile-step" aria-labelledby="review-title" hidden>
+<div class="card" id="profile-review" aria-labelledby="review-title" aria-busy="false">
 <div class="card-heading"><h2 id="review-title" data-t="reviewTitle">2. Review and complete your profile</h2><span id="review-badge" class="badge" hidden></span></div>
 <p id="review-help" data-t="reviewHelp">Remove personal or confidential details that remain. Enter job titles separated by commas and enter each skill and its years on a separate line, for example Jira=3.</p>
 <p id="suggestions-help" class="note" data-t="suggestionsHelp">Extraction fills or refreshes suggestions from the redacted text without replacing your entered titles or edited skills. Dates can suggest whole years when a role clearly lists or uses a skill. In suggestions, 0 means unknown, not zero experience. Review the results before exporting.</p>
@@ -63,6 +76,7 @@
 <input id="region" maxlength="200">
 <label for="skills" data-t="skills">Skills and years (one skill=years per line)</label>
 <textarea id="skills" rows="4" maxlength="12000" aria-describedby="review-help suggestions-help"></textarea>
+<button id="recalculate-suggestions" type="button" data-t="recalculateSuggestions" aria-describedby="suggestions-help" disabled>Recalculate skills from text</button>
 <div class="review-tools">
   <div id="review-tabs" class="review-tabs" role="tablist" aria-label="Review text views">
     <button id="review-tab-edit" type="button" role="tab" aria-selected="true" aria-controls="review-edit-panel" data-t="editReview">Edit text</button>
@@ -83,21 +97,21 @@
   <p id="review-highlight-empty" data-t="highlightEmpty">No text to preview.</p>
   <div id="review-highlight-text"></div>
 </div>
-<label for="channel" data-t="channel">Notification channel</label>
-<select id="channel"><option value="telegram">Telegram</option><option value="email" data-t="email">Email</option></select>
 <label for="schedule" data-t="schedule">Scan frequency</label>
 <select id="schedule" aria-describedby="schedule-help">
   <option value="1x" data-t="onceDaily">Once daily</option>
   <option value="2x" data-t="twiceDaily">Twice daily</option>
   <option value="4x" data-t="fourDaily">Four times daily</option>
+  <option value="12x" data-t="everyTwoHours">Every 2 hours (12x daily)</option>
 </select>
 <label for="utc-offset" data-t="utcOffset">Time zone (fixed UTC offset)</label>
 <select id="utc-offset" aria-describedby="schedule-help"><option value="">UTC−05:00</option></select>
+<p data-t="fastScheduleHelp">Runs every two hours can use more Actions minutes and hit source rate limits. Check your account quota. This setting does not change the weekly Gemini audit.</p>
 <p id="schedule-help" data-t="scheduleHelp">These settings are saved in your profile. The GitHub Actions schedule changes only if you opt in when publishing. Runs use fixed UTC times; daylight saving time is not applied.</p>
-</section>
+</div>
 <details class="card" id="gemini">
 <summary data-gemini="title">Draft a résumé with Google Gemini (optional)</summary>
-<p id="gemini-help" class="note" data-gemini="help">Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. Generating a draft does not enable scheduled AI use. Saving the key for weekly audits requires a separate opt-in in Step 5.</p>
+<p id="gemini-help" class="note" data-gemini="help">Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. Generating a draft does not enable scheduled AI use. Saving the key for weekly audits requires a separate opt-in in Step 4.</p>
 <div id="gemini-controls" aria-busy="false">
 <label for="gemini-source" data-gemini="source">Exact excerpt to send (up to 12,000 characters)</label>
 <textarea id="gemini-source" rows="6" readonly aria-describedby="gemini-help"></textarea>
@@ -107,11 +121,11 @@
 <p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.</p>
 <label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
 <button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
-<p id="gemini-status" aria-live="polite"></p>
-<div id="gemini-session" hidden>
-<p id="gemini-session-status" role="status" data-t="geminiSessionActive">Gemini key available in this tab.</p>
-<button id="clear-gemini-key" type="button" data-t="clearGeminiKey">Clear Gemini key</button>
 </div>
+<div id="gemini-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+<div id="gemini-session" hidden>
+<div id="gemini-session-status" class="status-banner" data-tone="success"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 12 3 3 5-6 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true">Gemini key available in this tab.</span><span role="alert" aria-atomic="true"></span></div>
+<button id="clear-gemini-key" type="button" data-t="clearGeminiKey">Clear Gemini key</button>
 </div>
 <div id="gemini-result" hidden>
 <p id="gemini-draft-help" data-gemini="draftHelp">Check every claim and remove private details before copying, exporting, or replacing the reviewed text. Markdown and PDF use your current edits as-is and do not upload them. A draft can contain errors and is never adopted or published automatically. Replacing the reviewed text redacts the draft again and requires a new review.</p>
@@ -123,10 +137,15 @@
 <button id="gemini-print" type="button" disabled data-gemini="print">Print or save draft as PDF</button>
 <button id="gemini-adopt" type="button" disabled data-gemini="adopt">Replace reviewed text with this draft</button>
 </div>
-<p id="gemini-action-status" aria-live="polite"></p>
+<div id="gemini-action-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 </div>
 </details>
-<section class="card" aria-labelledby="export-title">
+<div class="actions">
+<button type="button" data-go="1" aria-controls="documents" data-t="backDocuments">Back to Documents</button>
+<button type="button" data-go="3" data-t="nextSave">Continue to review confirmation</button>
+</div>
+</section>
+<section class="card" id="save-step" aria-labelledby="export-title" hidden>
 <div class="card-heading"><h2 id="export-title" tabindex="-1" data-t="exportTitle">3. Confirm your review</h2><span id="export-badge" class="badge" hidden></span></div>
 <p id="review-confirm-help" data-t="reviewConfirmHelp">This confirmation is required to download or publish your files. Gemini and downloading the files are optional; you can publish directly after confirming your review.</p>
 <label class="confirm"><input id="confirmed" type="checkbox" aria-describedby="review-confirm-help"><span data-t="confirm">I reviewed the text and profile settings and removed any details I do not want to share.</span></label>
@@ -134,8 +153,7 @@
 <button id="download-profile" type="button" disabled data-t="profile">Download user_profile.json</button>
 <button id="download-resume" type="button" disabled data-t="markdown">Download sanitized_resume.md</button>
 </div>
-<p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and notification secrets there.</p>
-</section>
+<p data-t="upload">For scheduled searches, upload only the reviewed files to the default branch of your own private GitHub copy. Never upload them to the public template. Configure Actions and any notification secrets there.</p>
 <details class="card" id="publication">
 <summary data-t="publishGroup">4 to 6. Set up your private GitHub repository (optional)</summary>
 <p><a id="create-private-copy" href="https://github.com/alexandrepezzini/ai-job-radar-template/generate" target="_blank" rel="noopener noreferrer" data-t="createPrivateCopy" aria-describedby="private-copy-help">Create a copy on GitHub (new tab)</a></p>
@@ -166,19 +184,19 @@
 <span data-t="tokenMetadata">GitHub selects Metadata: Read automatically.</span></li>
 </ol>
 <p data-t="tokenAfterSetup">Once setup is complete, GitHub Actions keeps running even after this token expires or is revoked. Scheduled runs use GitHub’s own GITHUB_TOKEN and the repository secrets you saved.</p>
-<p id="token-copy-status" role="status" aria-live="polite"></p>
+<div id="token-copy-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 </section>
-<p id="parsed-repository" role="status" hidden></p>
+<div id="parsed-repository" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <label for="github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="token-help token-verify-help cron-help">
 <p id="token-help" data-t="tokenHelp">To publish the reviewed files, select only your private copy under Repository access. Under Repository permissions, set Contents: Read and write and keep Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.</p>
 <p id="token-verify-help" data-t="tokenVerifyHelp">If you only want to verify the private repository, Metadata: Read is enough.</p>
 <div id="session-credentials" hidden>
-<p id="session-token-status" role="status"></p>
+<div id="session-token-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <button id="clear-session-tokens" type="button" data-t="clearSessionTokens">Clear session tokens</button>
 </div>
 <button id="verify-repo" type="button" data-t="verify">Verify private repository</button>
-<p id="verified-destination" hidden></p>
+<div id="verified-destination" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <p id="privacy-help" data-t="privacyHelp">Redaction removes common identifiers but does not anonymize the files. If you publish, only your reviewed user_profile.json and sanitized_resume.md go directly to the confirmed private repository and remain in its Git history. The token is used in memory only, and the field is cleared after submission. Do not make the repository public.</p>
 <label class="confirm"><input id="publish-consent" type="checkbox" aria-describedby="privacy-help"><span data-t="consent">I understand how my data will be handled and consent to publishing these files to the verified private destination.</span></label>
 <label class="confirm"><input id="sync-cron" type="checkbox" aria-describedby="cron-help" disabled><span data-t="syncCron">Also update the job scan schedule on GitHub Actions</span></label>
@@ -187,13 +205,23 @@
 <button id="publish" class="primary" type="button" aria-describedby="review-required" disabled data-t="publish">Publish reviewed files</button>
 </div>
 </section>
-<p id="publication-status" aria-live="polite" tabindex="-1"></p>
+</details>
+<div class="actions">
+<button type="button" data-go="2" aria-controls="profile-step" data-t="backProfile">Back to Profile</button>
+<button type="button" data-go="4" data-t="nextAlerts">Continue to optional alerts</button>
+</div>
+</section>
+<section class="card" id="alerts-step" aria-labelledby="alerts-heading" hidden>
+<h2 id="alerts-heading" data-t="alertsHeading">4. Alerts and audit (optional)</h2>
+<label for="channel" data-t="channel">Notification channel</label>
+<select id="channel" aria-describedby="channel-help"><option value="none" data-t="noAlerts">None, use the job viewer</option><option value="telegram">Telegram</option><option value="email">Gmail</option></select>
+<p id="channel-help" data-t="channelHelp">Changing the channel updates your profile. Go back to Step 3 to confirm and publish it again before running a scan.</p>
 <section class="subcard" id="notification-secrets" aria-labelledby="secrets-title" hidden>
 <h2 id="secrets-title" data-t="secretsTitle">5. Save notification secrets (optional)</h2>
 <p id="secrets-help" data-t="secretsHelp">These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.</p>
 <fieldset id="telegram-secrets" hidden>
 <legend>Telegram</legend>
-<p id="telegram-credential-help" data-t="telegramCredentialHelp">Send /newbot to @BotFather and copy the bot token. For a personal chat, send /start to @userinfobot and copy your numeric ID. Then open your own bot and send /start so it can message you.</p>
+<p id="telegram-credential-help" data-t="telegramCredentialHelp">Send /newbot to @BotFather and copy your bot token. Open a private chat with your new bot and send /start or another message. From a trusted local client, call getUpdates on the official Telegram Bot API (api.telegram.org) and copy the numeric message.chat.id from your message. Never give the bot token to a third-party bot or site to find your chat ID.</p>
 <label for="telegram-token" data-t="telegramToken">Telegram bot token</label>
 <input id="telegram-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="telegram-credential-help">
 <label for="telegram-chat-id" data-t="telegramChatId">Telegram chat ID</label>
@@ -226,6 +254,14 @@
 </div>
 <button id="save-secrets" type="button" disabled data-t="saveSecrets">Save notification secrets</button>
 </section>
+<div class="actions">
+<button type="button" data-go="3" aria-controls="save-step" data-t="backSave">Back to Save</button>
+<button type="button" data-go="5" data-t="skipAlerts">Skip to the first scan</button>
+</div>
+</section>
+<section class="card" id="scan-step" aria-labelledby="scan-heading" hidden>
+<h2 id="scan-heading" data-t="scanHeading">5. First scan and next steps</h2>
+<p id="scan-prerequisite" data-t="scanPrerequisite">Publish your reviewed profile first. Choose no alerts or save credentials for the selected channel to run the scan here.</p>
 <section class="subcard" id="first-scan" aria-labelledby="scan-title" hidden>
 <h2 id="scan-title" data-t="scanTitle">6. Run your first scan (optional)</h2>
 <p id="scan-help" data-t="scanHelp">This starts a real job scan, which may send matching jobs to your configured channel. It does not change the schedule. Check the Actions tab for progress.</p>
@@ -241,17 +277,22 @@
 </div>
 <button id="run-first-scan" type="button" disabled aria-describedby="scan-help" data-t="runScan">Run first scan</button>
 </section>
-</details>
-<p id="status" role="status" aria-live="polite" tabindex="-1"></p>
+<div id="scan-progress" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+<p><a id="open-actions" target="_blank" rel="noopener noreferrer" data-t="openActions" hidden>Open GitHub Actions (new tab)</a></p>
+<p><a href="jobs.html" id="open-private-viewer" data-t="openPrivateViewer">Open Private Job Viewer</a></p>
 <section class="card" aria-labelledby="linkedin-title">
 <h2 id="linkedin-title" data-t="linkedinTitle">Search for remote jobs on LinkedIn</h2>
 <p id="linkedin-help" data-t="linkedinHelp">The search uses only your selected job titles and remote region. LinkedIn receives these terms only when you open the link. No GitHub token is needed.</p>
 <p id="linkedin-empty" data-t="linkedinEmpty">Enter at least one valid title to build a search link.</p>
 <a id="linkedin-search" target="_blank" rel="noopener noreferrer" aria-describedby="linkedin-help" data-t="linkedinLink" hidden>Open LinkedIn search (new tab)</a>
 </section>
+<button type="button" data-go="4" aria-controls="alerts-step" data-t="backAlerts">Back to Alerts</button>
+</section>
+<div id="status" class="status-banner" data-tone="" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+<div id="publication-status" class="status-banner" data-tone="" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 </main>
 <section id="gemini-print-sheet" aria-labelledby="gemini-print-title" hidden>
-<h2 id="gemini-print-title"></h2>
+<h2 id="gemini-print-title" data-gemini="printTitle">Résumé draft</h2>
 <div id="gemini-print-text"></div>
 </section>
 </body>

@@ -2145,7 +2145,9 @@ def run_monitor(*, export_local: bool = False) -> None:
     upskill_txt = build_upskilling_summary(evaluated_jobs)
     sent = 0
     try:
-        if use_email:
+        if prof.get("notification_channel") == "none":
+            logger.info("Notification delivery disabled by the profile.")
+        elif use_email:
             if approved_jobs:
                 subject = f"AI Job Radar: {len(approved_jobs)} new job matches"
                 body = "\n\n".join(_job_digest_line(item) for item in approved_jobs)

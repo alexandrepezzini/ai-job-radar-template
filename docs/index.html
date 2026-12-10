@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-v+CAofvtYx53FUgVHsAzKuvX30jFAveRihoY0W5dmjw='; style-src 'sha256-xNsIyL0AfOVVI2ZbkP2Z8Wd8GGWeOdOlsKbspfCYSeo='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-57v22OaOydAxA4MqwPF4gxwIh58AYmi+SeeGyshJa3Q=' 'self'; style-src 'sha256-8wJBuiYlY1cs8WPPmBHfhUlSovlfOe/FAftfxjX0i4U=' 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:,">
+<link rel="stylesheet" href="status-banner.css">
 <title>Set up AI Job Radar</title>
+<meta name="description" content="Prepare your AI Job Radar profile in the browser or use the local setup wizard.">
 <style>
 :root {
   color-scheme: light;
@@ -122,8 +124,6 @@ summary { padding: .5rem 0; color: var(--accent); font-weight: 650; }
 details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.5rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: .45rem; margin-block: .75rem; }
 .tabs button { border-radius: 2rem; }
-#status { min-block-size: 1.6em; color: var(--muted); }
-#input-error { color: var(--danger); font-weight: 650; }
 @media (max-width: 35rem) {
   .hero { grid-template-columns: minmax(0, 1fr); }
   .hero-radar { inline-size: 7rem; grid-row: 1; justify-self: start; }
@@ -211,8 +211,8 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
         <p id="destination-help" data-t="destination">To set up optional publishing, enter the owner and repository name exactly as shown in your new GitHub URL. Leave both blank for local-only setup. Do not enter a password or token here.</p>
         <label for="repo" data-t="repoInput">GitHub repository URL or owner/repo</label>
         <input id="repo" maxlength="164" aria-describedby="destination-help input-error repo-preview" autocomplete="off" spellcheck="false">
-        <p id="repo-preview" role="status" hidden></p>
-        <p id="input-error" role="alert" hidden></p>
+        <div id="repo-preview" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+        <div id="input-error" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
       </section>
     </li>
     <li>
@@ -240,14 +240,15 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
             </div>
             <pre><code id="command"></code></pre>
           </div>
-          <p id="status" role="status" aria-live="polite"></p>
+          <div id="status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
         </div>
       </section>
     </li>
   </ol>
   </details>
 </main>
-<script>
+<script type="module">
+import {renderStatusBanner} from './status-banner.mjs';
 'use strict';
 const copy = {
   'en-US': {
@@ -319,7 +320,9 @@ function unixCommand(destination) {
     `AI_JOB_RADAR_SETUP_REPO="${destination}" .venv/bin/python web_setup.py'`
   ].join('; ');
 }
+let copyRevision = 0;
 function render() {
+  copyRevision++;
   const locale = byId('locale').value;
   const guide = {
     'en-US': {
@@ -383,12 +386,10 @@ function render() {
   const invalid = Boolean(input) && (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(destination) ||
     ['.', '..'].includes(destination.split('/')[1]) || destination.toLowerCase() === 'alexandrepezzini/ai-job-radar-template');
   byId('repo').setAttribute('aria-invalid', String(invalid));
-  byId('repo-preview').hidden = invalid || !destination;
-  byId('repo-preview').textContent = invalid ? '' : destination;
-  byId('input-error').hidden = !invalid;
-  byId('input-error').textContent = invalid ? text.invalid : '';
+  renderStatusBanner(byId('repo-preview'), invalid ? '' : destination, 'info');
+  renderStatusBanner(byId('input-error'), invalid ? text.invalid : '', 'error');
   byId('copy').disabled = invalid;
-  byId('status').textContent = '';
+  renderStatusBanner(byId('status'), '');
   const target = invalid ? '' : destination;
   byId('command').textContent = invalid ? '' : (system === 'windows' ? windowsCommand(target) : unixCommand(target));
   document.querySelector('.terminal-shell').textContent = system === 'windows' ? 'PowerShell' : `${text.terminal} / Bash`;
@@ -407,10 +408,14 @@ for (const id of systems) {
 byId('locale').addEventListener('change', render);
 byId('repo').addEventListener('input', render);
 byId('copy').addEventListener('click', async () => {
+  const attempt = ++copyRevision;
+  renderStatusBanner(byId('status'), '');
   let result = 'copied';
   try { await navigator.clipboard.writeText(byId('command').textContent); }
   catch { result = 'copyFailed'; }
-  byId('status').textContent = copy[byId('locale').value][result];
+  if (attempt === copyRevision) {
+    renderStatusBanner(byId('status'), copy[byId('locale').value][result], result === 'copied' ? 'success' : 'error');
+  }
 });
 render();
 </script>

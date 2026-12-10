@@ -78,7 +78,8 @@ class JobsViewerBrowserTests(unittest.TestCase):
         request = route.request
         url = urlsplit(request.url)
         origin = f'{url.scheme}://{url.netloc}'
-        assets = {'/jobs.html': 'text/html', '/jobs-viewer.mjs': 'text/javascript', '/jobs.css': 'text/css'}
+        assets = {'/jobs.html': 'text/html', '/jobs-viewer.mjs': 'text/javascript', '/jobs.css': 'text/css',
+                  '/status-banner.mjs': 'text/javascript', '/status-banner.css': 'text/css'}
         if origin == ORIGIN and request.method == 'GET' and url.path in assets and not url.query:
             file = ROOT / 'docs' / url.path[1:]
             if file.is_file():
@@ -150,6 +151,16 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#session-status')).to_contain_text('token')
         self.assertEqual(len(self.gets), 3)
 
+    def test_handoff_prefills_repository_without_loading_or_retaining_token(self) -> None:
+        from playwright.sync_api import expect
+
+        self.page.evaluate('(repo) => sessionStorage.setItem("ai_job_radar_handoff", JSON.stringify({repo}))', REPO)
+        self.page.reload()
+        expect(self.page.locator('#repo')).to_have_value(REPO)
+        expect(self.page.locator('#token')).to_have_value('')
+        self.assertIsNone(self.page.evaluate('sessionStorage.getItem("ai_job_radar_handoff")'))
+        self.assertEqual(self.gets, [])
+
     def test_unsafe_job_url_and_missing_audit_have_separate_messages(self) -> None:
         from playwright.sync_api import expect
 
@@ -161,6 +172,23 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#job-results a')).to_have_count(0)
         self.page.locator('#audit-tab').click()
         expect(self.page.locator('#audit-status')).to_contain_text('not been published yet')
+
+    def test_missing_matches_explains_how_to_generate_snapshot(self) -> None:
+        from playwright.sync_api import expect
+
+        self.overrides[JOBS_PATH] = (404, {})
+        self.load()
+        expect(self.page.locator('#session-status')).to_have_attribute('data-tone', 'warning')
+        expect(self.page.locator('#session-status').get_by_role('status')).to_contain_text('could not be loaded')
+        expect(self.page.locator('#jobs-status')).to_have_attribute('data-tone', 'warning')
+        expect(self.page.locator('a[href="index.html"]')).to_have_text('Back to the setup guide')
+        expect(self.page.locator('#token')).to_have_value('')
+        for locale, branch in (('en-US', 'default branch'), ('pt-BR', 'branch padrão'),
+                               ('es-MX', 'rama predeterminada')):
+            self.page.locator('#language').select_option(locale)
+            status = self.page.locator('#jobs-status')
+            expect(status).to_contain_text('Job Monitor')
+            expect(status).to_contain_text(branch)
 
     def test_snapshot_bounds_timestamp_and_missing_repository(self) -> None:
         from playwright.sync_api import expect
@@ -195,6 +223,8 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#job-results li')).not_to_contain_text('Salary:')
         self.page.locator('#language').select_option('es-MX')
         self.page.locator('#audit-tab').click()
+        expect(self.page.locator('#audit-status')).to_have_attribute('data-tone', 'warning')
+        expect(self.page.locator('#audit-status').get_by_role('status')).to_contain_text('resultados parciales')
         expect(self.page.locator('#audit-results')).to_contain_text('Nivel de detalle')
         expect(self.page.locator('#audit-results')).to_contain_text('Solo título y ubicación')
 

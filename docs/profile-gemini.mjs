@@ -1,3 +1,4 @@
+import {renderStatusBanner} from './status-banner.mjs';
 import {redactText} from './profile-data.mjs';
 
 // Trust boundary: the reviewed excerpt and in-memory key go only to Google's API.
@@ -30,7 +31,7 @@ const THINKING_LEVELS = new Map([
 const copy = {
   'en-US': {
     title: 'Draft a résumé with Google Gemini (optional)',
-    help: 'Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. Generating a draft does not enable scheduled AI use. Saving the key for weekly audits requires a separate opt-in in Step 5.',
+    help: 'Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. Generating a draft does not enable scheduled AI use. Saving the key for weekly audits requires a separate opt-in in Step 4.',
     source: 'Exact excerpt to send (up to 12,000 characters)',
     key: 'Gemini API key',
     studioLink: 'Create a Gemini API key in Google AI Studio (new tab)',
@@ -59,7 +60,7 @@ const copy = {
   },
   'pt-BR': {
     title: 'Crie um rascunho de currículo com o Google Gemini (opcional)',
-    help: 'Somente o trecho abaixo vai diretamente para o Google quando você autoriza o envio e seleciona Gerar. Ele pode incluir texto dos dois documentos. Ocultar dados não é anonimizar. Primeiro, remova dados privados que ainda apareçam no campo de revisão acima. O Google trata o trecho e a chave de API segundo seus próprios termos. Gerar um rascunho não ativa o uso programado de IA. Salvar a chave para auditorias semanais exige uma confirmação separada no passo 5.',
+    help: 'Somente o trecho abaixo vai diretamente para o Google quando você autoriza o envio e seleciona Gerar. Ele pode incluir texto dos dois documentos. Ocultar dados não é anonimizar. Primeiro, remova dados privados que ainda apareçam no campo de revisão acima. O Google trata o trecho e a chave de API segundo seus próprios termos. Gerar um rascunho não ativa o uso programado de IA. Salvar a chave para auditorias semanais exige uma confirmação separada na etapa 4.',
     source: 'Trecho exato a enviar (até 12.000 caracteres)',
     key: 'Chave de API do Gemini',
     studioLink: 'Crie uma chave da API do Gemini no Google AI Studio (nova aba)',
@@ -88,7 +89,7 @@ const copy = {
   },
   'es-MX': {
     title: 'Crea un borrador de currículum con Google Gemini (opcional)',
-    help: 'Solo el fragmento que se muestra abajo va directamente a Google cuando das tu consentimiento y eliges Generar. Puede incluir texto de ambos documentos. Ocultar datos no es anonimizar. Primero elimina los datos privados que queden en el campo de revisión de arriba. Google procesa el fragmento y la clave de API conforme a sus propios términos. Generar un borrador no activa el uso programado de IA. Guardar la clave para auditorías semanales requiere una confirmación aparte en el paso 5.',
+    help: 'Solo el fragmento que se muestra abajo va directamente a Google cuando das tu consentimiento y eliges Generar. Puede incluir texto de ambos documentos. Ocultar datos no es anonimizar. Primero elimina los datos privados que queden en el campo de revisión de arriba. Google procesa el fragmento y la clave de API conforme a sus propios términos. Generar un borrador no activa el uso programado de IA. Guardar la clave para auditorías semanales requiere una confirmación aparte en el paso 4.',
     source: 'Fragmento exacto que se enviará (hasta 12,000 caracteres)',
     key: 'Clave de API de Gemini',
     studioLink: 'Crea una clave de la API de Gemini en Google AI Studio (nueva pestaña)',
@@ -355,7 +356,7 @@ export function setupGemini({get, available, adopt, session}) {
     if (!printing) return;
     printing = false;
     field('print-sheet').hidden = true;
-    field('print-title').textContent = '';
+    field('print-title').textContent = copy[locale()].printTitle;
     field('print-text').textContent = '';
     document.body.classList.remove('printing-gemini');
     window.removeEventListener('afterprint', clearPrint);
@@ -382,9 +383,12 @@ export function setupGemini({get, available, adopt, session}) {
     const noDraft = !draftText();
     for (const action of ['copy', 'adopt', 'download-md', 'print']) field(action).disabled = noDraft;
     const message = status ? text[status] : next ? '' : text.waiting;
-    if (field('status').textContent !== message) field('status').textContent = message;
+    const tone = status === 'running' ? 'progress' : ['ready', 'adopted'].includes(status) ? 'success' :
+      ['quota', 'unavailable', 'outputLimit', 'safety'].includes(status) ? 'warning' : status ? 'error' : 'info';
+    renderStatusBanner(field('status'), message, tone);
     const feedback = actionStatus ? text[actionStatus] : '';
-    if (field('action-status').textContent !== feedback) field('action-status').textContent = feedback;
+    const actionTone = actionStatus.endsWith('Error') ? 'error' : actionStatus === 'copied' ? 'success' : 'info';
+    renderStatusBanner(field('action-status'), feedback, actionTone);
   }
 
   function clearConsent() {

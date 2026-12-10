@@ -37,9 +37,9 @@ class BrowserExportTests(unittest.TestCase):
         from playwright.sync_api import expect, sync_playwright
 
         expected = {
-            "en-US": ("0 means unknown", "Open LinkedIn", "only in this tab"),
-            "pt-BR": ("0 significa que", "Abrir LinkedIn", "apenas nesta aba"),
-            "es-MX": ("0 significa que", "Abrir LinkedIn", "en esta pestaña"),
+            "en-US": ("0 means the duration is unknown", "Open LinkedIn", "only in this tab"),
+            "pt-BR": ("0 indica duração desconhecida", "Abrir LinkedIn", "apenas nesta aba"),
+            "es-MX": ("0 indica que no se conoce la duración", "Abrir LinkedIn", "en esta pestaña"),
         }
         axe = (DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text()
         with sync_playwright() as pw:
@@ -57,8 +57,8 @@ class BrowserExportTests(unittest.TestCase):
                             page.goto(f"{ORIGIN}/profile.html")
                             page.locator("#locale").select_option(locale)
                             expect(page.locator("html")).to_have_attribute("lang", locale)
-                            expect(page.locator("#suggestions-help")).to_contain_text(unknown, timeout=1000)
-                            expect(page.locator("#linkedin-search")).to_be_hidden()
+                            steps = page.locator("#setup-stepper")
+                            self.assertIsNone(page.locator("#linkedin-search").get_attribute("href"))
                             growth = page.locator("#growth")
                             page.locator("#resume").focus()
                             page.keyboard.press("Tab")
@@ -74,13 +74,17 @@ class BrowserExportTests(unittest.TestCase):
                             self.assertEqual(page.locator("#resume-file b").count(), 0)
                             self.assertRegex(page.locator("#resume-file").inner_text(), r"\d")
                             page.locator("#extract").click()
+                            expect(page.locator("#review-title")).to_be_focused()
+                            expect(page.locator("#suggestions-help")).to_contain_text(unknown)
                             expect(page.locator("#titles")).to_have_value("support engineer")
                             expect(page.locator("#skills")).to_have_value("support=0\njira=3\npython=0")
                             self.assertNotIn("fixture@example.test", page.locator("#review").input_value())
                             page.locator("#titles").fill("Escalation Engineer, Support Engineer")
                             page.locator("#skills").fill("python=8")
                             page.locator("#region").fill("México")
+                            page.locator('#profile-step [data-go="3"]').click()
                             page.locator("#confirmed").check()
+                            steps.locator('[data-step="1"]').click()
                             growth.set_input_files({"name": "extra.md", "mimeType": "text/markdown",
                                                     "buffer": b"Docker"})
                             expect(page.locator("#confirmed")).not_to_be_checked()
@@ -92,7 +96,9 @@ class BrowserExportTests(unittest.TestCase):
                             )
                             expect(page.locator("#titles")).to_have_value("Escalation Engineer, Support Engineer")
                             expect(page.locator("#skills")).to_have_value("python=8")
+                            steps.locator('[data-step="5"]').click()
                             link = page.locator("#linkedin-search")
+                            expect(link).to_be_visible()
                             expect(link).to_contain_text(link_label)
                             url = urlsplit(link.get_attribute("href") or "")
                             self.assertEqual((url.scheme, url.netloc, url.path),
@@ -103,6 +109,15 @@ class BrowserExportTests(unittest.TestCase):
                             })
                             expect(link).to_have_attribute("target", "_blank")
                             self.assertIn("noreferrer", (link.get_attribute("rel") or "").split())
+                            if scheme == "light" and locale == "en-US":
+                                href = url.geturl()
+                                context.route(href, lambda route: route.fulfill(body="Offline fixture"))
+                                with context.expect_event(
+                                    "response", predicate=lambda res, expected=href: res.url == expected
+                                ) as nav:
+                                    link.click()
+                                self.assertNotIn("referer", nav.value.request.headers)
+                            steps.locator('[data-step="2"]').click()
                             studio_labels = {
                                 'en-US': 'Create a Gemini API key', 'pt-BR': 'Crie uma chave da API do Gemini',
                                 'es-MX': 'Crea una clave de la API de Gemini',
@@ -113,6 +128,7 @@ class BrowserExportTests(unittest.TestCase):
                             expect(studio).to_have_attribute('href', 'https://aistudio.google.com/api-keys')
                             expect(studio).to_have_attribute('target', '_blank')
                             expect(studio).to_have_attribute('rel', 'noopener noreferrer')
+                            page.locator('#profile-step [data-go="3"]').click()
                             page.locator("#publication summary").click()
                             visibility = {'en-US': 'Select Private', 'pt-BR': 'Selecione Private',
                                           'es-MX': 'Selecciona Private'}
@@ -123,7 +139,12 @@ class BrowserExportTests(unittest.TestCase):
                                 'aria-describedby', 'private-copy-help',
                             )
                             expect(page.locator('#telegram-credential-help')).to_contain_text('@BotFather')
-                            expect(page.locator('#telegram-credential-help')).to_contain_text('@userinfobot')
+                            telegram = page.locator('#telegram-credential-help')
+                            expect(telegram).to_contain_text('/newbot')
+                            expect(telegram).to_contain_text('api.telegram.org')
+                            expect(telegram).to_contain_text('getUpdates')
+                            expect(telegram).to_contain_text('message.chat.id')
+                            expect(telegram).not_to_contain_text('@userinfobot')
                             expect(page.locator('#gmail-credential-help')).to_contain_text('16')
                             expect(page.locator("#combined-token-help")).to_contain_text(reentry)
                             expect(page.locator('#github-repo + .token-checklist')).to_be_visible()
@@ -219,21 +240,18 @@ class BrowserExportTests(unittest.TestCase):
                             ]}})).violations.map(({id, nodes}) => [id, nodes.map(node => node.target)])""")
                             self.assertEqual(violations, [])
                             self.assertEqual(external, [])
-                            if scheme == "light" and locale == "en-US":
-                                href = url.geturl()
-                                context.route(href, lambda route: route.fulfill(body="Offline fixture"))
-                                with context.expect_event(
-                                    "response", predicate=lambda res, expected=href: res.url == expected
-                                ) as nav:
-                                    link.click()
-                                self.assertNotIn("referer", nav.value.request.headers)
+                            steps.locator('[data-step="2"]').click()
                             page.locator("#titles").fill("https://example.test/invalid")
+                            steps.locator('[data-step="5"]').click()
                             expect(link).to_be_hidden()
                             self.assertIsNone(link.get_attribute("href"))
+                            steps.locator('[data-step="2"]').click()
                             page.locator("#titles").fill("")
+                            steps.locator('[data-step="1"]').click()
                             page.locator("#extract").click()
-                            expect(page.locator("#documents-badge")).to_be_visible()
+                            expect(page.locator("#review-title")).to_be_focused()
                             expect(page.locator("#titles")).to_have_value("support engineer")
+                            steps.locator('[data-step="5"]').click()
                             expect(link).to_be_visible()
                     context.close()
                 self.assertEqual(len(theme_backgrounds), 2)
@@ -329,6 +347,18 @@ class BrowserExportTests(unittest.TestCase):
                         expect(page.locator("#review-redaction-count")).to_contain_text("0")
                 self.assertEqual(external, [])
 
+    def test_stepper_has_five_linked_panels(self) -> None:
+        page = BeautifulSoup((DOCS / 'profile.html').read_text(), 'html.parser')
+        links = page.select('#setup-stepper [data-step]')
+        self.assertEqual(len(links), 5)
+        self.assertEqual(len(page.select('#setup-stepper [aria-current="step"]')), 1)
+        for link in links:
+            panel_id = link.get('aria-controls')
+            if not isinstance(panel_id, str):
+                self.fail('Missing or invalid step panel ID')
+            self.assertIsNotNone(page.find(id=panel_id))
+        self.assertIsNotNone(page.select_one('#schedule option[value="12x"]'))
+
     def test_page_contract(self) -> None:
         page = BeautifulSoup((DOCS / "profile.html").read_text(), "html.parser")
         ids = [node.get("id") for node in page.select("[id]")]
@@ -337,9 +367,11 @@ class BrowserExportTests(unittest.TestCase):
             self.assertIn(node.get("for"), ids)
         self.assertEqual(len(page.select("main")), 1)
         self.assertEqual(
-            {tag.get('id') for tag in page.select('[role=status]')},
-            {'status', 'parsed-repository', 'token-copy-status', 'session-token-status', 'gemini-session-status'},
+            {tag.parent.get('id') for tag in page.select('.status-banner > [role=status]') if tag.parent},
+            {'status', 'parsed-repository', 'verified-destination', 'token-copy-status', 'session-token-status',
+             'gemini-session-status', 'gemini-status', 'gemini-action-status', 'publication-status', 'scan-progress'},
         )
+        self.assertIsNotNone(page.select_one('#scan-step #scan-progress > [role="status"]'))
         for control in ("download-profile", "download-resume", "publish", "save-secrets", "run-first-scan"):
             self.assertIsNotNone(page.select_one(f"#{control}[disabled]"))
         token_field = page.select_one('#github-token[type="password"]')
@@ -393,6 +425,8 @@ class BrowserExportTests(unittest.TestCase):
                 page.locator("#skills").fill("Jira=3")
                 page.locator('#schedule').select_option('4x')
                 page.locator('#utc-offset').select_option('5.75')
+                page.locator('#profile-step [data-go="3"]').click()
+                expect(page.locator('#export-title')).to_be_focused()
                 self.assertTrue(page.locator("#download-profile").is_disabled())
                 page.locator("#confirmed").check()
                 with page.expect_download() as downloaded:
@@ -489,6 +523,7 @@ class BrowserExportTests(unittest.TestCase):
                 expect(page.locator("#publication-status")).to_contain_text("published in one commit")
                 expect(page.locator("#github-token")).to_have_value("")
                 self.assertEqual([method for method in calls if method != "GET"], ["POST", "POST", "PATCH"])
+                page.locator('#setup-stepper [data-step="2"]').click()
                 page.locator("#review").fill("Updated text")
                 self.assertTrue(page.locator("#download-profile").is_disabled())
                 page.evaluate((DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text())

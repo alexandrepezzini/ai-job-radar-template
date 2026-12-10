@@ -30,6 +30,23 @@ The script runs Ruff, mypy, Bandit without a severity flag, a locked-dependency 
 
 The script does not install dependencies, edit source files, or change Git state. It stops on the first failure. Re-run after addressing failures or changing the staged patch. A passing local gate does not replace required GitHub checks.
 
+## UI quality audit
+
+For UI changes, run the separate `ui-quality` CI check in addition to the Chromium/axe-core browser tests. The audit uses real loopback-served pages: the onboarding guide, the private viewer with no session, all five profile-builder steps, and the three local setup wizard steps. It uses synthetic data and starts no real service integrations. It checks light mode and the default English locale at desktop 1280×800 and mobile 375×812; retain the existing locale, theme, keyboard, and interaction tests.
+
+With Node 22.19+, Python 3.12+ and its locked runtime dependencies, and an installed Chrome or Chromium:
+
+```bash
+npm ci --prefix scripts/ui-quality --ignore-scripts --no-audit --no-fund
+CHROME_PATH=/path/to/chrome PYTHON=python3 node scripts/audit_ui_quality.mjs
+```
+
+The install is a separate, explicit step. Neither the audit nor preflight downloads anything. The browser blocks non-fixture requests, and CI additionally runs in a network namespace with only loopback enabled. Never run this audit with real credentials, uploads, or private dashboards.
+
+- Lighthouse navigation: accessibility and best practices at least 95, performance and SEO at least 90. Performance uses the local runner without Lighthouse throttling. Post-navigation steps use Lighthouse accessibility snapshots (at least 95); navigation-only scores are not imputed to a snapshot. Both light and dark schemes run at 1280×800 and 375×812.
+- Pa11y HTML_CodeSniffer (WCAG2AA): zero errors, with warnings and notices counted separately. Pa11y issue counts are not a Lighthouse score. Vendored axe-core: zero violations for the configured WCAG tags.
+- Fail on unexpected requests, page exceptions, unverified states, viewport mismatches, or horizontal overflow. Diagnostics are per page/state and viewport. A missing tool or incomplete run is not a pass. These automated checks do not establish WCAG conformance.
+
 ## Context & Token-Efficiency Protocol
 
 1. Scope file discovery and edits to the active subsystem. For web onboarding or wizard tasks, start with `AGENTS.md`, the relevant `docs/` pages and assets, `web_setup.py`, `wizard_i18n.py`, and their corresponding UI and accessibility tests. Do not read unrelated collectors or evaluation modules. If a necessary contract falls outside an explicit scope boundary, ask before expanding that boundary.

@@ -1,4 +1,4 @@
-"""Frontend-only copy for the local web setup wizard."""
+"""Local web wizard copy and shared setup schedule labels."""
 
 from i18n import STRINGS, WIZARD_SECURITY_STRINGS
 from provisioning_strings import PROVISIONING_STRINGS
@@ -11,8 +11,44 @@ title warn step_tpl pct_tpl s1 cv cv_opt h_cv gr h_gr s2 preset p_auto p_sup p_s
 roles geo h_geo freq utc win_s win_e h_win s3 chan c_tg c_em next2 next3 prev save saving help credits
 """.split()
 
+SCHEDULE_FREQUENCY_NAMES = {
+    "en-US": {"4x": "Four times daily", "12x": STRINGS["en-US"]["f12"]},
+    "pt-BR": {"4x": "Quatro vezes por dia", "12x": STRINGS["pt-BR"]["f12"]},
+    "es-MX": {"4x": "Cuatro veces al día", "12x": STRINGS["es-MX"]["f12"]},
+}
+
 # Keep each row together so that additions cannot omit one of the supported locales.
 _COPY = {
+    "review_uploads": (
+        "Review redacted uploads", "Revisar arquivos com dados removidos", "Revisar archivos con datos ocultos",
+    ),
+    "review_cv": ("Redacted résumé", "Currículo com dados removidos", "Currículum con datos ocultos"),
+    "review_growth": (
+        "Redacted growth notes", "Notas de crescimento com dados removidos", "Notas de desarrollo con datos ocultos",
+    ),
+    "review_help": (
+        "This preview runs locally. Remove any remaining personal details before continuing. "
+        "Edits are checked again on save.",
+        "A prévia é feita localmente. Remova qualquer dado pessoal restante antes de continuar. "
+        "As alterações são verificadas novamente ao salvar.",
+        "La vista previa se genera localmente. Elimina los datos personales que queden antes de continuar. "
+        "Los cambios se revisan de nuevo al guardar.",
+    ),
+    "review_stale": (
+        "The upload selection or saved résumé changed. Review the current files and try again.",
+        "A seleção de arquivos ou o currículo salvo mudou. Revise os arquivos atuais e tente novamente.",
+        "La selección de archivos o el currículum guardado cambió. Revisa los archivos actuales e inténtalo de nuevo.",
+    ),
+    "schedule_help": (
+        "Scheduled runs use fixed UTC times and do not adjust for daylight saving time. More frequent runs can use "
+        "your GitHub Actions minutes faster and can increase the chance of hitting job source rate limits.",
+        "As execuções agendadas usam horários fixos em UTC e não seguem o horário de verão. Execuções mais frequentes "
+        "podem consumir mais rapidamente os minutos do GitHub Actions e aumentar o risco de atingir os limites de "
+        "requisições das fontes de vagas.",
+        "Las ejecuciones programadas usan horarios fijos en UTC y no se ajustan al horario de verano. Las ejecuciones "
+        "más frecuentes pueden agotar antes los minutos de GitHub Actions y aumentar el riesgo de alcanzar los límites "
+        "de solicitudes de las fuentes de empleo.",
+    ),
     "language": ("Language", "Idioma", "Idioma"),
     "theme": ("Theme", "Tema", "Tema"),
     "theme_auto": ("Auto", "Automático", "Automático"),
@@ -292,9 +328,12 @@ _COPY = {
         "Token de Telegram: envía /newbot a @BotFather y copia el token.",
     ),
     "chat_help": (
-        "Telegram chat ID: Send /start to @userinfobot, copy your numeric ID, and start your new bot.",
-        "ID do chat: envie /start para @userinfobot, copie seu ID numérico e inicie seu novo bot.",
-        "ID de chat: envía /start a @userinfobot, copia tu ID numérico e inicia tu nuevo bot.",
+        "Telegram chat ID: Send /start to your own bot. Use getUpdates on the official Telegram Bot API "
+        "(api.telegram.org) to read message.chat.id. Never share your bot token with third parties.",
+        "ID do chat: envie /start para seu próprio bot. Use getUpdates na API oficial de bots do Telegram "
+        "(api.telegram.org) para ler message.chat.id. Nunca compartilhe o token com terceiros.",
+        "ID de chat: envía /start a tu propio bot. Usa getUpdates en la API oficial de bots de Telegram "
+        "(api.telegram.org) para leer message.chat.id. Nunca compartas el token con terceros.",
     ),
     "gmail_help": (
         "Gmail: Enable 2-Step Verification in your Google Account, then create a 16-character app password.",
@@ -318,9 +357,9 @@ _COPY = {
         "Token de Telegram (@BotFather)",
     ),
     "telegram_chat": (
-        "Telegram chat ID (@userinfobot)",
-        "ID do chat do Telegram (@userinfobot)",
-        "ID de chat de Telegram (@userinfobot)",
+        "Telegram chat ID (getUpdates)",
+        "ID do chat do Telegram (getUpdates)",
+        "ID de chat de Telegram (getUpdates)",
     ),
     "optimize_on_save": (
         "Generate a résumé draft with Gemini (optimized_resume_suggestion.md)",
@@ -430,7 +469,7 @@ _OVERRIDES = {
         "h_win": "Limites de disponibilidade, não duração do turno. Ex.: começar a partir das 06:00 e sair até 22:00.",
         "s3": "3. Canal de notificação e auditoria com IA",
         "chan": "Canal de notificação",
-        "c_tg": "Telegram (recomendado, @BotFather + @userinfobot)",
+        "c_tg": "Telegram (recomendado, @BotFather e getUpdates)",
         "c_em": "E-mail (Gmail com senha de app)",
         "next2": "Próximo: cargos e frequência →",
         "next3": "Próximo: notificações →",
@@ -459,7 +498,7 @@ _OVERRIDES = {
         "h_win": "Límites de disponibilidad, no duración del turno. Por ejemplo, de las 06:00 a las 22:00.",
         "s3": "3. Canal de notificación y auditoría con IA",
         "chan": "Canal de notificación",
-        "c_tg": "Telegram (recomendado, @BotFather + @userinfobot)",
+        "c_tg": "Telegram (recomendado, @BotFather y getUpdates)",
         "c_em": "Correo (Gmail con contraseña de aplicación)",
         "help": "Ayuda: cómo obtener un token de Telegram, ID de chat, contraseña de Gmail o clave de Gemini",
         "credits": "Desarrollado por Alexandre Pezzini • Comparte y adapta con atribución",
