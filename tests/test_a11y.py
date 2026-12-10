@@ -16,6 +16,64 @@ AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class ProfileReviewAccessibilityTests(unittest.TestCase):
+    def test_stepper_keyboard_navigation_and_mobile_accessibility(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        panels = ("documents", "profile-step", "save-step", "alerts-step", "scan-step")
+        external: list[str] = []
+        axe = AXE_PATH.read_text()
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            for scheme in ("light", "dark"):
+                with browser.new_context(
+                    viewport={"width": 375, "height": 812}, color_scheme=scheme, service_workers="block",
+                ) as context:
+                    context.route("**/*", lambda route: serve_profile(route, external))
+                    page = context.new_page()
+                    for locale in ("en-US", "pt-BR", "es-MX"):
+                        page.goto(f"{ORIGIN}/profile.html")
+                        page.locator("#locale").select_option(locale)
+                        page.evaluate(axe)
+                        nav = page.locator("#setup-stepper")
+                        current = nav.locator('[aria-current="step"]')
+                        expect(page.locator('#save-step #publication')).to_have_count(1)
+                        expect(page.locator('#publication')).to_be_hidden()
+                        for index, panel_id in enumerate(panels, 1):
+                            with self.subTest(scheme=scheme, locale=locale, step=index):
+                                button = nav.locator(f'[data-step="{index}"]')
+                                page.locator("#theme").focus()
+                                for _ in range(index):
+                                    page.keyboard.press("Tab")
+                                expect(button).to_be_focused()
+                                expect(current).to_have_count(1)
+                                expect(current).to_have_attribute("data-step", str(max(1, index - 1)))
+                                page.keyboard.press("Enter" if index % 2 else "Space")
+                                panel = page.locator(f"#{panel_id}")
+                                heading = panel.get_by_role("heading", level=2).first
+                                expect(heading).to_be_focused()
+                                expect(heading).to_be_in_viewport(ratio=1)
+                                self.assertTrue(heading.evaluate("node => node.matches(':focus-visible')"))
+                                expect(current).to_have_count(1)
+                                expect(button).to_have_attribute("aria-current", "step")
+                                for candidate in panels:
+                                    section = page.locator(f"#{candidate}")
+                                    if candidate == panel_id:
+                                        expect(section).to_be_visible()
+                                    else:
+                                        expect(section).to_be_hidden()
+                                size = button.bounding_box()
+                                self.assertIsNotNone(size)
+                                if size is not None:
+                                    self.assertGreaterEqual(min(size["width"], size["height"]), 24)
+                                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                                self.assertEqual(page.evaluate("""async () => (await axe.run()).violations
+                                    .map(({id, nodes}) => [id, nodes.map(node => node.target)])"""), [])
+                        nav.locator('[data-step="1"]').press("Enter")
+                        expect(page.locator("#documents-title")).to_be_focused()
+                        expect(current).to_have_attribute("data-step", "1")
+        self.assertEqual(external, [])
+
     def test_extract_refills_only_blank_fields_and_previews_redacted_document(self) -> None:
         from playwright.sync_api import Route, expect, sync_playwright
 
@@ -68,12 +126,16 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
                     page.locator("#resume").set_input_files({
                         "name": "fixture.md", "mimeType": "text/markdown", "buffer": fixture.encode(),
                     })
+                    page.locator("#manual-profile").press("Enter")
+                    expect(page.locator("#review-title")).to_be_focused()
                     titles = page.locator("#titles")
                     skills = page.locator("#skills")
                     titles.fill("previous title")
                     titles.clear()
                     skills.fill("  ")
+                    page.locator('#setup-stepper [data-step="1"]').click()
                     page.locator("#extract").click()
+                    expect(page.locator("#review-title")).to_be_focused()
                     review = page.locator("#review")
                     expect(review).to_have_value(expected)
                     self.assertEqual(titles.input_value(), "support engineer")
@@ -112,7 +174,9 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
 
                     titles.fill("Manual title")
                     skills.fill("Linux=8")
+                    page.locator('#setup-stepper [data-step="1"]').click()
                     page.locator("#extract").click()
+                    expect(page.locator("#review-title")).to_be_focused()
                     expect(review).to_have_value(expected)
                     expect(titles).to_have_value("Manual title")
                     expect(skills).to_have_value("Linux=8")

@@ -162,6 +162,18 @@ class JobsViewerBrowserTests(unittest.TestCase):
         self.page.locator('#audit-tab').click()
         expect(self.page.locator('#audit-status')).to_contain_text('not been published yet')
 
+    def test_missing_matches_explains_how_to_generate_snapshot(self) -> None:
+        from playwright.sync_api import expect
+
+        self.overrides[JOBS_PATH] = (404, {})
+        self.load()
+        for locale, branch in (('en-US', 'default branch'), ('pt-BR', 'branch padrão'),
+                               ('es-MX', 'rama predeterminada')):
+            self.page.locator('#language').select_option(locale)
+            status = self.page.locator('#jobs-status')
+            expect(status).to_contain_text('Job Monitor')
+            expect(status).to_contain_text(branch)
+
     def test_snapshot_bounds_timestamp_and_missing_repository(self) -> None:
         from playwright.sync_api import expect
 

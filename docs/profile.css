@@ -70,6 +70,14 @@ textarea { resize: vertical; }
 .review-stats { display: flex; flex-wrap: wrap; gap: .15rem 1rem; color: var(--muted); font-size: .9rem; }
 .review-tabs { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
 .review-tabs [aria-selected="true"] { background: var(--accent); color: var(--on-accent); text-decoration: underline; }
+#setup-stepper ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  list-style: none;
+  padding: 0;
+}
+#setup-stepper button[aria-current="step"] { text-decoration: underline; font-weight: 700; }
 .document-sheet {
   box-sizing: border-box;
   width: 100%;

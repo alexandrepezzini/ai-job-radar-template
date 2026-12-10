@@ -123,7 +123,7 @@ Javascript and Dockerfile
 assert.deepEqual(experienceYears, {
   support: 0, aws: 5, 'sql server': 8, 'rest api': 8, python: 0, jira: 0,
   linux: 4, kubernetes: 3, java: 2, api: 11, docker: 0, splunk: 0,
-  terraform: 0, security: 0, oracle: 0, node: 0,
+  terraform: 3, security: 0, oracle: 0, node: 0,
 });
 """)
 
@@ -153,6 +153,86 @@ assert.equal(experienceYears.python, 5);
 assert.equal(experienceYears.linux, 1);
 assert.equal(experienceYears.docker, 0);
 assert.equal(suggestProfile(`${redacted}\nPython (3 years)`, now).experienceYears.python, 3);
+""")
+
+    def test_multiline_linkedin_export_infers_tenure_after_redaction(self) -> None:
+        self.run_js(r"""
+const {prepareReviewText} = await import(new URL('./docs/profile-data.mjs', `file://${process.cwd()}/`));
+const cv = `Contact
+fixture@example.test
+Top Skills
+Python
+Docker
+Jira
+Summary
+Worked with Terraform in a course.
+Experience
+Senior Support Engineer
+Example Company · Full-time
+May 2023 - Present (3 years 8 months)
+São Paulo, Brazil (Remote)
+Working with Jira to resolve customer incidents.
+Provided technical support for services running on Linux.
+Developed and maintained integrations using Python and Docker.
+Maintained deployment docs for the team, but did not use Terraform.
+Maintained Python services and partnered with an Oracle team.
+Supported deployments after completing a Splunk course.
+Developed systems as needed, but rarely used K8s.
+Example Consulting
+Platform Engineer
+Enero de 2024 hasta noviembre de 2025 (1 año y 10 meses)
+Herramientas: Python
+Example Studio
+Analista de Suporte
+jan. de 2022 até abr. de 2023 · 1 ano e 3 meses
+- Desenvolveu serviços em Python.
+Example Short
+Software Engineer
+nov. de 2026 – o momento (1 mês)
+- Used React.
+Education
+Jan 2018 - 2022
+Tools: SIEM`;
+const {text} = prepareReviewText(cv, true, 60000);
+const now = new Date('2026-12-10T00:00:00Z');
+const {titles, experienceYears} = suggestProfile(text, now);
+assert.deepEqual(titles, ['senior support engineer', 'platform engineer', 'analista de suporte']);
+assert.equal(experienceYears.docker, 3);
+assert.equal(experienceYears.jira, 3);
+assert.equal(experienceYears.linux, 3);
+assert.equal(experienceYears.python, 4); // 43 + 15 months, ignoring the overlapping role.
+assert.equal(experienceYears.react, 1);
+for (const name of ['terraform', 'oracle', 'splunk', 'kubernetes', 'siem']) {
+  assert.equal(experienceYears[name], 0, name);
+}
+assert.equal(suggestProfile(`${text}\nSkills\nDocker: 4+ years`, now).experienceYears.docker, 4);
+""")
+
+    def test_parenthetical_role_duration_is_metadata_not_skill_tenure(self) -> None:
+        self.run_js(r"""
+const now = new Date('2026-12-10T00:00:00Z');
+const text = `Experience
+Analista de Suporte (mai. de 2025 até o momento) (9 anos)
+- Trabalhou com Linux, mas não com Docker.
+- Tecnologias: SQL;
+- Ferramentas: Jira
+- Docker = 4+
+- Docker: 3–5 years
+- Terraform: 36+ years
+- Node.js (0+ years)
+- Python (4+ years); 5 years of Python
+- 4+ años de React`;
+const {experienceYears: years} = suggestProfile(text, now);
+assert.equal(years.linux, 0); // Negated line is ambiguous as a whole.
+assert.equal(years.jira, 1); // The dates, not the label, are authoritative.
+assert.equal(years.docker, 0);
+assert.equal(years.terraform, 0);
+assert.equal(years.node, 0);
+assert.equal(years.python, 0); // Conflicting explicit claims remain unknown.
+assert.equal(years.react, 4);
+assert.equal(
+  suggestProfile(`Experience\nMay 2023 - Present (3 years 8 months)\nUsed Jira.`, now).experienceYears.jira, 0,
+);
 """)
 
     def test_skill_tenure_unions_localized_role_intervals_and_prefers_explicit_years(self) -> None:
@@ -257,17 +337,21 @@ for (const name of ['java', 'oracle', 'python', 'jira', 'splunk', 'linux', 'dock
             skills = page.locator("#skills")
             region = page.locator("#region")
             review = page.locator("#review")
+            stepper = page.locator("#setup-stepper")
 
             def extract(text: str) -> None:
+                stepper.locator('[data-step="1"]').click()
                 page.locator("#resume").set_input_files({
                     "name": "fixture.txt", "mimeType": "text/plain", "buffer": text.encode(),
                 })
                 page.locator("#extract").click()
-                expect(page.locator("#documents-badge")).to_be_visible()
+                expect(page.locator("#review-title")).to_be_focused()
+                expect(stepper.locator('[aria-current="step"]')).to_have_attribute("data-step", "2")
 
             extract("Experience\nSoftware Engineer | 2020 - 2023\n- Used Python.")
             expect(titles).to_have_value("software engineer")
             expect(skills).to_have_value("python=3")
+            page.locator('#profile-step [data-go="3"]').click()
             page.locator("#confirmed").check()
             extract("Experience\nPlatform Engineer | 2021 - 2023\n- Used Docker.")
             expect(titles).to_have_value("platform engineer")

@@ -53,7 +53,9 @@ function sha(value) {
 }
 
 const WORKFLOW = '.github/workflows/job_monitor.yml';
-const CRONS = new Map([['1x', '17 12 * * *'], ['2x', '17 12,22 * * *'], ['4x', '17 0,6,12,18 * * *']]);
+const CRONS = new Map([
+  ['1x', '17 12 * * *'], ['2x', '17 12,22 * * *'], ['4x', '17 0,6,12,18 * * *'], ['12x', '0 */2 * * *'],
+]);
 
 // Only rewrite a single, simple schedule entry under the template's top-level `on`.
 // Refuse custom YAML shapes instead of reserializing or guessing at their meaning.

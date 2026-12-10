@@ -71,7 +71,7 @@ function redactPersonalDetails(text) {
 }
 
 const LOCALE_OFFSETS = new Map([["en-US", -5], ["pt-BR", -3], ["es-MX", -6]]);
-const CHANNELS = new Set(["telegram", "email"]);
+const CHANNELS = new Set(["telegram", "email", "none"]);
 const RESERVED_SKILLS = new Set(["__proto__", "constructor", "prototype"]);
 
 function normalizedKey(value) {
@@ -103,7 +103,7 @@ function parseSkills(skills) {
  * profile fields are returned. This neither reads résumé text nor accepts notification credentials.
  * Titles and skills are normalized to lower case; invalid skill entries throw with a line number.
  * @param {{titles?: string, region?: string, language?: string, skills?: string, channel?: string,
- *   schedule?: '1x'|'2x'|'4x', utcOffset?: number}} input
+ *   schedule?: '1x'|'2x'|'4x'|'12x', utcOffset?: number}} input
  * @returns {object}
  */
 export function makeProfile({ titles = "", region = "", language = "en-US", skills = "", channel = "telegram",
@@ -113,7 +113,7 @@ export function makeProfile({ titles = "", region = "", language = "en-US", skil
   }
   if (!LOCALE_OFFSETS.has(language)) throw new RangeError("Unsupported profile language");
   if (!CHANNELS.has(channel)) throw new RangeError("Unsupported notification channel");
-  if (!["1x", "2x", "4x"].includes(schedule)) throw new RangeError("Unsupported scan frequency");
+  if (!["1x", "2x", "4x", "12x"].includes(schedule)) throw new RangeError("Unsupported scan frequency");
   if (typeof utcOffset !== 'number' || !Number.isInteger(utcOffset * 4) || utcOffset < -12 || utcOffset > 14) {
     throw new RangeError("Unsupported UTC offset");
   }

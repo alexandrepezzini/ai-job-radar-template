@@ -2,6 +2,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -285,6 +286,43 @@ class WebStage1Tests(unittest.TestCase):
                     verify.assert_not_called()
                     push.assert_not_called()
                     self.assertIn("configure secrets manually", text)
+
+
+class StaticScheduleTests(unittest.TestCase):
+    def test_browser_profiles_and_workflows_share_fixed_utc_cadence(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js is required to exercise the browser schedule modules")
+            return
+        script = """
+import assert from 'node:assert/strict';
+import {makeProfile} from './docs/profile-data.mjs';
+import {updateJobCron} from './docs/github-publication.mjs';
+const workflow = `on:
+  schedule:
+    - cron: '17 12 * * *' # preserve
+  workflow_dispatch:
+jobs:
+  scan: {}
+`;
+for (const [schedule, cron] of [['4x', '17 0,6,12,18 * * *'], ['12x', '0 */2 * * *']]) {
+  const profile = makeProfile({schedule, utcOffset: 5.5});
+  assert.equal(profile.frequency, schedule);
+  assert.equal(profile.schedule, schedule);
+  assert.equal(profile.utc_offset, 5.5);
+  assert.equal(updateJobCron(workflow, profile.schedule), workflow.replace('17 12 * * *', cron));
+}
+for (const schedule of ['weekly', '24x']) {
+  assert.throws(() => makeProfile({schedule}), /Unsupported scan frequency/);
+  assert.throws(() => updateJobCron(workflow, schedule), /scheduleUnavailable/);
+}
+"""
+        # Only the discovered Node binary and a hard-coded synthetic test are used, without a shell.
+        result = subprocess.run(  # noqa: S603
+            [node, "--input-type=module", "-"], input=script,
+            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=10, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")

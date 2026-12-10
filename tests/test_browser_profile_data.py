@@ -137,6 +137,20 @@ assert.equal(redactText(clean), clean);
 assert.equal(redactText(""), "");
 """)
 
+    def test_preserves_linkedin_role_dates_without_exposing_contacts_or_birth_dates(self) -> None:
+        self.run_js(r"""
+const dates = [
+  "May 2023 - Present (3 years 8 months)",
+  "maio de 2023 – o momento · 3 anos e 8 meses",
+  "may. de 2023 hasta la actualidad (3 años y 8 meses)",
+  "05/2023 - 12/2026",
+];
+const source = [...dates, "Phone: 212-555-0182", "Tel: 05-2023-2026",
+  "Fecha de nacimiento: 05/2023 - 12/2026"].join("\n");
+assert.equal(redactText(source), [...dates, "Phone: [PHONE_REMOVED]", "Tel: [PHONE_REMOVED]",
+  "Fecha de nacimiento: [DOB_REMOVED]"].join("\n"));
+""")
+
     def test_cleans_atlassian_export_metadata_and_only_pdf_blank_lines(self) -> None:
         self.run_js(f'import * as data from "{MODULE_URL}";\n' + r'''
 const footer = "Exported from 00000000-0000-4000-8000-000000000001 " +

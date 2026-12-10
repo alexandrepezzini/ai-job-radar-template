@@ -20,6 +20,8 @@ BRANCH = "radar/setup"
 KEY_PATH = "/actions/secrets/public-key"
 ACTIONS_PREFIX = "/actions/secrets/"
 DISPATCH = "/actions/workflows/job_monitor.yml/dispatches"
+RUN_ID = 456
+RUN_PATH = f"/actions/runs/{RUN_ID}"
 CREDENTIAL_FIELDS = {
     "telegram": ("#telegram-token", "#telegram-chat-id"),
     "email": ("#gmail-email", "#gmail-app-password"),
@@ -57,6 +59,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
 
         self.private = True
         self.rejected_name = ""
+        self.return_run_details = False
         self.key = PrivateKey.generate()
         self.decrypt = SealedBox(self.key).decrypt
         self.calls: list[GitHubCall] = []
@@ -77,7 +80,19 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         self.page.set_default_timeout(4000)
         self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
         self.page.goto(f"{ORIGIN}/profile.html")
-        self.page.locator("#publication summary").click()
+
+    def go_to_step(self, step: int) -> None:
+        from playwright.sync_api import expect
+
+        button = self.page.locator(f'#setup-stepper [data-step="{step}"]')
+        button.click()
+        expect(button).to_have_attribute("aria-current", "step")
+
+    def open_publication(self) -> None:
+        self.go_to_step(3)
+        publication = self.page.locator("#publication")
+        if publication.get_attribute("open") is None:
+            publication.locator("summary").click()
 
     def route(self, route: "Route") -> None:
         request = route.request
@@ -140,7 +155,15 @@ class BrowserNotificationSetupTests(unittest.TestCase):
                     return 403, {"message": "Synthetic denial"}
                 return 204, None
             case "POST", dispatch if dispatch == DISPATCH:
+                if self.return_run_details:
+                    return 200, {"workflow_run_id": RUN_ID, "run_url": "https://untrusted.invalid/run"}
                 return 204, None
+            case "GET", run if run == RUN_PATH and self.return_run_details:
+                return 200, {
+                    "id": RUN_ID, "repository": {"id": 123, "private": True, "full_name": REPO},
+                    "event": "workflow_dispatch", "head_branch": BRANCH, "head_sha": self.commit,
+                    "path": ".github/workflows/job_monitor.yml", "status": "completed", "conclusion": "success",
+                }
         return None
 
     def git_ref(self) -> dict[str, object]:
@@ -151,7 +174,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         self.page.locator("#github-token").fill(self.credential)
         self.page.locator("#verify-repo").click()
 
-    def publish_profile(self, channel: str) -> None:
+    def extract_resume(self) -> None:
         from playwright.sync_api import expect
 
         self.page.locator("#resume").set_input_files({
@@ -159,8 +182,18 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         })
         self.page.locator("#extract").click()
         expect(self.page.locator("#status")).to_have_text("Text is ready to review.")
+        expect(self.page.locator('#setup-stepper [data-step="2"]')).to_have_attribute("aria-current", "step")
+
+    def publish_profile(self, channel: str) -> None:
+        from playwright.sync_api import expect
+
+        self.extract_resume()
         self.page.locator("#titles").fill("Support Engineer")
-        self.page.locator("#channel").select_option(channel)
+        self.go_to_step(4)
+        expect(self.page.locator("#channel")).to_have_value("none")
+        if channel != "none":
+            self.page.locator("#channel").select_option(channel)
+        self.open_publication()
         self.page.locator("#confirmed").check()
         self.verify_destination()
         expect(self.page.locator("#verified-destination")).to_contain_text(f"{REPO} ({BRANCH})")
@@ -176,6 +209,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             ("POST", "/git/trees"), ("POST", "/git/commits"), ("PATCH", f"/git/refs/heads/{BRANCH}"),
         ])
         self.assertFalse(any(call.path.startswith("/actions/") for call in self.calls))
+        self.go_to_step(4)
 
     def save_secrets(self, channel: str, values: tuple[str, str]) -> None:
         from playwright.sync_api import expect
@@ -217,6 +251,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
     def test_public_template_and_public_repo_cannot_unlock_provisioning(self) -> None:
         from playwright.sync_api import expect
 
+        self.open_publication()
         self.verify_destination("AlexandrePezzini/AI-Job-Radar-Template")
         expect(self.page.locator("#publication-status")).to_contain_text("public template is not allowed")
         self.assertEqual(self.calls, [])
@@ -261,12 +296,14 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         from playwright.sync_api import expect
 
         self.publish_profile('telegram')
+        self.go_to_step(2)
         self.page.locator('#gemini summary').click()
         self.page.locator('#gemini-key').fill('synthetic-gemini-key')
         self.page.locator('#gemini-consent').check()
         self.page.locator('#gemini-generate').click()
         expect(self.page.locator('#gemini-status')).to_contain_text('temporarily unavailable')
         expect(self.page.locator('#gemini-key')).to_have_value('')
+        self.go_to_step(4)
         opt_in = self.page.locator('#save-gemini-key')
         expect(opt_in).not_to_be_checked()
         opt_in.check()
@@ -279,7 +316,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
             'GEMINI_API_KEY': 'synthetic-gemini-key',
         })
 
-    def test_step_five_can_accept_a_key_without_using_gemini(self) -> None:
+    def test_alerts_step_accepts_gemini_key_without_sending_a_draft(self) -> None:
         from playwright.sync_api import expect
 
         self.publish_profile('email')
@@ -315,17 +352,17 @@ class BrowserNotificationSetupTests(unittest.TestCase):
     def test_session_clear_and_navigation_require_a_fresh_token(self) -> None:
         from playwright.sync_api import expect
 
-        self.page.locator('#resume').set_input_files({
-            'name': 'fixture.txt', 'mimeType': 'text/plain', 'buffer': b'Support Engineer | Updated runbooks.',
-        })
-        self.page.locator('#extract').click()
+        self.extract_resume()
         self.page.locator('#gemini summary').click()
+        self.open_publication()
         self.page.locator('#github-repo').fill(REPO)
         for event in ('click', 'pagehide', 'beforeunload'):
-            self.page.locator('#github-token').fill(self.credential)
+            self.go_to_step(2)
             self.page.locator('#gemini-key').fill('synthetic-gemini-key')
             expect(self.page.locator('#gemini-session-status')).to_contain_text('Gemini key available')
             expect(self.page.locator('#gemini-generate + #gemini-status + #gemini-session')).to_be_visible()
+            self.go_to_step(3)
+            self.page.locator('#github-token').fill(self.credential)
             if event == 'click':
                 self.page.locator('#clear-session-tokens').click()
             else:
@@ -360,6 +397,7 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         expected = dict(zip(("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"), TELEGRAM_FIXTURE, strict=True))
         self.assert_encrypted(saved, expected)
 
+        self.go_to_step(5)
         start = len(self.calls)
         scan_token = self.page.locator('#scan-github-token')
         expect(scan_token).to_be_hidden()
@@ -377,3 +415,65 @@ class BrowserNotificationSetupTests(unittest.TestCase):
         self.assertIn(GitHubCall("GET", "", ""), scan[:dispatch_index], "must recheck privacy before dispatch")
         self.assertEqual(self.writes(scan), [("POST", DISPATCH)])
         self.assertEqual(json.loads(scan[dispatch_index].body), {"ref": BRANCH})
+
+    def assert_viewer_only_scan(self, *, tracked: bool) -> None:
+        from playwright.sync_api import expect
+
+        self.return_run_details = tracked
+        self.publish_profile("none")
+        expect(self.page.locator("#telegram-secrets")).to_be_hidden()
+        expect(self.page.locator("#gmail-secrets")).to_be_hidden()
+        expect(self.page.locator("#save-secrets")).to_be_disabled()
+        start = len(self.calls)
+        self.page.locator('#alerts-step [data-go="5"]').click()
+        expect(self.page.locator('#setup-stepper [data-step="5"]')).to_have_attribute("aria-current", "step")
+        run = self.page.locator("#run-first-scan")
+        expect(run).to_be_enabled()
+        expect(self.page.locator("#open-actions")).to_be_hidden()
+        self.assertEqual(self.calls[start:], [])
+        run.click()
+        expect(self.page.locator("#publication-status")).to_contain_text("GitHub accepted the first scan request.")
+        expect(self.page.locator("#scan-progress")).to_have_text(
+            "Completed successfully"
+            if tracked else "Live status unavailable. Check GitHub Actions before trying again."
+        )
+        expect(run).to_be_disabled()
+        self.assert_cleared("#scan-github-token")
+        actions = self.page.locator("#open-actions")
+        expect(actions).to_be_visible()
+        expect(actions).to_have_attribute("href", f"https://github.com/{REPO}/actions")
+        viewer = self.page.get_by_role("link", name="Open Private Job Viewer")
+        expect(viewer).to_have_attribute("href", "jobs.html")
+        viewer.click()
+        expect(self.page).to_have_url(f"{ORIGIN}/jobs.html")
+        expect(self.page.get_by_label("Read-only GitHub token")).to_have_value("")
+        expected = [
+            GitHubCall("GET", "", ""),
+            GitHubCall("GET", f"/git/ref/heads/{BRANCH}", ""),
+            GitHubCall("POST", DISPATCH, json.dumps({"ref": BRANCH}, separators=(",", ":"))),
+        ]
+        if tracked:
+            expected.append(GitHubCall("GET", RUN_PATH, ""))
+        self.assertEqual(self.calls[start:], expected)
+        self.assertFalse(any(call.path.startswith(ACTIONS_PREFIX) for call in self.calls))
+
+    def test_viewer_only_scan_with_204_uses_actions_fallback(self) -> None:
+        self.assert_viewer_only_scan(tracked=False)
+
+    def test_viewer_only_scan_with_200_tracks_exact_run(self) -> None:
+        self.assert_viewer_only_scan(tracked=True)
+
+    def test_viewer_only_can_save_just_the_optional_gemini_key(self) -> None:
+        from playwright.sync_api import expect
+
+        self.publish_profile("none")
+        start = len(self.calls)
+        self.page.locator("#save-gemini-key").check()
+        self.page.locator("#setup-gemini-key").fill("synthetic-viewer-gemini-key")
+        self.page.locator("#secrets-consent").check()
+        self.page.locator("#save-secrets").click()
+        expect(self.page.locator("#publication-status")).to_contain_text("No scan has been started.")
+        self.assert_cleared("#setup-gemini-key")
+        self.assert_encrypted(self.calls[start:], {"GEMINI_API_KEY": "synthetic-viewer-gemini-key"})
+        self.go_to_step(5)
+        expect(self.page.locator("#run-first-scan")).to_be_enabled()

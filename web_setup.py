@@ -860,7 +860,8 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <label for="titles" id="lbl-roles" {copy_attrs('roles')}</label><input id="titles" name="titles" value="{titles_v}" data-placeholder="roles_placeholder" placeholder="{text('roles_placeholder')}">
 <label for="geo" id="lbl-geo" {copy_attrs('geo')}</label><span class="hint" id="h-geo" {copy_attrs('h_geo')}</span><input id="geo" name="geo" value="{geo_v}" aria-describedby="h-geo" required>
 <label for="freq" id="lbl-freq" {copy_attrs('freq')}</label>
-<select id="freq" name="freq">{freq_options}</select>
+<select id="freq" name="freq" aria-describedby="schedule-help">{freq_options}</select>
+<p class="hint" id="schedule-help" {copy_attrs('schedule_help')}</p>
 <div class="grid2">
 <div><label for="min_usd" {copy_attrs('salary_usd')}</label><input id="min_usd" name="min_usd" type="number" min="0" value="{integer('min_salary_usd', 0)}"></div>
 <div><label for="min_brl" {copy_attrs('salary_brl')}</label><input id="min_brl" name="min_brl" type="number" min="0" value="{integer('min_salary_brl', 0)}"></div>

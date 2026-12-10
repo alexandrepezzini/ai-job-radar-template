@@ -20,6 +20,7 @@ const strings = {
     repoMissing: 'Repository not found or inaccessible. Check the name and token access.',
     failed: 'Could not load this data. Check your connection and token access, then try again.',
     invalidData: 'This data uses an unsupported or invalid format.', missing: 'This file has not been published yet or is not accessible.',
+    matchesMissing: 'No matches file yet, or it is not accessible. Run Job Monitor at least once on the default branch of your private repository, then reload.',
     complete: 'Finished loading private results.', noJobs: 'No jobs in the latest snapshot.', noFilter: 'No jobs match these filters.',
     count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
     fit: 'Fit', salary: 'Salary', sources: 'Source health', status: 'Status', details: 'Detail mode', fetched: 'Fetched', matched: 'Matched',
@@ -41,6 +42,7 @@ const strings = {
     repoMissing: 'Repositório não encontrado ou inacessível. Confira o nome e as permissões do token.',
     failed: 'Não foi possível carregar estes dados. Confira a conexão e o acesso do token e tente novamente.',
     invalidData: 'Estes dados estão em um formato inválido ou incompatível.', missing: 'Este arquivo ainda não foi publicado ou não está acessível.',
+    matchesMissing: 'O arquivo de vagas ainda não existe ou não está acessível. Execute Job Monitor pelo menos uma vez na branch padrão do seu repositório privado e recarregue.',
     complete: 'Carregamento dos resultados privados concluído.', noJobs: 'Não há vagas no registro mais recente.', noFilter: 'Nenhuma vaga corresponde aos filtros.',
     count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidade', salary: 'Salário', sources: 'Estado das fontes', status: 'Status', details: 'Nível de detalhes', fetched: 'Coletadas', matched: 'Correspondências',
@@ -62,6 +64,7 @@ const strings = {
     repoMissing: 'No se encontró el repositorio o no es accesible. Verifica el nombre y el acceso del token.',
     failed: 'No se pudieron cargar estos datos. Verifica la conexión y el acceso del token e inténtalo de nuevo.',
     invalidData: 'Estos datos tienen un formato inválido o incompatible.', missing: 'Este archivo aún no se publica o no es accesible.',
+    matchesMissing: 'El archivo de vacantes no existe todavía o no es accesible. Ejecuta Job Monitor al menos una vez en la rama predeterminada de tu repositorio privado y vuelve a cargar.',
     complete: 'Terminó la carga de los resultados privados.', noJobs: 'No hay vacantes en el registro más reciente.', noFilter: 'Ninguna vacante coincide con los filtros.',
     count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidad', salary: 'Sueldo', sources: 'Estado de las fuentes', status: 'Estado', details: 'Nivel de detalle', fetched: 'Recopiladas', matched: 'Coincidencias',
@@ -384,7 +387,10 @@ function clear(message = '') {
 
 async function getArtifact(repo, token, signal, kind, file) {
   try { return {data: parseSnapshot(await github(repo, token, signal, file), kind)}; }
-  catch (error) { return {error: error instanceof ViewerError ? error.message : 'failed'}; }
+  catch (error) {
+    const code = error instanceof ViewerError ? error.message : 'failed';
+    return {error: code === 'missing' && kind === 'jobs' ? 'matchesMissing' : code};
+  }
 }
 
 async function load(event) {

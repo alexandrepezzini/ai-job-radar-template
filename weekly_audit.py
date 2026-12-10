@@ -946,6 +946,8 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     msg_lines.append(f"\nFull audit: {report_path.name}")
 
     token, chat_id = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if profile.get("notification_channel") == "none":
+        token, chat_id = None, None
     report_status = _telegram_delivery_status(token, chat_id, "\n".join(msg_lines), "Audit report")
     delivery = [f"- Audit report Telegram delivery: {report_status}"]
     # The proposal notification is independent of the audit summary and uses plain text.

@@ -139,6 +139,39 @@ class ScheduleLabelTests(unittest.TestCase):
         self.assertIn("Monday at 17:47", html)
         self.assertNotIn("Mondays 09:00", html)
 
+    def test_daily_schedule_times_include_fixed_utc_and_fractional_local_times(self) -> None:
+        self.assertEqual(
+            core_setup.schedule_times("4x", 5.5, "en-US"),
+            ("00:17, 06:17, 12:17, 18:17", "05:47, 11:47, 17:47, 23:47"),
+        )
+        self.assertEqual(
+            core_setup.schedule_times("12x", 5.5, "en-US"),
+            (
+                "00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00, 22:00",
+                "05:30, 07:30, 09:30, 11:30, 13:30, 15:30, 17:30, 19:30, 21:30, 23:30, 01:30, 03:30",
+            ),
+        )
+
+    def test_local_web_displays_saved_frequencies_and_localized_names(self) -> None:
+        for locale, four_daily, every_two_hours in (
+            ("en-US", "Four times daily", "Every two hours"),
+            ("pt-BR", "Quatro vezes por dia", "A cada duas horas"),
+            ("es-MX", "Cuatro veces al día", "Cada dos horas"),
+        ):
+            for freq in ("4x", "12x", "weekly"):
+                with (
+                    self.subTest(locale=locale, freq=freq),
+                    patch.object(web_setup, "_read_saved_profile", return_value={"schedule": freq, "utc_offset": 5.5}),
+                    patch.object(web_setup.os.path, "exists", return_value=False),
+                ):
+                    page = web_setup.render_html("token", "nonce", locale)
+                    options = page.split('<select id="freq"', 1)[1].split("</select>", 1)[0]
+                    self.assertIn(f'<option value="{freq}" selected>', options)
+                    self.assertIn(four_daily, options)
+                    self.assertIn(every_two_hours, options)
+                    self.assertIn('aria-describedby="schedule-help"', options)
+                    self.assertIn(web_setup.WIZARD_UI_STRINGS[locale]["schedule_help"], page)
+
     def test_fractional_offset_parser(self):
         for value, expected in (("5.5", 5.5), ("UTC+5:30", 5.5), ("-03:30", -3.5), ("UTC+5:45", 5.75)):
             with self.subTest(value=value):
@@ -182,6 +215,21 @@ class WizardPersistenceTests(unittest.TestCase):
         for key in ("experience_years", "target_titles", "utc_offset", "career_preset", "frequency", "schedule"):
             self.assertEqual(web_profile[key], cli_profile[key])
         self.assertEqual(web_profile["schedule"], "2x")
+
+    def test_web_saves_frequency_and_updates_workflow_cron(self) -> None:
+        workflow = Path(".github/workflows/job_monitor.yml")
+        workflow.parent.mkdir(parents=True)
+        original = "on:\n  schedule:\n    - cron: '17 12 * * *'\n  workflow_dispatch:\n"
+        self.resume.write_text(self.text, encoding="utf-8")
+        for freq, cron in (("4x", "17 0,6,12,18 * * *"), ("12x", "0 */2 * * *"), ("weekly", "17 12 * * 1")):
+            with self.subTest(freq=freq), patch.object(web_setup, "test_telegram", return_value=True):
+                workflow.write_text(original, encoding="utf-8")
+                handler = multipart("/", fields=(("utc_offset", "5.5"), ("freq", freq)))
+                handler.do_POST()
+                self.assertEqual(read_response(handler)[0], 200)
+                profile = json.loads(self.profile.read_text(encoding="utf-8"))
+                self.assertEqual((profile["schedule"], profile["frequency"], profile["utc_offset"]), (freq, freq, 5.5))
+                self.assertEqual(workflow.read_text(encoding="utf-8"), original.replace("17 12 * * *", cron))
 
     def test_cli_and_web_offer_the_same_presets(self):
         with (

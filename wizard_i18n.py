@@ -1,4 +1,4 @@
-"""Frontend-only copy for the local web setup wizard."""
+"""Local web wizard copy and shared setup schedule labels."""
 
 from i18n import STRINGS, WIZARD_SECURITY_STRINGS
 from provisioning_strings import PROVISIONING_STRINGS
@@ -11,8 +11,24 @@ title warn step_tpl pct_tpl s1 cv cv_opt h_cv gr h_gr s2 preset p_auto p_sup p_s
 roles geo h_geo freq utc win_s win_e h_win s3 chan c_tg c_em next2 next3 prev save saving help credits
 """.split()
 
+SCHEDULE_FREQUENCY_NAMES = {
+    "en-US": {"4x": "Four times daily", "12x": "Every two hours"},
+    "pt-BR": {"4x": "Quatro vezes por dia", "12x": "A cada duas horas"},
+    "es-MX": {"4x": "Cuatro veces al día", "12x": "Cada dos horas"},
+}
+
 # Keep each row together so that additions cannot omit one of the supported locales.
 _COPY = {
+    "schedule_help": (
+        "Scheduled runs use fixed UTC times and do not adjust for daylight saving time. More frequent runs can use "
+        "your GitHub Actions minutes faster and can increase the chance of hitting job source rate limits.",
+        "As execuções agendadas usam horários fixos em UTC e não seguem o horário de verão. Execuções mais frequentes "
+        "podem consumir mais rapidamente os minutos do GitHub Actions e aumentar o risco de atingir os limites de "
+        "requisições das fontes de vagas.",
+        "Las ejecuciones programadas usan horarios fijos en UTC y no se ajustan al horario de verano. Las ejecuciones "
+        "más frecuentes pueden agotar antes los minutos de GitHub Actions y aumentar el riesgo de alcanzar los límites "
+        "de solicitudes de las fuentes de empleo.",
+    ),
     "language": ("Language", "Idioma", "Idioma"),
     "theme": ("Theme", "Tema", "Tema"),
     "theme_auto": ("Auto", "Automático", "Automático"),
