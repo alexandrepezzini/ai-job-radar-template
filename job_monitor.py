@@ -33,9 +33,10 @@ from career_pages_registry import (
 from core_setup import enforce_private_actions_guard
 from glassdoor_registry import resolve_glassdoor_url
 from outbound_https import USER_AGENT, DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
-from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS
+from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS, SCAN_DIAGNOSTIC_LABELS
 from matches_export import (
-    MATCHES_PATH, clean_connection_names, export_enabled, job_description_excerpt, utc_timestamp, write_matches,
+    MATCHES_PATH, DiagnosticRow, ScanDiagnostics, clean_connection_names, export_enabled,
+    is_diagnostic_skill, job_description_excerpt, utc_timestamp, write_matches,
 )
 from resume_optimizer import UNREDACTED_RESUME_HEADER
 from seen_jobs_state import SOURCE_HEALTH, retain_seen_jobs
@@ -2166,7 +2167,61 @@ def _append_step_summary(text):
         return False
 
 
-def _write_health_summary(health, rates, strings):
+_REJECTION_CODES = {
+    "Outside target role scope": "role_scope",
+    "Missing domain technical anchors": "technical_anchors",
+    "Blocked location": "blocked_location",
+    "Visa/citizenship restriction": "visa",
+    "Hybrid / on-site model": "hybrid",
+    "No explicit remote indicator": "remote_indicator",
+    "Outside allowed remote regions": "remote_region",
+    "Outside availability window": "availability",
+}
+
+
+def _top_diagnostic_rows(counts: Counter[str]) -> list[DiagnosticRow]:
+    return [{"label": label, "count": count}
+            for label, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:5]]
+
+
+def _scan_diagnostics(fetched: int, postings: Mapping[str, PostingAssessment]) -> ScanDiagnostics:
+    aliases = cfg.skill_alias_index()
+    skills = {cfg.canonical_skill(skill, aliases) for skill in cfg.SKILL_WEIGHTS}
+    patterns = {skill: _skill_patterns(skill, aliases) for skill in skills if is_diagnostic_skill(skill)}
+    rejections: Counter[str] = Counter()
+    demand: Counter[str] = Counter()
+    gaps: Counter[str] = Counter()
+    passed_age = passed_mandatory = met_threshold = 0
+    for posting in postings.values():
+        if not posting.recent:
+            continue
+        passed_age += 1
+        title_reason = cfg.title_rejection_reason(posting.title)
+        if title_reason is None:
+            required, preferred = _job_skill_sections(posting.title, posting.description)
+            demand.update(skill for skill, expressions in patterns.items()
+                          if any(expr.search(required) or expr.search(preferred) for expr in expressions))
+        fit = posting.fit
+        if not posting.mandatory:
+            reason = _REJECTION_CODES.get(posting.info.partition(":")[0])
+            rejections[reason or ("excluded_title" if title_reason else "other")] += 1
+        if fit is not None:
+            passed_mandatory += 1
+            met_threshold += fit["fit_percent"] >= cfg.MIN_FIT_PERCENT
+            gaps.update(skill for skill in set(fit["missing"]) if skill in patterns)
+    return {
+        "funnel": {"fetched": fetched, "unique": len(postings), "passed_age": passed_age,
+                   "passed_mandatory": passed_mandatory, "met_threshold": met_threshold},
+        "top_rejections": _top_diagnostic_rows(rejections),
+        "top_demanded_skills": _top_diagnostic_rows(demand),
+        "top_skill_gaps": _top_diagnostic_rows(gaps),
+    }
+
+
+def _write_health_summary(
+    health: Mapping[str, Mapping[str, int]], rates: Counter[str], strings: Mapping[str, str],
+    diagnostics: ScanDiagnostics, locale: str,
+) -> None:
     rows = [f"\n## {strings['health_heading']}", "", strings["health_table"], "| --- | ---: | ---: | ---: |"]
     for label, item in sorted(health.items()):
         rows.append(f"| {label} | {item['jobs']} | {item['errors']} | {item['zero_runs']} |")
@@ -2174,6 +2229,19 @@ def _write_health_summary(health, rates, strings):
     rows.extend(f"- `{key}`: {count}" for key, count in sorted(rates.items()))
     if not rates:
         rows.append(strings["none"])
+    labels = SCAN_DIAGNOSTIC_LABELS.get(locale, SCAN_DIAGNOSTIC_LABELS["en-US"])
+    rows.extend(("", f"## {labels['diagnostics']}", ""))
+    rows.extend(f"- {labels[key]}: {count}" for key, count in diagnostics["funnel"].items())
+    for key, entries in (
+        ("top_rejections", diagnostics["top_rejections"]),
+        ("top_demanded_skills", diagnostics["top_demanded_skills"]),
+        ("top_skill_gaps", diagnostics["top_skill_gaps"]),
+    ):
+        rows.extend(("", f"### {labels[key]}", ""))
+        rows.extend(f"- {labels[item['label']] if key == 'top_rejections' else item['label']}: {item['count']}"
+                    for item in entries)
+        if not entries:
+            rows.append(strings["none"])
     _append_step_summary("\n".join(rows) + "\n")
 
 
@@ -2206,7 +2274,7 @@ def _persist_telegram_digest(items, strings):
 
 def _export_matches(
     postings: Mapping[str, PostingAssessment], seen: Mapping[str, object], *, now: datetime,
-    connection_names: object = None,
+    diagnostics: ScanDiagnostics, connection_names: object = None,
 ) -> None:
     rows: list[dict[str, object]] = []
     for key, posting in postings.items():
@@ -2227,7 +2295,7 @@ def _export_matches(
         names = _matching_connection_names(company, connection_names)
         return max(referral_count(company), len(names)), names
 
-    write_matches(MATCHES_PATH, rows, now=now, connection_details=details)
+    write_matches(MATCHES_PATH, rows, now=now, connection_details=details, diagnostics=diagnostics)
 
 
 def run_monitor(*, export_local: bool = False) -> None:
@@ -2242,7 +2310,6 @@ def run_monitor(*, export_local: bool = False) -> None:
     locale = language if isinstance(language, str) else "en-US"
     strings = MONITOR_STRINGS.get(locale, MONITOR_STRINGS["en-US"])
     health = _update_source_health(seen, health)
-    _write_health_summary(health, RATE_LIMIT_STATS - initial_rates, strings)
     pending = sorted(label for label, item in health.items() if item["zero_runs"] >= 3 and not item["warned"])
 
     logger.info(f"Collected {len(raw_jobs)} raw job postings.")
@@ -2252,17 +2319,18 @@ def run_monitor(*, export_local: bool = False) -> None:
     connection_names = prof.get("network_connection_names")
     postings, _, _ = assess_unique_postings(
         raw_jobs, resume_text=get_full_resume_text(), target_region=prof.get("target_region"), now=scan_now,
-        seen=None if exporting else seen,
     )
+    diagnostics = _scan_diagnostics(len(raw_jobs), postings)
+    _write_health_summary(health, RATE_LIMIT_STATS - initial_rates, strings, diagnostics, locale)
     if exporting:
-        _export_matches(postings, seen, now=scan_now, connection_names=connection_names)
-        # Preserve alert suppression if any complete copy of an identity was already seen.
-        for job in raw_jobs:
-            company, title, url = (_source_text(job.get(key)).strip() for key in ("company", "title", "url"))
-            if company and title and url:
-                key = compute_posting_hash(job)
-                if key in postings and was_job_seen(seen, company, title, job_hash=key):
-                    postings.pop(key)
+        _export_matches(postings, seen, now=scan_now, diagnostics=diagnostics, connection_names=connection_names)
+    # Preserve alert suppression if any complete copy of an identity was already seen.
+    for job in raw_jobs:
+        company, title, url = (_source_text(job.get(key)).strip() for key in ("company", "title", "url"))
+        if company and title and url:
+            key = compute_posting_hash(job)
+            if key in postings and was_job_seen(seen, company, title, job_hash=key):
+                postings.pop(key)
     for h, candidate in postings.items():
         fit = candidate.fit
         if fit is None:

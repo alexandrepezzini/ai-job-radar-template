@@ -553,15 +553,16 @@ def update_schedule_cron(freq: str):
             f.write(txt)
 
 
-def toggle_audit_schedule(has_gemini: bool):
+def toggle_audit_schedule(has_gemini: bool) -> None:
     wf_path = ".github/workflows/weekly_audit.yml"
     if os.path.exists(wf_path):
         with open(wf_path, encoding="utf-8") as f:
             txt = f.read()
-        if has_gemini:
-            txt = txt.replace("# schedule:\n  #   - cron: '0 13 * * 0'", "schedule:\n    - cron: '0 13 * * 0'")
-        else:
-            txt = txt.replace("schedule:\n    - cron: '0 13 * * 0'", "# schedule:\n  #   - cron: '0 13 * * 0'")
+        schedule = "schedule:\n    - cron: '30 11 * * 0'"
+        disabled = "# schedule:\n  #   - cron: '30 11 * * 0'"
+        # Normalize schedules saved by earlier versions of setup.
+        txt = txt.replace("0 13 * * 0", "30 11 * * 0")
+        txt = txt.replace(disabled, schedule) if has_gemini else txt.replace(schedule, disabled)
         with open(wf_path, "w", encoding="utf-8") as f:
             f.write(txt)
 
