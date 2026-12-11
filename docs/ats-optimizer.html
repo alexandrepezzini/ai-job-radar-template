@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="status-banner.css">
 <script type="module" src="ats-optimizer.mjs"></script>
 <link rel="stylesheet" href="nav-shell.css">
+<link rel="stylesheet" href="ats-optimizer.css">
 </head>
 <body>
 <header class="nav-shell">
@@ -45,30 +46,39 @@
 <h1 data-copy="title">ATS Résumé Optimizer</h1>
 <p><label for="upload" data-copy="upload">Upload PDF, Markdown or text</label>
 <input type="file" id="upload" accept=".pdf,.md,.txt"></p>
-<label for="resume" data-copy="resume">Résumé text</label>
-<textarea id="resume" rows="8" maxlength="60000"></textarea>
-<label for="job" data-copy="job">Target job description</label>
-<textarea id="job" rows="5" maxlength="60000"></textarea>
+<label for="resume-text" data-copy="resume">Résumé text</label>
+<textarea id="resume-text" rows="8" maxlength="60000"></textarea>
+<label for="ats-job" data-copy="job">Target job description</label>
+<textarea id="ats-job" rows="5" maxlength="60000"></textarea>
+<details id="ats-contact">
+<summary data-copy="contactTitle">Contact details for local export</summary>
+<p id="contact-help" data-copy="contactHelp">Contact details stay in this tab’s memory. They are removed from the Gemini prompt and restored in local Markdown and PDF exports.</p>
 <label for="contact" data-copy="contact">Contact header for local export</label>
-<textarea id="contact" rows="3" maxlength="1500"></textarea>
+<textarea id="contact" rows="3" maxlength="1500" aria-describedby="contact-help"></textarea>
+</details>
 <p><button type="button" id="analyze" data-copy="analyze">Analyze résumé</button></p>
-<div class="status-banner" data-tone="info"><span id="status" role="status" aria-atomic="true"></span></div>
-<section id="results" hidden>
-<h2 data-copy="matched">Matched keywords</h2><p id="matched"></p>
+<div id="diagnostic-panel" class="status-banner" data-tone="info">
+<span id="status" role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span>
+</div>
+<section id="results" hidden aria-labelledby="ats-matched-heading">
+<h2 id="ats-matched-heading" data-copy="matched">Matched keywords</h2><p id="matched"></p>
 <h2 data-copy="gaps">Missing keywords / gaps</h2><p id="gaps"></p>
-<label for="review-payload" data-copy="payload">Review the exact Gemini prompt</label>
-<textarea id="review-payload" readonly rows="8"></textarea>
+<label for="gemini-prompt-preview" data-copy="payload">Review the exact Gemini prompt</label>
+<textarea id="gemini-prompt-preview" readonly rows="8"></textarea>
 <label class="confirm"><input type="checkbox" id="review"> <span data-copy="review">I reviewed the prompt and consent to sending it to Gemini.</span></label>
 <label for="key" data-copy="key">Gemini API key</label>
 <input id="key" type="password" autocomplete="off">
 <p><button type="button" id="tailor" data-copy="tailor">Tailor with Gemini</button></p>
-<label for="draft" data-copy="draft">Export preview</label>
-<textarea id="draft" readonly rows="8"></textarea>
+<div id="tailor-status" class="status-banner" data-tone="info">
+<span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span>
+</div>
+<h2 id="ats-export-title" data-copy="draft">Export preview</h2>
+<article class="ats-sheet" id="ats-sheet"></article>
+<textarea id="draft" hidden readonly aria-labelledby="ats-export-title"></textarea>
 <p><button type="button" id="download" data-copy="download">Download Markdown</button></p>
 <p><button type="button" id="print" data-copy="print">Print / Save as PDF</button></p>
 </section>
 </main>
-<section id="gemini-print-sheet" aria-hidden="true"><pre id="gemini-print-text"></pre></section>
 <script type="module" src="nav-shell.mjs"></script>
 </body>
 </html>

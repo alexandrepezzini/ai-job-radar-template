@@ -78,6 +78,20 @@ class ATSOptimizerTests(unittest.TestCase):
             gemini.assert_called_once_with(preview["prompt"], "synthetic")
             self.assertIn("sample@example.com", handler._json_response.call_args.args[1]["markdown"])
 
+    def test_repeated_contact_values_are_removed_from_both_prompt_blocks(self) -> None:
+        resume = (
+            "Name: Jordan Exampleton\nEmail: jordan@example.invalid\n"
+            "Phone: +1 555 222 0148\nhttps://www.linkedin.com/in/jordan-fictional\n"
+            "Experience\n- JORDAN\nEXAMPLETON used Python.\n- Jordan shipped a fixture.\n"
+        )
+        job = "Python for Exampleton, JORDAN@EXAMPLE.INVALID, +1 (555) 222-0148, linkedin.com/in/jordan-fictional"
+        report = optimizer.analyze_ats(resume, job)
+        prompt = optimizer.ats_prompt(report).lower()
+        for value in ("jordan", "exampleton", "555", "linkedin.com/in/"):
+            self.assertNotIn(value, prompt)
+        self.assertIn("used python", prompt)
+        self.assertIn("Jordan Exampleton", report["markdown"])
+
     def test_diagnostics_distinguish_employment_ranges_from_years_in_bullets(self) -> None:
         result = optimizer.analyze_ats(
             "Experience\nExample role | 2021–Present\n- Improved delivery by 12% in 2024\n"

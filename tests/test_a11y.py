@@ -801,13 +801,17 @@ class WizardAccessibilityTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class ATSOptimizerAccessibilityTests(unittest.TestCase):
     def test_mobile_optimizer_locales_themes_and_contact_lifetime(self) -> None:
+        from io import BytesIO
+
         from playwright.sync_api import Route, expect, sync_playwright
+        from pypdf import PdfReader
 
         origin = "http://ats-fixture.test"
         docs = Path(__file__).resolve().parents[1] / "docs"
         assets = {
             "/ats-optimizer.html": "text/html",
             "/ats-optimizer.mjs": "text/javascript",
+            "/ats-optimizer.css": "text/css",
             "/profile.css": "text/css",
             "/status-banner.css": "text/css",
             "/nav-shell.css": "text/css",
@@ -840,35 +844,92 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                             name: 'models/gemini-fixture', supportedGenerationMethods: ['generateContent']
                         }]}));
                     }
+                    if (globalThis.failTailor) return new Response('', {status: 503});
+                    await new Promise(resolve => {
+                        globalThis.finishTailor = resolve;
+                        document.documentElement.dataset.fixtureTailoring = 'waiting';
+                    });
                     return new Response(JSON.stringify({
-                        candidates: [{content: {parts: [{text: '[4]'}]}}]
+                        candidates: [{content: {parts: [{text: JSON.stringify({
+                            summary: [], skills: [], experience: [4], education: [],
+                            certifications: [], missing_gaps: []
+                        })}]}}]
                     }));
                 };
             })()""")
             page.goto(origin + "/ats-optimizer.html")
-            expect(page.locator("#job")).to_have_value("Support Engineer\nFixture Company\nKubernetes")
+            expect(page.locator("#ats-job")).to_have_value("Support Engineer\nFixture Company\nKubernetes")
             self.assertIsNone(page.evaluate("sessionStorage.getItem('ats-job-context')"))
-            page.locator("#resume").fill(
+            page.locator("#upload").set_input_files({
+                "name": "fixture.txt", "mimeType": "text/plain",
+                "buffer": b"Fixture\nCandidate\nfixture@example.invalid\nExperience\n- Used Python\n",
+            })
+            expect(page.locator("#contact")).to_have_value("Fixture Candidate\nfixture@example.invalid")
+            page.locator("#resume-text").fill(
                 "Sample Person\nsample@example.com\nExperience\n- Used SQL\n- Used Python\n"
+                "- SAMPLE\nPERSON supported a fixture.\n"
             )
-            page.locator("#job").fill("Kubernetes <img src=x>")
+            contact = page.locator("#contact")
+            expect(contact).to_have_value("Sample Person\nsample@example.com")
+            page.locator("#ats-job").fill("Kubernetes <img src=x> SAMPLE PERSON sample@example.com")
             page.locator("#analyze").click()
             expect(page.locator("#draft")).to_have_value(
                 "Sample Person\nsample@example.com\n\nExperience\n- Used SQL\n- Used Python\n"
+                "- SAMPLE\nPERSON supported a fixture.\n"
             )
-            self.assertNotIn("sample@example.com", page.locator("#review-payload").input_value())
+            for value in ("sample", "person", "sample@example.com"):
+                self.assertNotIn(value, page.locator("#gemini-prompt-preview").input_value().lower())
+            article = page.locator("article.ats-sheet")
+            expect(article.get_by_role("heading", name="Sample Person")).to_be_visible()
+            expect(article.locator("li")).to_contain_text(["Used SQL", "Used Python", "SAMPLE"])
+            for width in (375, 1280):
+                page.set_viewport_size({"width": width, "height": 812})
+                self.assertTrue(page.locator("#results, textarea:visible").evaluate_all(
+                    "nodes => nodes.every(node => node.getBoundingClientRect().width >= 280)"
+                ))
+            page.set_viewport_size({"width": 375, "height": 812})
             self.assertEqual(page.locator("img").count(), 0)
-            exact_prompt = page.locator("#review-payload").input_value()
+            exact_prompt = page.locator("#gemini-prompt-preview").input_value()
             page.locator("#key").fill("synthetic")
-            page.locator("#tailor").click()
+            expect(page.locator("#tailor")).to_be_disabled()
+            page.locator("#tailor").dispatch_event("click")
             self.assertEqual(page.evaluate("globalThis.geminiRequests.length"), 0)
             page.locator("#review").check()
+            prompt_preview = page.locator("#gemini-prompt-preview")
+            prompt_preview.evaluate("(node, text) => { node.value = text + ' Sample Person'; }", exact_prompt)
             page.locator("#tailor").click()
+            self.assertEqual(page.evaluate("globalThis.geminiRequests.length"), 0)
+            prompt_preview.evaluate("(node, text) => { node.value = text; }", exact_prompt)
+            page.locator("#tailor").click()
+            expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "progress")
+            expect(page.locator("html")).to_have_attribute("data-fixture-tailoring", "waiting")
+            page.evaluate("globalThis.finishTailor()")
+            expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "success")
             expect(page.locator("#draft")).to_have_value(
                 "Sample Person\nsample@example.com\n\nExperience\n- Used Python\n- Used SQL\n"
+                "- SAMPLE\nPERSON supported a fixture.\n"
             )
             sent = page.evaluate("JSON.parse(globalThis.geminiRequests[1].body).contents[0].parts[0].text")
             self.assertEqual(sent, exact_prompt)
+            for value in ("sample", "person", "sample@example.com"):
+                self.assertNotIn(value, sent.lower())
+            page.emulate_media(media="print")
+            expect(article).to_be_visible()
+            expect(page.locator(".nav-shell")).to_be_hidden()
+            self.assertEqual(article.evaluate("node => getComputedStyle(node).fontSize"), "13.3333px")
+            pdf = PdfReader(BytesIO(page.pdf(format="A4")))
+            self.assertEqual(len(pdf.pages), 1)
+            printed = pdf.pages[0].extract_text()
+            self.assertIn("sample@example.com", printed)
+            self.assertIn("supported a fixture.", printed)
+            self.assertNotIn("Tailor with Gemini", printed)
+            page.emulate_media(media="screen")
+            page.evaluate("globalThis.failTailor = true")
+            page.locator("#key").fill("synthetic")
+            page.locator("#review").check()
+            page.locator("#tailor").click()
+            expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "error")
+            expect(page.locator("#tailor-status [role=alert]")).not_to_be_empty()
             page.evaluate(AXE_PATH.read_text())
             for locale in ("en-US", "pt-BR", "es-MX"):
                 page.locator("#locale").select_option(locale)
@@ -878,7 +939,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                         self.assertEqual(page.evaluate("async () => (await axe.run()).violations.map(v => v.id)"), [])
             page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))")
-            for field in ("#contact", "#resume", "#draft", "#review-payload"):
+            for field in ("#contact", "#resume-text", "#draft", "#gemini-prompt-preview"):
                 expect(page.locator(field)).to_have_value("")
 
     def test_local_wizard_optimizer_reviews_and_exports_at_375px(self) -> None:
@@ -899,13 +960,15 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                     route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
                 ))
                 page.goto(f"{origin}/?token={server.setup_token}")
-                summary = page.locator("#ats-panel summary")
+                summary = page.locator("#ats-panel > summary")
                 summary.focus()
                 summary.press("Enter")
                 page.locator("#ats-resume").fill("Sample Person\nsample@example.invalid\nExperience\n- Used Python\n")
                 page.locator("#ats-job").fill("Python Kubernetes")
                 page.locator("#ats-analyze").click()
                 expect(page.locator("#ats-gaps")).to_have_text("kubernetes")
+                expect(page.locator("#ats-sheet h2")).to_have_text("Sample Person")
+                expect(page.locator("#ats-sheet ul li")).to_have_text("Used Python")
                 self.assertNotIn("sample@example.invalid", page.locator("#ats-prompt").input_value())
                 page.evaluate(AXE_PATH.read_text())
                 for locale in ("en-US", "pt-BR", "es-MX"):
