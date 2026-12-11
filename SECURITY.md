@@ -5,7 +5,7 @@
 | Version | Security maintenance |
 | --- | --- |
 | Upstream default branch | Currently maintained. |
-| 3.2.x | Supported. The `v3.2.0` candidate is maintained on the upstream default branch after merge and awaits publication. |
+| 3.2.x | Supported. [v3.2.0 was published on 2026-12-11 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.2.0). |
 | 3.1.x | Supported. [v3.1.0 was published on 2026-12-11 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.1.0). |
 | 3.0.x | Supported. [v3.0.0 was published on 2026-12-08 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.0.0). |
 | 2.x and earlier | Unsupported. |
