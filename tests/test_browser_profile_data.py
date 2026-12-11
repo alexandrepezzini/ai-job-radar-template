@@ -87,6 +87,78 @@ for (const mode of ['off', 'success', 'denied', 'invalid', 'public']) {
 }
 ''')
 
+    def test_connections_csv_keeps_only_safe_top_company_counts(self) -> None:
+        self.run_js(f'import * as data from "{MODULE_URL}";\n' + r'''
+const base = '\uFEFFNotes:\r\nThe names are never kept.\r\n\r\nFirst Name,Last Name,Email Address,Company,Position\r\n';
+const rows = 'Sample,Person,fixture@example.test,"Widgets, ""Quoted""\r\nInc.",Engineer\r\n' +
+  'Sample,Person,fixture@example.test,"Widgets, ""Quoted"" Inc.",Engineer\r\n' +
+  'Sample,Person,fixture@example.test,Sample Person,Engineer\r\n' +
+  'Sample,Person,fixture@example.test,fixture@example.test,Engineer\r\n' +
+  'Sample,Person,fixture@example.test,__proto__,Engineer\r\n';
+const csv = base + rows + Array.from({length: 151}, (_, i) => `,, ,Company ${i},\r\n`).join('');
+const counts = data.parseConnectionsCsv(csv);
+assert.equal(Object.keys(counts).length, 150);
+assert.equal(counts['Widgets, "Quoted" Inc.'], 2);
+assert.equal(counts['Company 148'], 1);
+for (const value of ['Sample', 'Person', 'example.test', '__proto__', 'Company 149']) {
+  assert.ok(!JSON.stringify(counts).includes(value));
+}
+assert.deepEqual(data.parseConnectionsCsv(base), {});
+for (const invalid of ['Company\nFoo', base + 'a,b,c,"unterminated', base + 'a,b,c,"Bad"tail,',
+  base + 'a,b,c,bad"quote,', base + 'a,b,c,Different,Engineer,Extra', base + '\0']) {
+  assert.throws(() => data.parseConnectionsCsv(invalid), /connectionsInvalid/);
+}
+assert.throws(() => data.parseConnectionsCsv('é'.repeat(5 * 1024 * 1024 + 1)), /connectionsSize/);
+let reads = 0;
+await assert.rejects(() => data.readConnectionsFile({name: 'Connections.csv', size: 10 * 1024 * 1024 + 1,
+  arrayBuffer: async () => { reads++; }}), /connectionsSize/);
+await assert.rejects(() => data.readConnectionsFile({name: 'Connections.txt', size: 1,
+  arrayBuffer: async () => { reads++; }}), /connectionsInvalid/);
+assert.equal(reads, 0);
+const encoded = new TextEncoder().encode(base + rows);
+assert.deepEqual(await data.readConnectionsFile({name: 'Connections.CSV', size: encoded.length,
+  arrayBuffer: async () => encoded.buffer}), {'Widgets, "Quoted" Inc.': 2});
+await assert.rejects(() => data.readConnectionsFile({name: 'Connections.csv', size: 1,
+  arrayBuffer: async () => new Uint8Array([255]).buffer}), /connectionsInvalid/);
+''')
+
+    def test_validates_advanced_profile_fields(self) -> None:
+        self.run_js(r'''
+for (const [field, values] of Object.entries({careerPreset: ['bogus', null], minFitPercent: [9, 96, 41.5, '40'],
+  maxJobAgeDays: [0, 91], minSalaryBrl: [-1, 0.1], minSalaryUsd: [Infinity, Number.MAX_SAFE_INTEGER + 1],
+  startHour: [-1, 24], endHour: [-1, 24], seniorOnly: [null, 1, 'true'],
+  networkConnections: [[], null, {'Example': 0}, {'Example': '2'}, {'someone@example.test': 1}]})) {
+  for (const value of values) assert.throws(() => makeProfile({[field]: value}));
+}
+assert.deepEqual(makeProfile({startHour: 22, endHour: 6, seniorOnly: false}).senior_only, false);
+''')
+
+    def test_redacts_offline_address_patterns_and_disguised_contacts(self) -> None:
+        self.run_js(r'''
+const source = ["Email: ｆｉｘｔｕｒｅ＠ｅｘａｍｐｌｅ．ｔｅｓｔ", "user\u200b@example.test", "RG: SP-12.345.678 X",
+  "Rua Exemplo 42, 12345-678", "C. P. 12345", "Calle Ficticia 23\n98765-432", "DOB # 01 de enero de 2001",
+  "Road map", "Piso salarial", "BRL 120000000", "May 2023 - Present"].join("\n");
+const clean = redactText(source);
+const privateDetails = ["example.test", "12.345.678 X", "Exemplo 42", "12345-678", "12345", "Ficticia 23",
+  "98765-432", "enero de 2001"];
+for (const raw of privateDetails) assert.ok(!clean.includes(raw), `unredacted fixture: ${raw}`);
+for (const text of ["Road map", "Piso salarial", "BRL 120000000", "May 2023 - Present"]) {
+  assert.ok(clean.includes(text));
+}
+''')
+
+    def test_redacts_linkedin_candidate_line_and_repeated_name(self) -> None:
+        self.run_js(r'''
+const text = ['Contact', 'Top skills', 'Project Management', 'Summary', 'Álvaro de Souza',
+  'Support Engineer', 'alvaro presented a roadmap. Worked with A\u0301lvaro de Souza.'].join('\n');
+const clean = redactText(text);
+assert.ok(!/álvaro|alvaro|souza/iu.test(clean));
+assert.ok(clean.includes('[CANDIDATE_NAME_REMOVED]'));
+assert.ok(clean.includes('Project Management'));
+assert.ok(clean.includes('Support Engineer'));
+assert.equal(redactText(clean), clean);
+''')
+
     def test_schedule_is_preserved_in_profile(self) -> None:
         self.run_js('''
 const profile = makeProfile({schedule: '4x', utcOffset: 5.75});
@@ -183,7 +255,7 @@ const profile = makeProfile({
 });
 assert.deepEqual(JSON.parse(JSON.stringify(profile)), {
   target_titles: ["support engineer", "cloud support"], target_region: "Brazil",
-  career_preset: "general_remote", experience_years: { linux: 3, "c++": 0, "node.js": 2 },
+  career_preset: "auto_resume", experience_years: { linux: 3, "c++": 0, "node.js": 2 },
   notification_channel: "email", language: "pt-BR", gemini_opt_in: false,
   frequency: "1x", schedule: "1x", min_fit_percent: 40, min_salary_brl: 0, min_salary_usd: 0,
   max_job_age_days: 30, utc_offset: -3, start_hour: 6, end_hour: 22, senior_only: true, network_connections: {},

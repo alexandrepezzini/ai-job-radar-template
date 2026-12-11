@@ -9,9 +9,10 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Literal, TypedDict, overload
+from typing import Literal, NotRequired, TypedDict, overload
 from urllib.parse import unquote
 
+from glassdoor_registry import resolve_glassdoor_url, safe_glassdoor_url
 from outbound_https import OutboundPolicyError, https_target
 
 MATCHES_PATH = Path("data/latest_matches.json")
@@ -33,6 +34,7 @@ class Match(TypedDict):
     fit_percent: float
     salary_info: str | None
     matched_at: str
+    glassdoor_url: NotRequired[str | None]
 
 
 class SourceRow(TypedDict):
@@ -116,11 +118,15 @@ def _match(raw: Mapping[str, object], when: str) -> Match | None:
         or not url or not title or not company or not source
     ):
         return None
-    return {
+    result: Match = {
         "id": key, "title": title, "company": company, "location": _text(raw.get("location")),
         "source": source, "url": url, "fit_percent": score, "salary_info": _text(raw.get("salary_info"), 128) or None,
         "matched_at": utc_timestamp(raw.get("matched_at")) or when,
     }
+    # Never trust a review URL supplied by a source or a historical snapshot.
+    if (reviews := safe_glassdoor_url(resolve_glassdoor_url(company))) is not None:
+        result["glassdoor_url"] = reviews
+    return result
 
 
 def skill_row(skill: str, title: str, company: str, raw_url: str) -> SkillRow | None:

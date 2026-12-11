@@ -151,6 +151,26 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#session-status')).to_contain_text('token')
         self.assertEqual(len(self.gets), 3)
 
+    def test_reviews_require_verified_identity_and_safe_url(self) -> None:
+        from playwright.sync_api import expect
+
+        now = datetime.now(UTC)
+        verified = 'https://glassdoor.com/Overview/Working-at-Atlassian-EI_IE115699.11,20.htm'
+        self.jobs['matches'] = [
+            {**self.job('Verified role', 'Atlassian Inc.', 80, now), 'glassdoor_url': verified},
+            {**self.job('Unverified role', 'Atlassian Consulting', 80, now), 'glassdoor_url': verified},
+            {**self.job('Unsafe role', 'Atlassian', 80, now), 'glassdoor_url': verified + '?next=elsewhere'},
+        ]
+        self.load()
+        for locale, label in (('en-US', 'Company reviews'), ('pt-BR', 'Avaliações da empresa'),
+                              ('es-MX', 'Reseñas de la empresa')):
+            self.page.locator('#language').select_option(locale)
+            links = self.page.locator('#job-results a[href*="glassdoor"]')
+            expect(links).to_have_count(1)
+            expect(links).to_contain_text(label)
+            expect(links).to_have_attribute('rel', 'noopener noreferrer')
+            expect(links).to_have_attribute('target', '_blank')
+
     def test_handoff_prefills_repository_without_loading_or_retaining_token(self) -> None:
         from playwright.sync_api import expect
 

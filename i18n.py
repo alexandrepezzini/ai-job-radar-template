@@ -510,12 +510,14 @@ JOB_ALERT_LABELS = {
     "en-US": {
         "heading": "New job match ({score}% match)",
         "company": "Company", "role": "Role", "location": "Location", "salary": "Salary",
+        "glassdoor": "Company reviews (Glassdoor)",
         "skills": "Top matching skills", "gaps": "Skills to review", "none": "None identified",
         "referrals": "LinkedIn connections at this company: {count}", "apply": "Apply now",
     },
     "pt-BR": {
         "heading": "Nova vaga compatível ({score}% de aderência)",
         "company": "Empresa", "role": "Cargo", "location": "Localização", "salary": "Salário",
+        "glassdoor": "Avaliações da empresa (Glassdoor)",
         "skills": "Principais competências compatíveis",
         "gaps": "Competências a revisar",
         "none": "Nenhuma identificada",
@@ -524,6 +526,7 @@ JOB_ALERT_LABELS = {
     "es-MX": {
         "heading": "Nueva vacante compatible ({score}% de afinidad)",
         "company": "Empresa", "role": "Puesto", "location": "Ubicación", "salary": "Salario",
+        "glassdoor": "Reseñas de la empresa (Glassdoor)",
         "skills": "Principales habilidades compatibles",
         "gaps": "Habilidades por revisar",
         "none": "Ninguna identificada",

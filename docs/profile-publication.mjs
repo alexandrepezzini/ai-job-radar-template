@@ -35,16 +35,9 @@ const copy = {
     verifying: 'Verifying the repository with GitHub…', publishing: 'Publishing the two reviewed files…',
     published: 'Both reviewed files were published in one commit.',
     githubRequest: 'GitHub did not confirm the operation. Check your token and repository settings. If you pressed Publish, check the destination before trying again.',
-    secretsTitle: '5. Save notification secrets (optional)',
-    secretsHelp: 'These values are encrypted in your browser and saved as Actions secrets in the private repository shown above. Existing secrets for this channel may be replaced. No test message is sent. The fields are cleared when you submit.',
-    secretsTokenHelp: 'Use a short-lived fine-grained GitHub token limited to this repository, with Secrets: Read and write, Contents: Read, and Metadata: Read.',
     telegramChatId: 'Telegram chat ID', telegramToken: 'Telegram bot token',
     gmailEmail: 'Gmail address', gmailPassword: 'Gmail app password',
-    secretsConsent: 'I consent to encrypting and saving the selected channel’s credentials as GitHub Actions secrets in this private repository.',
-    saveSecrets: 'Save notification secrets', savingSecrets: 'Saving encrypted notification secrets to GitHub…',
     missingSecrets: 'Enter both credentials for the selected notification channel.',
-    secretsSaved: 'Both notification secrets were saved. No scan has been started.',
-    secretsFailed: 'GitHub could not confirm both secrets. One or both may already have changed. Check the repository’s Actions secrets before trying again. The first scan is blocked.',
     scanTitle: '6. Run your first scan (optional)',
     scanHelp: 'This starts a real job scan, which may send matching jobs to your configured channel. It does not change the schedule. Check the Actions tab for progress.',
     scanTokenHelp: 'Use a short-lived fine-grained GitHub token limited to this repository, with Actions: Read and write, Contents: Read, and Metadata: Read. The field clears after submission.',
@@ -70,16 +63,9 @@ const copy = {
     verifying: 'Verificando o repositório no GitHub…', publishing: 'Publicando os dois arquivos revisados…',
     published: 'Os dois arquivos revisados foram publicados em um único commit.',
     githubRequest: 'O GitHub não confirmou a operação. Confira o token e as configurações. Se clicou em Publicar, confira o destino antes de tentar novamente.',
-    secretsTitle: '5. Salve os segredos de notificação (opcional)',
-    secretsHelp: 'Estes valores são criptografados no navegador e salvos como segredos do Actions no repositório privado indicado acima. Os segredos existentes deste canal podem ser substituídos. Nenhuma mensagem de teste é enviada. Os campos são limpos ao enviar.',
-    secretsTokenHelp: 'Use um token granular do GitHub de curta duração, limitado a este repositório, com Secrets: Read and write, Contents: Read e Metadata: Read.',
     telegramChatId: 'ID do chat do Telegram', telegramToken: 'Token do bot do Telegram',
     gmailEmail: 'Endereço do Gmail', gmailPassword: 'Senha de app do Gmail',
-    secretsConsent: 'Autorizo criptografar e salvar as credenciais do canal selecionado como segredos do GitHub Actions neste repositório privado.',
-    saveSecrets: 'Salvar segredos de notificação', savingSecrets: 'Salvando segredos de notificação criptografados no GitHub…',
     missingSecrets: 'Informe as duas credenciais do canal de notificação selecionado.',
-    secretsSaved: 'Os dois segredos de notificação foram salvos. Nenhuma busca foi iniciada.',
-    secretsFailed: 'O GitHub não confirmou os dois segredos. Um ou ambos podem já ter mudado. Confira os segredos do Actions no repositório antes de tentar novamente. A primeira busca está bloqueada.',
     scanTitle: '6. Execute sua primeira busca (opcional)',
     scanHelp: 'Esta ação inicia uma busca real de vagas e pode enviar vagas compatíveis ao canal configurado. O agendamento não muda. Acompanhe o progresso na aba Actions.',
     scanTokenHelp: 'Use um token granular do GitHub de curta duração, limitado a este repositório, com Actions: Read and write, Contents: Read e Metadata: Read. O campo é limpo ao enviar.',
@@ -105,16 +91,9 @@ const copy = {
     verifying: 'Verificando el repositorio en GitHub…', publishing: 'Publicando los dos archivos revisados…',
     published: 'Los dos archivos revisados se publicaron en un solo commit.',
     githubRequest: 'GitHub no confirmó la operación. Revisa el token y la configuración. Si hiciste clic en Publicar, revisa el destino antes de intentarlo de nuevo.',
-    secretsTitle: '5. Guarda los secretos de notificación (opcional)',
-    secretsHelp: 'Estos valores se cifran en tu navegador y se guardan como secretos de Actions en el repositorio privado indicado arriba. Los secretos existentes de este canal se pueden reemplazar. No se envía un mensaje de prueba. Los campos se limpian al enviar.',
-    secretsTokenHelp: 'Usa un token granular de GitHub de corta duración, limitado a este repositorio, con Secrets: Read and write, Contents: Read y Metadata: Read.',
     telegramChatId: 'ID del chat de Telegram', telegramToken: 'Token del bot de Telegram',
     gmailEmail: 'Dirección de Gmail', gmailPassword: 'Contraseña de aplicación de Gmail',
-    secretsConsent: 'Autorizo cifrar y guardar las credenciales del canal seleccionado como secretos de GitHub Actions en este repositorio privado.',
-    saveSecrets: 'Guardar secretos de notificación', savingSecrets: 'Guardando secretos de notificación cifrados en GitHub…',
     missingSecrets: 'Ingresa las dos credenciales del canal de notificación seleccionado.',
-    secretsSaved: 'Se guardaron ambos secretos de notificación. No se ha iniciado ninguna búsqueda.',
-    secretsFailed: 'GitHub no confirmó ambos secretos. Es posible que uno o ambos ya hayan cambiado. Revisa los secretos de Actions del repositorio antes de volver a intentarlo. La primera búsqueda está bloqueada.',
     scanTitle: '6. Ejecuta tu primera búsqueda (opcional)',
     scanHelp: 'Esta acción inicia una búsqueda real de empleos y puede enviar coincidencias al canal configurado. No cambia la programación. Consulta el progreso en la pestaña Actions.',
     scanTokenHelp: 'Usa un token granular de GitHub de corta duración, limitado a este repositorio, con Actions: Read and write, Contents: Read y Metadata: Read. El campo se limpia al enviar.',
@@ -159,8 +138,6 @@ const sessionCopy = {
     saveGeminiKey: 'Also save my session Gemini API key as GEMINI_API_KEY for weekly AI audits',
     setupGeminiKey: 'Gemini API key for weekly audits', missingGeminiKey: 'Enter a Gemini API key or uncheck the optional setting.',
     geminiSecretHelp: 'Optional. This encrypts and saves the key in this private repository, replacing any existing GEMINI_API_KEY. Clearing this tab does not delete saved secrets. Remove the secret in GitHub or revoke the key in Google to stop using it.',
-    secretsSaved: 'The selected secrets were saved. No scan has been started.',
-    secretsFailed: 'GitHub did not confirm all selected secrets. Some may already have changed. Check the repository’s Actions secrets. The first scan is blocked.',
   },
   'pt-BR': {
     combinedTokenHelp: 'Use um token de curta duração limitado a este repositório privado. O assistente o reutiliza apenas nesta aba. Se precisar de outras permissões numa etapa posterior, informe outro token nessa etapa.',
@@ -174,8 +151,6 @@ const sessionCopy = {
     saveGeminiKey: 'Também salvar minha chave do Gemini da sessão como GEMINI_API_KEY para auditorias semanais com IA',
     setupGeminiKey: 'Chave da API do Gemini para auditorias semanais', missingGeminiKey: 'Informe a chave da API do Gemini ou desmarque a opção.',
     geminiSecretHelp: 'Opcional. A chave é criptografada e salva neste repositório privado, substituindo qualquer GEMINI_API_KEY existente. Limpar a aba não apaga os secrets salvos. Remova o secret no GitHub ou revogue a chave no Google para deixar de usá-la.',
-    secretsSaved: 'Os segredos selecionados foram salvos. Nenhuma busca foi iniciada.',
-    secretsFailed: 'O GitHub não confirmou todos os segredos selecionados. Alguns já podem ter mudado. Confira os segredos do Actions no repositório. A primeira busca está bloqueada.',
   },
   'es-MX': {
     combinedTokenHelp: 'Usa un token de corta duración limitado a este repositorio privado. El asistente solo lo reutiliza en esta pestaña. Si necesitas otros permisos en un paso posterior, ingresa otro token en ese paso.',
@@ -189,8 +164,6 @@ const sessionCopy = {
     saveGeminiKey: 'Guardar también mi clave de Gemini de la sesión como GEMINI_API_KEY para auditorías semanales con IA',
     setupGeminiKey: 'Clave de la API de Gemini para auditorías semanales', missingGeminiKey: 'Ingresa una clave de la API de Gemini o desmarca la opción.',
     geminiSecretHelp: 'Opcional. La clave se cifra y se guarda en este repositorio privado, reemplazando cualquier GEMINI_API_KEY existente. Borrar los tokens de esta pestaña no elimina los secretos guardados. Elimina el secreto en GitHub o revoca la clave en Google para dejar de usarla.',
-    secretsSaved: 'Se guardaron los secretos seleccionados. No se inició ninguna búsqueda.',
-    secretsFailed: 'GitHub no confirmó todos los secretos seleccionados. Es posible que algunos ya hayan cambiado. Revisa los secretos de Actions del repositorio. La primera búsqueda está bloqueada.',
   },
 };
 
@@ -239,6 +212,39 @@ const tokenChecklistCopy = {
   },
 };
 
+const alertCopy = {
+  'en-US': {
+    channelHelp: 'Choose your notification channel. After publishing, save changes here before running a scan. Selecting a channel alone does not change GitHub.',
+    secretsTitle: 'Save notification settings (optional)', saveSecrets: 'Save notification settings',
+    secretsHelp: 'If the channel changed, saving updates only the notification channel in your published profile. Credentials are encrypted in your browser and saved as GitHub Actions secrets in this private repository. Existing secrets may be replaced. Choosing None does not delete secrets. The fields clear on submission. No test message is sent.',
+    secretsTokenHelp: 'Use a short-lived token scoped to this private repository with Metadata: Read and Contents: Read. Grant Contents: Read and write to change the channel, and Secrets: Read and write to save credentials.',
+    secretsConsent: 'I consent to updating the changed notification channel and saving any selected encrypted credentials in this private repository.',
+    savingSecrets: 'Saving notification settings to GitHub…',
+    secretsSaved: 'Notification settings saved. No scan has been started.',
+    secretsFailed: 'GitHub did not confirm the full save. Some secrets or the profile may have changed. Check GitHub before trying again. The first scan is blocked for unsaved settings.',
+  },
+  'pt-BR': {
+    channelHelp: 'Escolha o canal de notificação. Após publicar, salve as alterações aqui antes de executar a busca. Selecionar um canal não altera nada no GitHub.',
+    secretsTitle: 'Salve as configurações de notificação (opcional)', saveSecrets: 'Salvar configurações de notificação',
+    secretsHelp: 'Se o canal mudou, salvar altera apenas o canal de notificação no perfil publicado. As credenciais são criptografadas no navegador e salvas como segredos do GitHub Actions neste repositório privado. Segredos existentes podem ser substituídos. Escolher Nenhum não apaga segredos. Os campos são limpos ao enviar. Nenhuma mensagem de teste é enviada.',
+    secretsTokenHelp: 'Use um token de curta duração limitado a este repositório privado com Metadata: Read e Contents: Read. Conceda Contents: Read and write para mudar o canal e Secrets: Read and write para salvar credenciais.',
+    secretsConsent: 'Autorizo atualizar o canal de notificação, se alterado, e salvar as credenciais selecionadas e criptografadas neste repositório privado.',
+    savingSecrets: 'Salvando configurações de notificação no GitHub…',
+    secretsSaved: 'Configurações de notificação salvas. Nenhuma busca foi iniciada.',
+    secretsFailed: 'O GitHub não confirmou a operação completa. Alguns segredos ou o perfil podem ter mudado. Confira no GitHub antes de tentar novamente. A primeira busca está bloqueada para configurações não salvas.',
+  },
+  'es-MX': {
+    channelHelp: 'Elige el canal de notificación. Después de publicar, guarda los cambios aquí antes de iniciar una búsqueda. Seleccionar un canal no modifica nada en GitHub.',
+    secretsTitle: 'Guarda la configuración de notificaciones (opcional)', saveSecrets: 'Guardar configuración de notificaciones',
+    secretsHelp: 'Si cambiaste el canal, guardar solo actualiza el canal de notificación en el perfil publicado. Las credenciales se cifran en el navegador y se guardan como secretos de GitHub Actions en este repositorio privado. Los secretos existentes se pueden reemplazar. Elegir Ninguno no elimina secretos. Los campos se limpian al enviar. No se envía un mensaje de prueba.',
+    secretsTokenHelp: 'Usa un token de corta duración limitado a este repositorio privado con Metadata: Read y Contents: Read. Otorga Contents: Read and write para cambiar el canal y Secrets: Read and write para guardar credenciales.',
+    secretsConsent: 'Autorizo actualizar el canal de notificación, si cambió, y guardar las credenciales seleccionadas y cifradas en este repositorio privado.',
+    savingSecrets: 'Guardando la configuración de notificaciones en GitHub…',
+    secretsSaved: 'Se guardó la configuración de notificaciones. No se ha iniciado ninguna búsqueda.',
+    secretsFailed: 'GitHub no confirmó la operación completa. Es posible que algunos secretos o el perfil hayan cambiado. Revisa GitHub antes de volver a intentarlo. La primera búsqueda está bloqueada para la configuración sin guardar.',
+  },
+};
+
 export function setupPublication({get, reviewed, files, geminiSession}) {
   let githubToken = '';
   let actionController;
@@ -281,6 +287,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   const status = get('publication-status');
   const secretsSection = get('notification-secrets');
   const secretsConsent = get('secrets-consent');
+  const channelSelect = get('channel');
   const scanSection = get('first-scan');
   let destination = null;
   let published = null;
@@ -337,9 +344,19 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     return published && reviewed() && published.target.name === parsedRepository();
   }
 
+  function selectedChannel() {
+    const channel = channelSelect.value;
+    return Object.hasOwn(channelFields, channel) ? channel : null;
+  }
+
+  function scanAvailable() {
+    return Boolean(canProvision() && selectedChannel() === published.channel &&
+      (secretsSaved || published.channel === 'none'));
+  }
+
   function render() {
     const locale = get('locale').value;
-    const text = {...copy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...tokenChecklistCopy[locale], ...sessionCopy[locale]};
+    const text = {...copy[locale], ...scheduleCopy[locale], ...reviewCopy[locale], ...tokenChecklistCopy[locale], ...sessionCopy[locale], ...alertCopy[locale]};
     const name = parsedRepository();
     const repoName = get('token-repo-name');
     const repositoryDisplay = name ? name.split('/')[1] : '<your-private-repo>';
@@ -364,8 +381,10 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     if (actionsTarget) actions.href = `https://github.com/${actionsTarget}/actions`;
     else actions.removeAttribute('href');
     const target = published?.target ?? destination;
-    const showSecrets = Boolean(canProvision() && !secretsSaved);
-    const showScan = Boolean(canProvision() && (secretsSaved || published.channel === 'none'));
+    const channel = selectedChannel();
+    const channelChanged = Boolean(published && channel !== published.channel);
+    const showSecrets = Boolean(canProvision() && channel && (!secretsSaved || channelChanged));
+    const showScan = scanAvailable();
     get('scan-prerequisite').hidden = showScan;
     for (const area of [controls, secretsSection, scanSection]) area.setAttribute('aria-busy', String(busy));
     renderStatusBanner(verified, target ? `${text.verified} ${target.name} (${target.branch})` : '', 'success');
@@ -377,18 +396,18 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     publishButton.disabled = !(destination && !busy && reviewComplete && consent.checked);
     get('verify-repo').disabled = busy;
     consent.disabled = busy || !destination;
-    repo.disabled = field.disabled = busy;
+    repo.disabled = field.disabled = channelSelect.disabled = busy;
     secretsSection.hidden = !showSecrets;
     scanSection.hidden = !showScan;
-    get('telegram-secrets').hidden = !showSecrets || published?.channel !== 'telegram';
-    get('gmail-secrets').hidden = !showSecrets || published?.channel !== 'email';
+    get('telegram-secrets').hidden = !showSecrets || channel !== 'telegram';
+    get('gmail-secrets').hidden = !showSecrets || channel !== 'email';
     for (const id of secretFields) {
       get(id).disabled = busy || !(id === 'scan-github-token' ? showScan : showSecrets &&
-        (id === 'secrets-github-token' || channelFields[published.channel].includes(id)));
+        (id === 'secrets-github-token' || channelFields[channel].includes(id)));
     }
     secretsConsent.disabled = busy || !showSecrets;
     get('save-secrets').disabled = busy || !showSecrets || !secretsConsent.checked ||
-      (published.channel === 'none' && !saveGemini.checked);
+      (channel === 'none' && !channelChanged && !saveGemini.checked);
     get('run-first-scan').disabled = busy || !showScan || scanRequested;
     renderCredentialStatus(text, showSecrets);
     const announcement = message ? text[message] : '';
@@ -437,6 +456,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
 
   function reset() {
     revision++;
+    actionController?.abort();
     published = null;
     secretsSaved = scanRequested = false;
     scanController?.abort();
@@ -517,14 +537,15 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     reset();
     return run('publishing', signal => publishProfile(target, credential, snapshot.profile, snapshot.resume, schedule, signal), commit => {
       if (typeof commit !== 'string' || !/^[a-f0-9]{40}$/i.test(commit)) throw new Error('githubRequest');
-      if (Object.hasOwn(channelFields, channel)) published = {target: {...target, commit}, channel};
+      if (Object.hasOwn(channelFields, channel)) published = {target: {...target, commit}, channel, profile: snapshot.profile};
       message = schedule === null ? 'published' : 'cronPublished';
     }, failure);
   });
 
   get('save-secrets').addEventListener('click', () => {
-    if (busy || !canProvision() || secretsSaved || !secretsConsent.checked) return;
-    const {target, channel} = published;
+    const channel = selectedChannel();
+    if (busy || !canProvision() || !channel || (secretsSaved && channel === published.channel) || !secretsConsent.checked) return;
+    const source = published;
     const [identifier, secret] = channelFields[channel].map(id => get(id).value.trim());
     const tokenField = get('secrets-github-token');
     const credential = readCredential(tokenField);
@@ -536,15 +557,16 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
       return;
     }
     clearSecretInputs();
-    if (!credential || (channel === 'none' ? geminiKey === null : !identifier || !secret)) {
+    if (!credential || (channel === 'none' ? geminiKey === null && channel === source.channel : !identifier || !secret)) {
       message = credential ? 'missingSecrets' : 'missingToken';
       render();
       (credential && channel !== 'none' ? get(channelFields[channel][0]) : tokenField).focus();
       return;
     }
-    return run('savingSecrets', signal => saveNotificationSecrets(target, credential, channel, identifier, secret, geminiKey, signal), result => {
-      secretsSaved = result?.saved === true && Array.isArray(result.failures) && result.failures.length === 0;
-      message = secretsSaved ? 'secretsSaved' : 'secretsFailed';
+    return run('savingSecrets', signal => saveNotificationSecrets(source, credential, channel, identifier, secret, geminiKey, signal), result => {
+      published = result;
+      secretsSaved = true;
+      message = 'secretsSaved';
     }, error => setupFailure(error, 'secretsFailed'));
   });
 
@@ -556,7 +578,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   });
 
   get('run-first-scan').addEventListener('click', () => {
-    if (busy || !canProvision() || (!secretsSaved && published.channel !== 'none') || scanRequested) return;
+    if (busy || !scanAvailable() || scanRequested) return;
     const {target} = published;
     const tokenField = get('scan-github-token');
     const credential = readCredential(tokenField);
@@ -586,7 +608,14 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   });
 
   render();
-  return {render, reset, clearSession, resetGeminiOptIn() {
+  return {render, reset, clearSession, changeChannel() {
+    if (!canProvision()) return false;
+    if (busy) return true;
+    clearSecretInputs();
+    if (!scanRequested) message = '';
+    render();
+    return true;
+  }, resetGeminiOptIn() {
     saveGemini.checked = false;
     setupGeminiKey.value = '';
     render();

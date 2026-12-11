@@ -26,6 +26,7 @@ from bs4 import BeautifulSoup, Tag
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as cfg
 from core_setup import enforce_private_actions_guard
+from glassdoor_registry import resolve_glassdoor_url
 from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS
 from matches_export import MATCHES_PATH, export_enabled, utc_timestamp, write_matches
@@ -1870,6 +1871,10 @@ def send_telegram(token, chat_id, job, fit, sal, tz, *, locale: str = "en-US"):
     if len(msg.encode("utf-16-le")) // 2 > TELEGRAM_TEXT_LIMIT:
         # Preserve the job message cap. Oversized records go to the run digest.
         return False
+    if (reviews := resolve_glassdoor_url(c)) is not None:
+        extended = f"{msg}\n<a href='{html_lib.escape(reviews)}'>{html_lib.escape(labels['glassdoor'])}</a>"
+        if len(extended.encode("utf-16-le")) // 2 <= TELEGRAM_TEXT_LIMIT:
+            msg = extended
     return _telegram_post(token, chat_id, msg, parse_mode="HTML")
 
 
@@ -2058,9 +2063,13 @@ def _write_health_summary(health, rates, strings):
     _append_step_summary("\n".join(rows) + "\n")
 
 
-def _job_digest_line(item):
+def _job_digest_line(item: tuple[int, str, str, str, dict, dict, str, str], *, locale: str = "en-US") -> str:
     fit_pct, _, company, title, job, _, salary, _ = item
-    return f"[{fit_pct}% FIT] {company} - {title} ({job.get('location', '')}) | Salary: {salary} | Apply: {job['url']}"
+    line = f"[{fit_pct}% FIT] {company} - {title} ({job.get('location', '')}) | Salary: {salary} | Apply: {job['url']}"
+    if (reviews := resolve_glassdoor_url(company)) is not None:
+        label = JOB_ALERT_LABELS.get(locale, JOB_ALERT_LABELS["en-US"])["glassdoor"]
+        line += f" | {label}: {reviews}"
+    return line
 
 
 def _persist_telegram_digest(items, strings):
@@ -2150,7 +2159,7 @@ def run_monitor(*, export_local: bool = False) -> None:
         elif use_email:
             if approved_jobs:
                 subject = f"AI Job Radar: {len(approved_jobs)} new job matches"
-                body = "\n\n".join(_job_digest_line(item) for item in approved_jobs)
+                body = "\n\n".join(_job_digest_line(item, locale=locale) for item in approved_jobs)
             else:
                 subject = "AI Job Radar: Scan completed (No new matches)"
                 body = strings["no_matches"].format(count=len(raw_jobs))
