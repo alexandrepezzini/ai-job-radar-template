@@ -23,7 +23,7 @@ const wizardPanels = ['step-1', 'step-2', 'step-3'];
 const paths = [
   'index.html', 'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
   'ats-optimizer.html', 'ats-optimizer.mjs', 'ats-optimizer.css', 'favicon.svg',
-  'status-banner.css', 'status-banner.mjs', 'nav-shell.css', 'nav-shell.mjs',
+  'status-banner.css', 'status-banner.mjs', 'nav-shell.css', 'nav-shell.mjs', 'feedback-modal.mjs', 'feedback-config.mjs',
   'profile.mjs', 'profile-data.mjs', 'profile-gemini.mjs', 'profile-publication.mjs', 'profile-suggestions.mjs',
   'github-provisioning.mjs', 'github-publication.mjs', 'github-scan-tracking.mjs', 'seal-secret.mjs',
   'pdf-extract.mjs', 'pdf-extract-worker.mjs',
@@ -218,6 +218,13 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
           navigation.links.join(',') !== 'index.html,profile.html,jobs.html,ats-optimizer.html' ||
           navigation.current.length !== 1 || navigation.current[0] !== state.url) {
         throw new Error('unexpected primary navigation state');
+      }
+      if (!state.select && !state.atsResults) {
+        await page.click('.nav-shell-feedback');
+        await page.waitForSelector('.feedback-dialog[open]');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.feedback-dialog') &&
+          document.activeElement.matches('.nav-shell-feedback'));
       }
       if (mobile) {
         await page.focus(toggle);

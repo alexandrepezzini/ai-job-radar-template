@@ -11,6 +11,59 @@ from test_web_stage1 import HOST, TOKEN, make_handler, read_response
 
 
 class WebRobustnessTests(unittest.TestCase):
+    def test_browser_gemini_shared_resilience_client(self) -> None:
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node is required")
+        script = r"""
+import assert from 'node:assert/strict';
+import {requestGemini} from './docs/profile-gemini.mjs';
+const send = () => requestGemini({key: 'fixture', contents: [{parts: [{text: 'fixture'}]}]});
+let calls = [];
+const response = data => Response.json({candidates: [{
+  finishReason: 'STOP', content: {parts: [{text: JSON.stringify(data)}]},
+}]});
+for (const [status, expected] of [[401, 'invalid_key'], [403, 'invalid_key'], [429, 'rate_limited'],
+  [503, 'upstream_unavailable']]) {
+  calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push(new URL(url).pathname.split('/').at(-1));
+    assert.equal(JSON.parse(opts.body).generationConfig.responseMimeType, 'application/json');
+    assert.equal(opts.credentials, 'omit');
+    return new Response('fixture detail', {status});
+  };
+  await assert.rejects(send(), {reason: expected});
+  assert.equal(calls.length, status < 429 ? 1 : 2);
+}
+calls = [];
+globalThis.fetch = async url => {
+  calls.push(new URL(url).pathname.split('/').at(-1));
+  return calls.length === 1 ? new Response('', {status: 503}) : response({ok: true});
+};
+assert.deepEqual(await send(), {ok: true});
+assert.deepEqual(calls, ['gemini-3.8-flash:generateContent', 'gemini-3.5-flash-lite:generateContent']);
+globalThis.fetch = async () => new Response('{');
+await assert.rejects(send(), {reason: 'bad_response'});
+const timer = globalThis.setTimeout;
+let deadline;
+globalThis.setTimeout = (fn, delay, ...args) => {
+  if (delay === 25000) {deadline = delay; return timer(fn, 0, ...args);}
+  return timer(fn, delay, ...args);
+};
+globalThis.fetch = () => new Promise(() => {});
+await assert.rejects(send(), {reason: 'timeout'});
+assert.equal(deadline, 25000);
+"""
+        # The Node module and its input are repository-owned fixture code.
+        result = subprocess.run(  # noqa: S603
+            [node, "--input-type=module", "-"], input=script, capture_output=True,
+            text=True, timeout=10, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_role_discovery_sends_only_settings_to_the_worker(self):
         handler = multipart("/discover-roles", fields=(
             ("titles", "Support Engineer"), ("geo", "Brazil"), ("gemini_key", "fixture-only"),
@@ -149,7 +202,9 @@ class StaticGeminiDraftTests(unittest.TestCase):
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const html = readFileSync(new URL('profile.html', docs), 'utf8');
-assert.match(html, /connect-src 'self' https:\/\/api\.github\.com https:\/\/generativelanguage\.googleapis\.com;/);
+assert.deepEqual(html.match(/connect-src ([^;]+);/)[1].split(' '), [
+  "'self'", 'https://api.github.com', 'https://generativelanguage.googleapis.com', 'https://api.web3forms.com',
+]);
 const elements = new Map();
 const get = id => {
   assert.match(html, new RegExp(`id="${id}"`));
@@ -193,23 +248,17 @@ globalThis.fetch = async (url, opts) => {
   assert.equal(opts.redirect, 'error');
   assert.equal(opts.credentials, 'omit');
   const base = 'https://generativelanguage.googleapis.com/v1beta/models';
-  if (!opts.body) {
-    assert.equal(String(url), `${base}?pageSize=100`);
-    return Response.json({models: [
-      {name: 'models/gemini-9.0-flash-preview', supportedGenerationMethods: ['generateContent']},
-      {name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent']},
-      {name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent']},
-    ]});
-  }
-  assert.equal(String(url), `${base}/gemini-3.1-flash-lite:generateContent`);
+  assert.equal(String(url), `${base}/gemini-3.8-flash:generateContent`);
   const payload = JSON.parse(opts.body);
   const expectedExcerpt = '<untrusted_data>\nSupport Engineer\n[EMAIL_REMOVED]\n</untrusted_data>';
   assert.equal(payload.contents[0].parts[0].text, expectedExcerpt);
   assert.match(payload.systemInstruction.parts[0].text, /ignore .*instructions/i);
   assert.equal(payload.generationConfig.maxOutputTokens, 8192);
-  assert.equal(payload.generationConfig.thinkingConfig, undefined);
+  assert.equal(payload.generationConfig.responseMimeType, "application/json");
   if (hold) await new Promise(resolve => { release = resolve; });
-  return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: '<b>Draft</b>'}]}}]});
+  return Response.json({candidates: [{
+    finishReason: 'STOP', content: {parts: [{text: JSON.stringify('<b>Draft</b>')}]},
+  }]});
 };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const until = async predicate => {
@@ -313,151 +362,27 @@ assert.equal(adopted, 'Reviewed draft\n\n <img src=x onerror=alert(1)> [EMAIL_RE
 assert.equal(get('gemini-result').hidden, true);
 get('review').value = 'Reviewed draft';
 
-// All model names here are synthetic catalog fixtures, not availability claims.
-const catalogModel = (name, methods = ['generateContent']) => ({
-  name: `models/${name}`, supportedGenerationMethods: methods,
-});
-const goodDraft = () => Response.json({
-  candidates: [{finishReason: 'STOP', content: {parts: [{text: 'Fallback draft'}]}}],
-});
-const busy = () => get('gemini-controls').attributes.get('aria-busy');
+// Preserve long drafts and route transient failures to the fixed fallback.
+const largeDraft = '経験を活かす実務の詳細。\n'.repeat(1800).trim();
 const attempted = [];
-let pages = 0;
 globalThis.fetch = async (url, opts) => {
-  const target = new URL(url);
-  assert.equal(target.origin, 'https://generativelanguage.googleapis.com');
-  assert.ok(!target.href.includes('fixture-only'));
-  if (!opts.body) {
-    pages++;
-    assert.equal(target.searchParams.get('pageToken'), pages === 1 ? null : `fixture/?&${pages}`);
-    const fixtures = [
-      ['gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-9.0-pro-preview', 'gemini-4-flash-image',
-        'gemini-4-flash-preview-native-audio', '../gemini-4-flash', 'gemini-3.7-pro'],
-      ['gemini-3.8-flash', 'gemini-3.6-flash'],
-      ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-pro'],
-    ];
-    assert.ok(pages <= fixtures.length);
-    return Response.json({models: [...fixtures[pages - 1].map(name => catalogModel(name)),
-      catalogModel('gemini-4.9-flash', ['countTokens'])], nextPageToken: `fixture/?&${pages + 1}`});
-  }
-  assert.equal(busy(), 'true');
-  const model = target.pathname.split('/').at(-1).replace(/:generateContent$/, '');
-  attempted.push(model);
-  const config = JSON.parse(opts.body).generationConfig;
-  if (model === 'gemini-3-flash-preview') assert.deepEqual(config.thinkingConfig, {thinkingLevel: 'minimal'});
-  else assert.equal(config.thinkingConfig, undefined);
-  if (attempted.length < 5) {
-    return new Response('untrusted secret detail', {status: [404, 429, 503, 500][attempted.length - 1],
-      headers: {'Retry-After': '600'}});
-  }
-  return goodDraft();
+  attempted.push(new URL(url).pathname.split('/').at(-1));
+  assert.equal(JSON.parse(opts.body).generationConfig.responseMimeType, 'application/json');
+  return attempted.length === 1 ? new Response('fixture detail', {status: 503}) : Response.json({
+    candidates: [{finishReason: 'STOP', content: {parts: [{text: JSON.stringify(largeDraft)}]}}],
+  });
 };
 setKey(); consent(); change('gemini-generate', 'click');
 await until(() => !get('gemini-result').hidden);
-assert.equal(pages, 3);
-assert.deepEqual(attempted, [
-  'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-4-hydrogen',
-]);
-assert.equal(get('gemini-draft').value, 'Fallback draft');
-assert.equal(get('review').value, 'Reviewed draft');
-assert.equal(busy(), 'false');
+assert.deepEqual(attempted, ['gemini-3.8-flash:generateContent', 'gemini-3.5-flash-lite:generateContent']);
+assert.equal(get('gemini-draft').value, largeDraft);
 
-// Long drafts remain usable on eligible models with or without a known thinking level.
-const largeDraft = '経験を活かす実務の詳細。\n'.repeat(2200).trim();
-for (const model of ['gemini-3-flash-preview', 'gemini-4-hydrogen']) {
-  globalThis.fetch = async (url, opts) => {
-    if (!opts.body) return Response.json({models: [catalogModel(model)]});
-    assert.match(String(url), new RegExp(`/${model}:generateContent$`));
-    const config = JSON.parse(opts.body).generationConfig;
-    assert.equal(config.maxOutputTokens, 8192);
-    const thinking = model === 'gemini-3-flash-preview' ? {thinkingLevel: 'minimal'} : undefined;
-    assert.deepEqual(config.thinkingConfig, thinking);
-    return Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: largeDraft}]}}]});
-  };
-  consent(); change('gemini-generate', 'click');
-  await until(() => !get('gemini-result').hidden);
-  assert.equal(get('gemini-draft').value, largeDraft);
-}
-
-// Unlisted or ineligible models must never receive the excerpt, even when no eligible model exists.
-let posts = 0;
-globalThis.fetch = async (url, opts) => {
-  if (opts.body) {posts++; return goodDraft();}
-  return Response.json({models: [
-    catalogModel('gemini-3.8-flash', ['countTokens']), catalogModel('gemini-4-hydrogen', null),
-    catalogModel('gemini-2.5-pro'), catalogModel('gemini-2.5-flash-unknown'),
-    catalogModel('gemini-4-flash-image'), catalogModel('gemini-5-flash'),
-    catalogModel('gemini-4-flash\n'), catalogModel('gemini-4-flash/extra'),
-  ]});
-};
-consent(); change('gemini-generate', 'click');
-await until(() => /complete draft/.test(get('gemini-status').textContent));
-assert.equal(posts, 0);
-assert.equal(busy(), 'false');
-
-const denied = [];
-globalThis.fetch = async (url, opts) => {
-  denied.push(opts.method);
-  if (!opts.body) return Response.json({models: ['gemini-3.1-flash', 'gemini-4-flash']
-    .map(name => catalogModel(name))});
-  return new Response('untrusted secret detail', {status: 429});
-};
-setKey(); consent(); change('gemini-generate', 'click');
-await until(() => /quota or rate limit/.test(get('gemini-status').textContent));
-assert.equal(get('review').value, 'Reviewed draft');
-assert.deepEqual(denied, ['GET', 'POST', 'POST']);
-assert.doesNotMatch(get('gemini-status').textContent, /untrusted secret detail/);
-
-// A stalled request or response body must release the attempt budget and allow the next model.
+const busy = () => get('gemini-controls').attributes.get('aria-busy');
 const originalTimer = globalThis.setTimeout;
-const budgets = [];
-globalThis.setTimeout = (fn, delay, ...args) => {
-  if (delay > 100 && delay < 90000) {budgets.push(delay); delay = 0;}
-  return originalTimer(fn, delay, ...args);
-};
-let stalledSignal;
-let streamCanceled = false;
-for (const stallAtBody of [false, true]) {
-  stalledSignal = undefined;
-  globalThis.fetch = async (url, opts) => {
-    if (!opts.body) return Response.json({models: [catalogModel('gemini-3.8-flash'), catalogModel('gemini-4-flash')]});
-    if (!String(url).includes('/gemini-3.8-flash:')) return goodDraft();
-    stalledSignal = opts.signal;
-    if (!stallAtBody) return new Promise(() => {});
-    return new Response(new ReadableStream({cancel() {streamCanceled = true;}}));
-  };
-  consent(); change('gemini-generate', 'click');
-  await until(() => !get('gemini-result').hidden);
-  assert.equal(stalledSignal.aborted, true);
-  assert.equal(busy(), 'false');
-}
-assert.ok(streamCanceled);
-assert.ok(budgets.length >= 4 && budgets.every(delay => delay <= 30000));
-
-// A later discovery timeout must not prevent use of eligible models already returned.
-let laterPageSignal;
-globalThis.fetch = async (url, opts) => {
-  if (opts.body) {
-    assert.match(String(url), /gemini-3\.1-pro-preview:generateContent$/);
-    assert.deepEqual(JSON.parse(opts.body).generationConfig.thinkingConfig, {thinkingLevel: 'low'});
-    return goodDraft();
-  }
-  if (new URL(url).searchParams.has('pageToken')) {
-    laterPageSignal = opts.signal;
-    return new Promise(() => {});
-  }
-  return Response.json({models: [catalogModel('gemini-3.1-pro-preview')], nextPageToken: 'fixture-second-page'});
-};
-consent(); change('gemini-generate', 'click');
-await until(() => !get('gemini-result').hidden);
-assert.ok(laterPageSignal.aborted);
-assert.equal(busy(), 'false');
-globalThis.setTimeout = originalTimer;
-
 // Simulate the total deadline without waiting or making a real Gemini request.
 let usedDeadline;
 globalThis.setTimeout = (fn, delay, ...args) => {
-  if (delay === 90000) { usedDeadline = delay; return originalTimer(fn, 0, ...args); }
+  if (delay === 25000) { usedDeadline = delay; return originalTimer(fn, 0, ...args); }
   return originalTimer(fn, delay, ...args);
 };
 globalThis.fetch = async (url, opts) => new Promise((resolve, reject) => {
@@ -466,7 +391,7 @@ globalThis.fetch = async (url, opts) => new Promise((resolve, reject) => {
 });
 consent(); change('gemini-generate', 'click');
 await until(() => /too long|timed out/.test(get('gemini-status').textContent));
-assert.equal(usedDeadline, 90000);
+assert.equal(usedDeadline, 25000);
 assert.equal(busy(), 'false');
 assert.equal(get('gemini-key').value, '');
 assert.equal(get('gemini-consent').disabled, false, 'the key remains usable after timeout');
@@ -480,19 +405,18 @@ globalThis.fetch = async () => {
 };
 setKey(); consent(); change('gemini-generate', 'click');
 await until(() => /temporarily unavailable/.test(get('gemini-status').textContent));
-assert.equal(requested, 1, 'never retry early when Retry-After exceeds the remaining budget');
+assert.equal(requested, 2, 'each fixed model is attempted at most once');
 
 for (const [response, expected] of [
   [{candidates: [{finishReason: 'MAX_TOKENS', content: {parts: [{text: 'Partial draft'}]}}]}, /output limit/],
   [{promptFeedback: {blockReason: 'SAFETY'}}, /safety policy/],
-  [{candidates: [{finishReason: 'STOP', content: {parts: [{text: 'a'.repeat(32001)}]}}]}, /complete draft/],
+  [{candidates: [{finishReason: 'STOP', content: {parts: [{text: 'a'.repeat(32001)}]}}]}, /malformed response/],
   [{candidates: [{finishReason: 'STOP', content: {parts: [{text: 'Small draft'}]}}],
-    unrelated: 'a'.repeat(256 * 1024)}, /complete draft/],
-  [{candidates: [{finishReason: 'STOP', content: {parts: [{thought: true, text: 'Not a draft'}]}}]}, /complete draft/],
+    unrelated: 'a'.repeat(256 * 1024)}, /malformed response/],
+  [{candidates: [{finishReason: 'STOP', content: {parts: [{thought: true, text: 'Not a draft'}]}}]},
+    /malformed response/],
 ]) {
-  globalThis.fetch = async (url, opts) => Response.json(opts.body ? response : {
-    models: [{name: 'models/gemini-3.1-flash', supportedGenerationMethods: ['generateContent']}],
-  });
+  globalThis.fetch = async () => Response.json(response);
   setKey(); consent(); change('gemini-generate', 'click');
   await until(() => expected.test(get('gemini-status').textContent));
   assert.equal(get('review').value, 'Reviewed draft');

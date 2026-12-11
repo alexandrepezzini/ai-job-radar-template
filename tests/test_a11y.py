@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import threading
 import unittest
 from pathlib import Path
@@ -43,6 +44,19 @@ class NavigationMarkupTests(unittest.TestCase):
         self.assertLess(len(favicon), 1024)
         self.assertIsNotNone(BeautifulSoup(favicon, "html.parser").select_one("svg[viewbox] title"))
 
+    def test_feedback_api_origin_is_allowed_on_all_pages(self) -> None:
+        from bs4 import BeautifulSoup
+
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        for name in NAV_PAGES:
+            with self.subTest(page=name):
+                page = BeautifulSoup((docs / name).read_text(), "html.parser")
+                policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
+                if policy is None:
+                    self.fail("Missing Content-Security-Policy")
+                directives = dict(item.strip().split(maxsplit=1) for item in str(policy["content"]).split(";"))
+                self.assertIn("https://api.web3forms.com", directives["connect-src"].split())
+
     def test_consistent_navigation_and_current_page(self) -> None:
         from bs4 import BeautifulSoup
 
@@ -65,6 +79,81 @@ class NavigationMarkupTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class NavigationAccessibilityTests(unittest.TestCase):
+    def test_feedback_dialog_posts_only_opt_in_fields_and_restores_focus(self) -> None:
+        import json
+
+        from playwright.sync_api import Route, expect, sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        external: list[str] = []
+        submissions: list[dict[str, object]] = []
+
+        def serve(route: Route) -> None:
+            request = route.request
+            if request.url == "https://api.web3forms.com/submit":
+                headers = {"access-control-allow-origin": ORIGIN, "access-control-allow-headers": "content-type"}
+                if request.method == "OPTIONS":
+                    route.fulfill(status=204, headers=headers)
+                    return
+                submissions.append(json.loads(request.post_data or "{}"))
+                route.fulfill(status=503, headers=headers, json={"success": False})
+                return
+            serve_profile(route, external)
+
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
+            page.route("**/*", serve)
+            for route in NAV_PAGES:
+                page.goto(f"{ORIGIN}/{route}")
+                trigger = page.locator(".nav-shell-feedback")
+                trigger.press("Enter")
+                dialog = page.get_by_role("dialog")
+                expect(dialog).to_be_visible()
+                page.keyboard.press("Shift+Tab")
+                expect(dialog.get_by_role("button", name="Close")).to_be_focused()
+                page.keyboard.press("Tab")
+                expect(dialog.get_by_label("Category")).to_be_focused()
+                page.keyboard.press("Escape")
+                expect(dialog).to_have_count(0)
+                expect(trigger).to_be_focused()
+            page.evaluate("""() => {
+                sessionStorage.setItem('resume', 'private-resume-fixture');
+                sessionStorage.setItem('token', 'private-token-fixture');
+            }""")
+            trigger.press("Enter")
+            dialog.get_by_label("Message").fill("Synthetic feedback")
+            dialog.get_by_role("button", name="Send feedback").click()
+            issue = dialog.get_by_role("link", name="Open GitHub Issue")
+            expect(issue).to_have_attribute("href", re.compile(r"^https://github\.com/.+/issues/new\?"))
+            self.assertNotIn("Synthetic feedback", issue.get_attribute("href") or "")
+            self.assertEqual(len(submissions), 1)
+            payload = submissions[0]
+            self.assertEqual(
+                set(payload), {"access_key", "subject", "message", "category", "page", "locale", "botcheck"},
+            )
+            self.assertEqual(payload["message"], "Synthetic feedback")
+            self.assertNotIn("private-", json.dumps(payload))
+            for locale, label in (("pt-BR", "Enviar feedback"), ("es-MX", "Enviar comentarios")):
+                page.keyboard.press("Escape")
+                page.locator("#locale").select_option(locale)
+                trigger.press("Enter")
+                expect(dialog.get_by_role("button", name=label)).to_be_visible()
+            blank = browser.new_page(service_workers="block")
+            blank.route("**/*", serve)
+            blank.route(f"{ORIGIN}/feedback-config.mjs", lambda route: route.fulfill(
+                content_type="text/javascript", body=(
+                    "export const WEB3FORMS_ACCESS_KEY = '';"
+                    "export const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';"
+                    "export const FEEDBACK_ISSUE_REPO = 'alexandrepezzini/ai-job-radar-template';"
+                ),
+            ))
+            blank.goto(f"{ORIGIN}/index.html")
+            blank.locator(".nav-shell-feedback").click()
+            expect(blank.get_by_role("link", name="Open GitHub Issue")).to_be_visible()
+            self.assertEqual(len(submissions), 1)
+        self.assertEqual(external, [])
+
     def test_guide_card_and_navigation_at_both_viewports(self) -> None:
         from playwright.sync_api import expect, sync_playwright
 
@@ -116,7 +205,7 @@ class NavigationAccessibilityTests(unittest.TestCase):
                 page.goto(f"{ORIGIN}/{name}")
                 page.evaluate(axe)
                 header = page.locator(".nav-shell")
-                toggle = header.get_by_role("button")
+                toggle = header.locator(".nav-shell-toggle")
                 nav = header.locator("nav")
                 expect(toggle).to_have_attribute("aria-controls", "primary-navigation")
                 if name != NAV_PAGES[0]:
@@ -811,6 +900,8 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
         assets = {
             "/ats-optimizer.html": "text/html",
             "/ats-optimizer.mjs": "text/javascript",
+            "/profile-gemini.mjs": "text/javascript",
+            "/status-banner.mjs": "text/javascript",
             "/ats-optimizer.css": "text/css",
             "/profile.css": "text/css",
             "/status-banner.css": "text/css",
@@ -839,18 +930,13 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                 globalThis.geminiRequests = [];
                 globalThis.fetch = async (url, options) => {
                     globalThis.geminiRequests.push({url, body: options.body || ''});
-                    if (!options.body) {
-                        return new Response(JSON.stringify({models: [{
-                            name: 'models/gemini-fixture', supportedGenerationMethods: ['generateContent']
-                        }]}));
-                    }
                     if (globalThis.failTailor) return new Response('', {status: 503});
                     await new Promise(resolve => {
                         globalThis.finishTailor = resolve;
                         document.documentElement.dataset.fixtureTailoring = 'waiting';
                     });
                     return new Response(JSON.stringify({
-                        candidates: [{content: {parts: [{text: JSON.stringify({
+                        candidates: [{finishReason: 'STOP', content: {parts: [{text: JSON.stringify({
                             summary: [], skills: [], experience: [4], education: [],
                             certifications: [], missing_gaps: []
                         })}]}}]
@@ -862,9 +948,15 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             self.assertIsNone(page.evaluate("sessionStorage.getItem('ats-job-context')"))
             page.locator("#upload").set_input_files({
                 "name": "fixture.txt", "mimeType": "text/plain",
-                "buffer": b"Fixture\nCandidate\nfixture@example.invalid\nExperience\n- Used Python\n",
+                "buffer": b"Contact\nFixture Candidate\nfixture@example.invalid\n(LinkedIn)\nTop Skills\n"
+                          b"Summary\nSupport specialist\nExperience\n- Used Python\n",
             })
             expect(page.locator("#contact")).to_have_value("Fixture Candidate\nfixture@example.invalid")
+            page.locator("#analyze").click()
+            sheet = page.locator(".ats-sheet")
+            expect(sheet.get_by_role("heading", name="Fixture Candidate")).to_be_visible()
+            for artifact in ("Contact", "(LinkedIn)", "Top Skills"):
+                expect(sheet).not_to_contain_text(artifact)
             page.locator("#resume-text").fill(
                 "Sample Person\nsample@example.com\nExperience\n- Used SQL\n- Used Python\n"
                 "- SAMPLE\nPERSON supported a fixture.\n"
@@ -902,6 +994,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             prompt_preview.evaluate("(node, text) => { node.value = text; }", exact_prompt)
             page.locator("#tailor").click()
             expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "progress")
+            self.assertGreaterEqual(page.locator("#tailor-status").evaluate("node => node.offsetWidth"), 260)
             expect(page.locator("html")).to_have_attribute("data-fixture-tailoring", "waiting")
             page.evaluate("globalThis.finishTailor()")
             expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "success")
@@ -909,7 +1002,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                 "Sample Person\nsample@example.com\n\nExperience\n- Used Python\n- Used SQL\n"
                 "- SAMPLE\nPERSON supported a fixture.\n"
             )
-            sent = page.evaluate("JSON.parse(globalThis.geminiRequests[1].body).contents[0].parts[0].text")
+            sent = page.evaluate("JSON.parse(globalThis.geminiRequests[0].body).contents[0].parts[0].text")
             self.assertEqual(sent, exact_prompt)
             for value in ("sample", "person", "sample@example.com"):
                 self.assertNotIn(value, sent.lower())

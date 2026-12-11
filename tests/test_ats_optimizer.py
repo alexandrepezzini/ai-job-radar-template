@@ -5,6 +5,15 @@ import resume_optimizer as optimizer
 
 
 class ATSOptimizerTests(unittest.TestCase):
+    def test_browser_client_and_sheet_contract(self) -> None:
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        ats = (docs / "ats-optimizer.mjs").read_text()
+        client = (docs / "profile-gemini.mjs").read_text()
+        self.assertIn("export async function requestGemini", client)
+        self.assertIn("await requestGemini(", ats)
+        self.assertNotIn("generativelanguage.googleapis.com", ats)
+        self.assertIn("font-variant-ligatures: none", (docs / "ats-optimizer.css").read_text())
+
     def test_guide_navigation_and_single_studio_key(self) -> None:
         from bs4 import BeautifulSoup
 
