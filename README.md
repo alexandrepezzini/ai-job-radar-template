@@ -6,9 +6,13 @@
 Find remote job opportunities and review them in your browser, with optional Telegram or Gmail alerts. Python runs the monitor and audit on GitHub Actions in your private copy, so there is nothing to install to use the browser tools. The interface is available in English, Brazilian Portuguese, and Mexican Spanish.
 
 1. **[Set up your profile in the browser](https://hunter.p3zz1n1.com/profile.html).** Review and publish your profile to your private copy, or download it for manual upload.
-2. **[Open the private jobs and audit reader](https://hunter.p3zz1n1.com/jobs.html).** After the first successful workflow runs, connect your private copy with a separate fine-grained token scoped to that copy with `Contents: Read` and `Metadata: Read`. Browse up to 100 approved jobs, ordered by when they were first found within the retained history. Filter by text, company, location, source, or discovery date (last 3, 7, or 15 days), and sort by newest or internal triage priority. That priority is a heuristic, not a universal ATS score or hiring guarantee. Audit suggestions are for manual review only.
+2. **[Open the private jobs and audit reader](https://hunter.p3zz1n1.com/jobs.html).** After the first successful workflow runs, connect your private copy using the one-time wizard handoff or a separate fine-grained token scoped to that copy with `Contents: Read` and `Metadata: Read`. Browse up to 100 approved jobs, ordered by when they were first found within the retained history. Filter by text, company, location, source, or discovery date (last 3, 7, or 15 days), and sort by newest or internal triage priority. That priority is a heuristic, not a universal ATS score or hiring guarantee. Audit suggestions are for manual review only.
 
-The Python 3.12 instructions below are an alternative. The local wizard also lets you review and edit redacted résumé and Growth text before saving. Redaction is not anonymization: review your text before publishing. `v3.1.0` is the next release under the MIT license. It has not been published yet; see [Releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) for published versions.
+The Python 3.12 instructions below are an alternative. The local wizard also lets you review and edit redacted résumé and Growth text before saving. Redaction is not anonymization: review your text before publishing.
+
+## What's new in v3.2.0
+
+The v3.2.0 release is planned for 2026-12-11 UTC and awaits publication. It brings the résumé and ATS studio into Step 2, adds target-title suggestions, and shows scan diagnostics and an **Apply / View job** action in the private reader. See the [changelog](CHANGELOG.md) for all changes.
 
 **New to Git or the terminal? Start with the [interactive setup guide](https://hunter.p3zz1n1.com/)** (Windows, macOS, and Linux; English, Brazilian Portuguese, and Mexican Spanish). It can start the local wizard without Git. If Pages is not published yet, use the manual instructions below.
 
@@ -21,7 +25,7 @@ requires a fine-grained token and explicit confirmation of the verified private 
 
 <!-- Maintainers: publish the public guide from Settings > Pages > Deploy from a branch > main > /docs. -->
 
-**Prefer not to install anything?** Use the [browser profile builder](https://hunter.p3zz1n1.com/profile.html). It reads PDF, Markdown, and plain text on your device, then downloads your reviewed `user_profile.json` and `sanitized_resume.md`. Enter skills and years manually. Download the files locally or explicitly publish both with a short-lived fine-grained token scoped to your verified private copy. Publishing replaces those two files on the default branch in one commit; GitHub retains past versions in Git history. After publication, you can separately configure Telegram or outgoing Gmail credentials as encrypted Actions secrets, then request the first monitoring run. These optional steps require Secrets: Read and write and Actions: Read and write respectively. Enable Actions in the private copy and review the run there; acceptance does not confirm delivery. The browser does not call Gemini, read your mailbox, or change schedules. Redaction is not anonymization.
+**Prefer not to install anything?** Use the [browser profile builder](https://hunter.p3zz1n1.com/profile.html). It reads PDF, Markdown, and plain text on your device, then downloads your reviewed `user_profile.json` and `sanitized_resume.md`. Enter skills and years manually. Download the files locally or explicitly publish both with a short-lived fine-grained token scoped to your verified private copy. Publishing replaces those two files on the default branch in one commit; GitHub retains past versions in Git history. After publication, you can separately configure Telegram or outgoing Gmail credentials as encrypted Actions secrets, then request the first monitoring run. These optional steps require Secrets: Read and write and Actions: Read and write respectively. Enable Actions in the private copy and review the run there; acceptance does not confirm delivery. Optional browser Gemini actions send only the redacted excerpt you approve. Review the excerpt before sending it.
 
 ## Prerequisites and setup
 
@@ -141,9 +145,9 @@ On Step 2 and after saving, the web wizard can open a LinkedIn job search with u
 
 ## Updating
 
-Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. [v3.0.0 was published on 2026-12-08 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.0.0). Use the [tagged README](https://github.com/alexandrepezzini/ai-job-radar-template/blob/v3.0.0/README.md) for that release; this README also describes post-tag changes listed under Unreleased in the [changelog](CHANGELOG.md).
+Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. The v3.2.0 release is pending. The latest published release is [v3.1.0, published 2026-12-11 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.1.0).
 
-Update your private copy manually and copy workflow files and matching scripts together. Preserve any customized cron values and run tests before enabling the updated workflows.
+Update your private copy manually and copy workflow files and matching scripts together. Preserve customized cron values and verify the intended Sunday audit time before enabling the updated workflows. Run tests before enabling the workflows.
 
 ## Uninstall and delete data
 
