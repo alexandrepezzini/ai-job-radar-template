@@ -7,6 +7,7 @@ const DAY = 86_400_000;
 // UI strings only. Source names, diagnostics and job descriptions are artifact data.
 const strings = {
   'en-US': {
+    atsOptimizer: 'ATS Résumé Optimizer', tailorAts: 'Tailor résumé for ATS',
     title: 'AI Job Radar: Private viewer', setupBack: 'Back to the setup guide',
     partialResults: 'Some private results could not be loaded. See the Jobs and Audit tabs for details.', partialSources: 'Some sources returned partial results or were unavailable.',
     language: 'Language', theme: 'Appearance', auto: 'Auto', light: 'Light', dark: 'Dark',
@@ -31,6 +32,7 @@ const strings = {
     skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', glassdoor: 'Company reviews (Glassdoor)', connections: 'LinkedIn connections',
   },
   'pt-BR': {
+    atsOptimizer: 'Otimizador de Currículo ATS', tailorAts: 'Adaptar currículo para ATS',
     title: 'AI Job Radar: Visualizador privado', setupBack: 'Voltar ao guia de instalação',
     partialResults: 'Não foi possível carregar todos os resultados privados. Veja os detalhes nas abas Vagas e Auditoria.', partialSources: 'Algumas fontes retornaram resultados parciais ou estavam indisponíveis.',
     language: 'Idioma', theme: 'Aparência', auto: 'Automático', light: 'Claro', dark: 'Escuro',
@@ -55,6 +57,7 @@ const strings = {
     skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', glassdoor: 'Avaliações da empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
   },
   'es-MX': {
+    atsOptimizer: 'Optimizador de Currículum ATS', tailorAts: 'Adaptar currículum para ATS',
     title: 'AI Job Radar: Visor privado', setupBack: 'Volver a la guía de instalación',
     partialResults: 'No se pudieron cargar todos los resultados privados. Consulta las pestañas Vacantes y Auditoría para ver los detalles.', partialSources: 'Algunas fuentes devolvieron resultados parciales o no estaban disponibles.',
     language: 'Idioma', theme: 'Apariencia', auto: 'Automático', light: 'Claro', dark: 'Oscuro',
@@ -184,7 +187,9 @@ function parseSnapshot(input, kind) {
       const connectionNames = rawNames.map(name => text(name, 192));
       const connectionCount = row.connection_count === undefined ? 0 : count(row.connection_count);
       if (connectionNames.length > connectionCount) throw new ViewerError('invalidData');
-      return {title: text(row.title, 512), company, location: text(row.location, 512, true),
+      return {title: text(row.title, 512), company,
+        description_excerpt: row.description_excerpt === undefined ? '' : text(row.description_excerpt, 2000, true),
+        location: text(row.location, 512, true),
         source: text(row.source, 512), url: jobURL(row.url), fit: row.fit_percent,
         salary: row.salary_info === null ? null : text(row.salary_info, 400, true), found: utc(row.matched_at),
         glassdoor: glassdoorURL(row.glassdoor_url, company), connectionNames, connectionCount};
@@ -373,6 +378,18 @@ function renderJobs() {
       appendLink(reviews, t('glassdoor'), job.glassdoor);
       card.append(reviews);
     }
+    const tailor = make('button', t('tailorAts'));
+    tailor.type = 'button';
+    tailor.addEventListener('click', () => {
+      try {
+        const {title, company, description_excerpt} = job;
+        sessionStorage.setItem('ats-job-context', JSON.stringify({title, company, description_excerpt}));
+      } catch {
+        // The optimizer supports manual entry when storage is unavailable.
+      }
+      window.location.assign('ats-optimizer.html');
+    });
+    card.append(tailor);
     fragment.append(card);
   }
   result.append(fragment);

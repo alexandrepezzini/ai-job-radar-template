@@ -41,8 +41,8 @@ class GeminiConsentTests(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(workspace.name)
         self.enterContext(patch.dict(os.environ, {"GEMINI_API_KEY": "mock-key"}, clear=True))
-        self.get = self.enterContext(patch.object(optimizer.requests, "get"))
-        self.post = self.enterContext(patch.object(optimizer.requests, "post"))
+        self.get = self.enterContext(patch.object(optimizer._gemini_client, "get"))
+        self.post = self.enterContext(patch.object(optimizer._gemini_client, "post"))
         self.audit_post = self.enterContext(patch.object(weekly_audit.mv.SESSION, "post"))
 
     def test_key_does_not_enable_optimizer_or_weekly_for_absent_legacy_or_invalid_consent(self):

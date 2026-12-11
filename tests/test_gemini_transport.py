@@ -7,7 +7,7 @@ import resume_optimizer as optimizer
 class GeminiTransportTests(unittest.TestCase):
     def test_listing_uses_header_and_fixed_path(self):
         host = "generativelanguage.googleapis.com"
-        with patch.object(optimizer.requests, "get") as get:
+        with patch.object(optimizer._gemini_client, "get") as get:
             get.return_value.status_code = 200
             get.return_value.json.return_value = {
                 "models": [{"name": "models/gemini-example-flash", "supportedGenerationMethods": ["generateContent"]}]
@@ -18,7 +18,6 @@ class GeminiTransportTests(unittest.TestCase):
             headers={"x-goog-api-key": "example-value"},
             allow_redirects=False,
             timeout=15,
-            params=None,
         )
 
     def test_lookup_and_generation_share_one_deadline(self):
@@ -35,8 +34,8 @@ class GeminiTransportTests(unittest.TestCase):
         with (
             patch.object(optimizer, "monotonic", side_effect=lambda: now),
             patch.object(optimizer, "enforce_private_actions_guard"),
-            patch.object(optimizer.requests, "get", side_effect=list_page) as get,
-            patch.object(optimizer.requests, "post") as post,
+            patch.object(optimizer._gemini_client, "get", side_effect=list_page) as get,
+            patch.object(optimizer._gemini_client, "post") as post,
         ):
             post.return_value.status_code = 400
             optimizer.generate_ats_resume_suggestion(
@@ -50,7 +49,7 @@ class GeminiTransportTests(unittest.TestCase):
             patch.object(optimizer, "monotonic", side_effect=[100.0, 190.0]),
             patch.object(optimizer, "enforce_private_actions_guard"),
             patch.object(optimizer, "resolve_gemini_models", return_value=["gemini-fixture"]) as resolve,
-            patch.object(optimizer.requests, "post") as post,
+            patch.object(optimizer._gemini_client, "post") as post,
             self.assertLogs("resume_optimizer", level="WARNING"),
         ):
             result = optimizer.generate_ats_resume_suggestion(
@@ -66,7 +65,7 @@ class GeminiTransportTests(unittest.TestCase):
             patch.object(optimizer, "saved_gemini_consent", return_value=True),
             patch("builtins.open", mock_open(read_data="Example resume")),
             patch.object(optimizer, "resolve_gemini_models", return_value=["gemini-example"]),
-            patch.object(optimizer.requests, "post") as post,
+            patch.object(optimizer._gemini_client, "post") as post,
         ):
             post.return_value.status_code = 400
             ok, reason, text = optimizer.generate_ats_resume_suggestion("example-value")

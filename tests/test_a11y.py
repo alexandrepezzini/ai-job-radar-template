@@ -631,3 +631,127 @@ class WizardAccessibilityTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join(timeout=5)
+
+
+@unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+class ATSOptimizerAccessibilityTests(unittest.TestCase):
+    def test_mobile_optimizer_locales_themes_and_contact_lifetime(self) -> None:
+        from playwright.sync_api import Route, expect, sync_playwright
+
+        origin = "http://ats-fixture.test"
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        assets = {
+            "/ats-optimizer.html": "text/html",
+            "/ats-optimizer.mjs": "text/javascript",
+            "/profile.css": "text/css",
+            "/status-banner.css": "text/css",
+            "/profile-data.mjs": "text/javascript",
+            "/profile-suggestions.mjs": "text/javascript",
+            "/pdf-extract.mjs": "text/javascript",
+        }
+
+        def serve(route: Route) -> None:
+            path = urlsplit(route.request.url).path
+            if route.request.url.startswith(origin + "/") and path in assets:
+                route.fulfill(path=docs / path[1:], content_type=assets[path])
+            else:
+                route.abort()
+
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page(viewport={"width": 375, "height": 812})
+            page.route("**/*", serve)
+            page.add_init_script("""(() => {
+                sessionStorage.setItem('ats-job-context', JSON.stringify({
+                    title: 'Support Engineer', company: 'Fixture Company', description_excerpt: 'Kubernetes'
+                }));
+                globalThis.geminiRequests = [];
+                globalThis.fetch = async (url, options) => {
+                    globalThis.geminiRequests.push({url, body: options.body || ''});
+                    if (!options.body) {
+                        return new Response(JSON.stringify({models: [{
+                            name: 'models/gemini-fixture', supportedGenerationMethods: ['generateContent']
+                        }]}));
+                    }
+                    return new Response(JSON.stringify({
+                        candidates: [{content: {parts: [{text: '[4]'}]}}]
+                    }));
+                };
+            })()""")
+            page.goto(origin + "/ats-optimizer.html")
+            expect(page.locator("#job")).to_have_value("Support Engineer\nFixture Company\nKubernetes")
+            self.assertIsNone(page.evaluate("sessionStorage.getItem('ats-job-context')"))
+            page.locator("#resume").fill(
+                "Sample Person\nsample@example.com\nExperience\n- Used SQL\n- Used Python\n"
+            )
+            page.locator("#job").fill("Kubernetes <img src=x>")
+            page.locator("#analyze").click()
+            expect(page.locator("#draft")).to_have_value(
+                "Sample Person\nsample@example.com\n\nExperience\n- Used SQL\n- Used Python\n"
+            )
+            self.assertNotIn("sample@example.com", page.locator("#review-payload").input_value())
+            self.assertEqual(page.locator("img").count(), 0)
+            exact_prompt = page.locator("#review-payload").input_value()
+            page.locator("#key").fill("synthetic")
+            page.locator("#tailor").click()
+            self.assertEqual(page.evaluate("globalThis.geminiRequests.length"), 0)
+            page.locator("#review").check()
+            page.locator("#tailor").click()
+            expect(page.locator("#draft")).to_have_value(
+                "Sample Person\nsample@example.com\n\nExperience\n- Used Python\n- Used SQL\n"
+            )
+            sent = page.evaluate("JSON.parse(globalThis.geminiRequests[1].body).contents[0].parts[0].text")
+            self.assertEqual(sent, exact_prompt)
+            page.evaluate(AXE_PATH.read_text())
+            for locale in ("en-US", "pt-BR", "es-MX"):
+                page.locator("#locale").select_option(locale)
+                for theme in ("", "light", "dark"):
+                    with self.subTest(locale=locale, theme=theme):
+                        page.locator("#theme").select_option(theme)
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                        self.assertEqual(page.evaluate("async () => (await axe.run()).violations.map(v => v.id)"), [])
+            page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))")
+            for field in ("#contact", "#resume", "#draft", "#review-payload"):
+                expect(page.locator(field)).to_have_value("")
+
+    def test_local_wizard_optimizer_reviews_and_exports_at_375px(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        with (
+            SetupServer(("127.0.0.1", 0)) as server,
+            patch("web_setup._read_saved_profile", return_value={}),
+            sync_playwright() as pw,
+            pw.chromium.launch() as browser,
+        ):
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
+                page.route("**/*", lambda route: (
+                    route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort()
+                ))
+                page.goto(f"{origin}/?token={server.setup_token}")
+                summary = page.locator("#ats-panel summary")
+                summary.focus()
+                summary.press("Enter")
+                page.locator("#ats-resume").fill("Sample Person\nsample@example.invalid\nExperience\n- Used Python\n")
+                page.locator("#ats-job").fill("Python Kubernetes")
+                page.locator("#ats-analyze").click()
+                expect(page.locator("#ats-gaps")).to_have_text("kubernetes")
+                self.assertNotIn("sample@example.invalid", page.locator("#ats-prompt").input_value())
+                page.evaluate(AXE_PATH.read_text())
+                for locale in ("en-US", "pt-BR", "es-MX"):
+                    page.locator("#lang-sel").select_option(locale)
+                    for theme in ("auto", "light", "dark"):
+                        with self.subTest(locale=locale, theme=theme):
+                            page.locator("#theme-sel").select_option(theme)
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                            self.assertEqual(page.evaluate("""async () => (await axe.run('#ats-panel', {runOnly: {
+                                type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
+                            }})).violations.map(v => v.id)"""), [])
+                with page.expect_download() as download:
+                    page.locator("#ats-download").click()
+                self.assertIn("sample@example.invalid", download.value.path().read_text())
+            finally:
+                server.shutdown()
+                worker.join()

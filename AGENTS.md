@@ -26,6 +26,7 @@ Before planning, editing, committing, or opening a PR, assess the change against
 | Recruiting and matching | Honor the Formula Lock. Describe `fit_percent` as a prioritization heuristic. Keep mandatory eligibility, lexical and skills scoring, referral tie-breaking, and manual-review diagnostics distinct. |
 
 ## Verifiable invariants
+**Offline ↔ Online Feature Parity** — Deliver each user-facing feature in the browser suite and in the local UI or CLI. Document exceptions required by browser sandbox or CSP boundaries.
 
 | Invariant | Verification |
 | --- | --- |

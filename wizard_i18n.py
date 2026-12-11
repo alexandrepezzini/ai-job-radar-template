@@ -516,3 +516,33 @@ WIZARD_UI_STRINGS = {
     }
     for index, locale in enumerate(LOCALE_OPTIONS)
 }
+
+_ATS_KEYS = (
+    "ats_title", "ats_resume", "ats_job", "ats_analyze", "ats_gaps", "ats_prompt",
+    "ats_review", "ats_tailor", "ats_download", "ats_none", "ats_counts", "ats_hazard", "ats_matched",
+)
+_ATS_COPY = {
+    "en-US": (
+        "ATS Résumé Optimizer", "Résumé text", "Target job description", "Analyze résumé",
+        "Missing keywords / gaps", "Review the exact Gemini prompt",
+        "I reviewed the prompt and consent to sending it to Gemini.", "Tailor with Gemini",
+        "Download Markdown", "None found", "Headings / employment date ranges / measurable bullets",
+        "Check tables, columns, or extraction errors.", "Matched keywords",
+    ),
+    "pt-BR": (
+        "Otimizador de Currículo ATS", "Texto do currículo", "Descrição da vaga", "Analisar currículo",
+        "Palavras-chave ausentes / lacunas", "Revise o prompt exato do Gemini",
+        "Revisei o prompt e autorizo o envio ao Gemini.", "Adaptar com Gemini",
+        "Baixar Markdown", "Nenhuma", "Seções / períodos de trabalho / itens com métricas",
+        "Verifique tabelas, colunas ou erros de extração.", "Palavras-chave encontradas",
+    ),
+    "es-MX": (
+        "Optimizador de Currículum ATS", "Texto del currículum", "Descripción de la vacante",
+        "Analizar currículum", "Palabras clave faltantes / brechas", "Revisa el mensaje exacto para Gemini",
+        "Revisé el mensaje y autorizo su envío a Gemini.", "Adaptar con Gemini",
+        "Descargar Markdown", "Ninguna", "Secciones / periodos de trabajo / viñetas con métricas",
+        "Revisa tablas, columnas o errores de extracción.", "Palabras clave encontradas",
+    ),
+}
+for _locale, _copy in _ATS_COPY.items():
+    WIZARD_UI_STRINGS[_locale].update(zip(_ATS_KEYS, _copy, strict=True))
