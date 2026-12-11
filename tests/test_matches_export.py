@@ -41,6 +41,14 @@ class MatchesExportTests(unittest.TestCase):
         self.assertEqual(old["fit_percent"], 95)
         self.assertEqual(old["matched_at"], earlier["matches"][10]["matched_at"])
 
+    def test_reviews_are_derived_from_verified_company_not_source_url(self) -> None:
+        verified = 'https://glassdoor.com/Overview/Working-at-Atlassian-EI_IE115699.11,20.htm'
+        write_matches(self.path, [posting(1, company='Atlassian Inc.', glassdoor_url='javascript:alert(1)'),
+                                  posting(2, company='Atlassian Consulting', glassdoor_url=verified)], now=NOW)
+        rows = {row['company']: row for row in read_snapshot(self.path, 'matches')['matches']}
+        self.assertEqual(rows['Atlassian Inc.']['glassdoor_url'], verified)
+        self.assertNotIn('glassdoor_url', rows['Atlassian Consulting'])
+
     def test_equal_discovery_dates_sort_by_fit_and_missing_salary_is_null(self) -> None:
         write_matches(self.path, [posting(1, fit_percent=60), posting(2, fit_percent=90, salary_info='')], now=NOW)
         rows = read_snapshot(self.path, 'matches')['matches']

@@ -221,7 +221,7 @@ const navigationCopy = {
 const filterCopy = {
   'en-US': {
     connectionsLabel: 'LinkedIn Connections.csv (optional)',
-    connectionsHelp: 'Up to 10 MiB. This browser reads the CSV locally and never uploads it. Your profile includes only company names and counts for the top 150 companies. Check these counts before sharing.',
+    connectionsHelp: 'In LinkedIn, open Settings & Privacy → Data privacy → Get a copy of your data → Connections. Request the archive, extract Connections.csv and select it here (CSV, up to 10 MiB). The browser processes it only in memory and discards contact names and emails. Your profile keeps only company names and counts for up to 150 companies, used to break ties between job matches. Review the counts before sharing.',
     clearConnections: 'Remove company counts', connectionsReading: 'Reading company counts locally…',
     connectionsReady: '{count} companies added to your profile.', connectionsEmpty: 'No eligible company names found.',
     connectionsCleared: 'Company counts removed.', connectionsSize: 'Connections.csv exceeds 10 MiB.',
@@ -236,7 +236,7 @@ const filterCopy = {
   },
   'pt-BR': {
     connectionsLabel: 'Connections.csv do LinkedIn (opcional)',
-    connectionsHelp: 'Até 10 MiB. O navegador lê o CSV localmente e nunca envia o arquivo. O perfil inclui apenas os nomes e totais das até 150 empresas com mais conexões. Confira os totais antes de compartilhar.',
+    connectionsHelp: 'No LinkedIn, abra Configurações e privacidade → Privacidade de dados → Obter uma cópia dos seus dados → Conexões. Solicite o arquivo, extraia o Connections.csv e selecione-o aqui (CSV de até 10 MiB). O navegador processa o arquivo apenas em memória e descarta nomes e e-mails dos contatos. O perfil guarda apenas os nomes e totais de até 150 empresas para desempatar vagas. Confira os totais antes de compartilhar.',
     clearConnections: 'Remover totais por empresa', connectionsReading: 'Contando conexões por empresa localmente…',
     connectionsReady: 'Total de empresas adicionadas ao perfil: {count}.', connectionsEmpty: 'Nenhum nome de empresa válido foi encontrado.',
     connectionsCleared: 'Totais por empresa removidos.', connectionsSize: 'O Connections.csv ultrapassa 10 MiB.',
@@ -251,7 +251,7 @@ const filterCopy = {
   },
   'es-MX': {
     connectionsLabel: 'Connections.csv de LinkedIn (opcional)',
-    connectionsHelp: 'Hasta 10 MiB. El navegador lee el CSV localmente y nunca sube el archivo. El perfil solo incluye los nombres y los totales de hasta 150 empresas con más contactos. Revisa los totales antes de compartirlos.',
+    connectionsHelp: 'En LinkedIn, abre Ajustes y privacidad → Privacidad de datos → Obtener una copia de tus datos → Contactos. Solicita el archivo, extrae Connections.csv y selecciónalo aquí (CSV de hasta 10 MiB). El navegador lo procesa solo en memoria y descarta los nombres y correos de los contactos. El perfil guarda solo los nombres y totales de hasta 150 empresas para desempatar vacantes. Revisa los totales antes de compartirlos.',
     clearConnections: 'Quitar totales por empresa', connectionsReading: 'Contando los contactos por empresa localmente…',
     connectionsReady: 'Total de empresas agregadas al perfil: {count}.', connectionsEmpty: 'No se encontraron nombres de empresas válidos.',
     connectionsCleared: 'Se quitaron los totales por empresa.', connectionsSize: 'Connections.csv supera los 10 MiB.',

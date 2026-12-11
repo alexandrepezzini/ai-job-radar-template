@@ -57,6 +57,13 @@ class BrowserExportTests(unittest.TestCase):
                             page.goto(f"{ORIGIN}/profile.html")
                             page.locator("#locale").select_option(locale)
                             expect(page.locator("html")).to_have_attribute("lang", locale)
+                            guide = page.locator('#connections-help')
+                            expect(guide).to_contain_text('Connections.csv')
+                            expect(guide).to_contain_text('10 MiB')
+                            expect(guide).to_contain_text('150')
+                            steps_label = {'en-US': 'Get a copy of your data', 'pt-BR': 'Obter uma cópia',
+                                           'es-MX': 'Obtener una copia'}
+                            expect(guide).to_contain_text(steps_label[locale])
                             steps = page.locator("#setup-stepper")
                             self.assertIsNone(page.locator("#linkedin-search").get_attribute("href"))
                             growth = page.locator("#growth")

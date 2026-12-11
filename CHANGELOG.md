@@ -4,6 +4,8 @@
 
 ## v3.1.0 (pending publication)
 
+- Expanded the LinkedIn Connections export instructions and added optional Glassdoor company review links in alerts and the private reader. Links are limited to verified employer entries; unmatched companies show no link.
+
 - Added browser-local LinkedIn Connections import (top 150 company counts only), advanced profile filters, and additional identifier, name and address redaction. Adopting a Gemini draft refreshes automatic profile suggestions without overwriting manual values.
 - Selecting Telegram or Gmail after publishing no-alert settings no longer requires restarting publication: after explicit confirmation and successful encrypted secret writes, the wizard updates only the saved notification channel. Added offline schema-parity and Chromium journey tests.
 

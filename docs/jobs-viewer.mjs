@@ -28,7 +28,7 @@ const strings = {
     complete: 'Finished loading private results.', noJobs: 'No jobs in the latest snapshot.', noFilter: 'No jobs match these filters.',
     count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
     fit: 'Fit', salary: 'Salary', sources: 'Source health', status: 'Status', details: 'Detail mode', fetched: 'Fetched', matched: 'Matched',
-    skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab',
+    skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', glassdoor: 'Company reviews (Glassdoor)',
   },
   'pt-BR': {
     title: 'AI Job Radar: Visualizador privado', setupBack: 'Voltar ao guia de instalação',
@@ -52,7 +52,7 @@ const strings = {
     complete: 'Carregamento dos resultados privados concluído.', noJobs: 'Não há vagas no registro mais recente.', noFilter: 'Nenhuma vaga corresponde aos filtros.',
     count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidade', salary: 'Salário', sources: 'Estado das fontes', status: 'Status', details: 'Nível de detalhes', fetched: 'Coletadas', matched: 'Correspondências',
-    skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba',
+    skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', glassdoor: 'Avaliações da empresa (Glassdoor)',
   },
   'es-MX': {
     title: 'AI Job Radar: Visor privado', setupBack: 'Volver a la guía de instalación',
@@ -76,7 +76,7 @@ const strings = {
     complete: 'Terminó la carga de los resultados privados.', noJobs: 'No hay vacantes en el registro más reciente.', noFilter: 'Ninguna vacante coincide con los filtros.',
     count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidad', salary: 'Sueldo', sources: 'Estado de las fuentes', status: 'Estado', details: 'Nivel de detalle', fetched: 'Recopiladas', matched: 'Coincidencias',
-    skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva',
+    skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva', glassdoor: 'Reseñas de la empresa (Glassdoor)',
   },
 };
 
@@ -146,6 +146,22 @@ function jobURL(value) {
   return url.href;
 }
 
+// Exact employer IDs, kept in sync with glassdoor_registry.py by a regression test.
+const glassdoorEmployers = new Map(Object.entries({
+  atlassian: '115699', datadog: '762009', gitlab: '1296544', crowdstrike: '795976',
+  cloudflare: '430862', stripe: '671932', elastic: '751551', okta: '444756',
+  splunk: '117313', 'palo alto networks': '115142',
+}));
+function glassdoorURL(value, company) {
+  if (typeof value !== 'string' || value.length > 512) return null;
+  const path = /^https:\/\/glassdoor\.(?:com|com\.br)\/(?:Overview\/Working-at|Vis%C3%A3o-geral\/Trabalhar-na)-[A-Za-z0-9-]+-EI_IE([1-9][0-9]*)\.[0-9]+,[0-9]+\.htm/u;
+  const match = path.exec(value);
+  const name = company.toLowerCase().trim().replace(/\s+/gu, ' ');
+  const id = glassdoorEmployers.get(name) ??
+    glassdoorEmployers.get(name.replace(/,? (?:inc\.?|llc|ltd\.?|corp\.?|s\.?a\.?|ltda\.?)$/u, ''));
+  return match?.[0] === value && match[1] === id ? value : null;
+}
+
 function count(value) {
   if (!Number.isSafeInteger(value) || value < 0) throw new ViewerError('invalidData');
   return value;
@@ -162,9 +178,11 @@ function parseSnapshot(input, kind) {
       if (ids.has(id) || typeof row.fit_percent !== 'number' || !Number.isFinite(row.fit_percent) ||
           row.fit_percent < 0 || row.fit_percent > 100) throw new ViewerError('invalidData');
       ids.add(id);
-      return {title: text(row.title, 512), company: text(row.company, 512), location: text(row.location, 512, true),
+      const company = text(row.company, 512);
+      return {title: text(row.title, 512), company, location: text(row.location, 512, true),
         source: text(row.source, 512), url: jobURL(row.url), fit: row.fit_percent,
-        salary: row.salary_info === null ? null : text(row.salary_info, 400, true), found: utc(row.matched_at)};
+        salary: row.salary_info === null ? null : text(row.salary_info, 400, true), found: utc(row.matched_at),
+        glassdoor: glassdoorURL(row.glassdoor_url, company)};
     });
     return {generated, matches};
   }
@@ -340,6 +358,11 @@ function renderJobs() {
     labeled(card, 'fit', percent.format(job.fit / 100));
     labeled(card, 'foundOn', `${displayDate(job.found)} UTC`);
     if (job.salary) labeled(card, 'salary', job.salary);
+    if (job.glassdoor) {
+      const reviews = make('p');
+      appendLink(reviews, t('glassdoor'), job.glassdoor);
+      card.append(reviews);
+    }
     fragment.append(card);
   }
   result.append(fragment);

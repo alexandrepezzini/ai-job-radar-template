@@ -63,7 +63,7 @@
   </div>
 </div>
 <label for="connections-file" data-t="connectionsLabel">LinkedIn Connections.csv (optional)</label>
-<p id="connections-help" class="note" data-t="connectionsHelp">Up to 10 MiB. This browser reads the CSV locally and never uploads it. Your profile includes only company names and counts for the top 150 companies. Check these counts before sharing.</p>
+<p id="connections-help" class="note" data-t="connectionsHelp">In LinkedIn, open Settings &amp; Privacy → Data privacy → Get a copy of your data → Connections. Request the archive, extract Connections.csv and select it here (CSV, up to 10 MiB). The browser processes it only in memory and discards contact names and emails. Your profile keeps only company names and counts for up to 150 companies, used to break ties between job matches. Review the counts before sharing.</p>
 <input id="connections-file" type="file" accept=".csv" aria-describedby="connections-help connections-status">
 <button id="clear-connections" type="button" data-t="clearConnections" hidden>Remove company counts</button>
 <p id="connections-status" role="status" aria-atomic="true"></p>
