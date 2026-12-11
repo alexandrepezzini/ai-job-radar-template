@@ -147,9 +147,10 @@ function clean(text) {
   return text.replace(/\r\n?/gu, '\n').replace(/[\p{Cc}\p{Bidi_Control}]/gu, char => /[\n\t]/u.test(char) ? char : '');
 }
 
-function excerpt(text, limit = MAX_INPUT) {
+function excerpt(text, limit = MAX_INPUT, alreadyRedacted = false) {
   // Redact before truncating so that an identifier cut at the boundary cannot slip through.
-  return redactText(clean(text)).replaceAll('<', '‹').replaceAll('>', '›')
+  const normalized = clean(text);
+  return (alreadyRedacted ? normalized : redactText(normalized)).replaceAll('<', '‹').replaceAll('>', '›')
     .slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '').trim();
 }
 
@@ -312,9 +313,10 @@ async function generate(key, source, locale, mode, signal) {
       'Rephrase only explicitly supported facts. Do not invent titles, dates, skills, credentials, achievements, metrics, or years. ' +
       'Do not infer missing details, restore redactions, or include personal or confidential identifiers.',
   };
+  const safeSource = source.replaceAll('<', '‹').replaceAll('>', '›');
   const prompt = {
     systemInstruction: {parts: [{text: instructions[mode]}]},
-    contents: [{role: 'user', parts: [{text: `<untrusted_data>\n${source}\n</untrusted_data>`}]}],
+    contents: [{role: 'user', parts: [{text: `<untrusted_data>\n${safeSource}\n</untrusted_data>`}]}],
   };
   // Each model gets one slot; 429 and 5xx never spend it waiting to retry the same model.
   let lastFailure;
@@ -390,8 +392,8 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
     const review = get('review').value;
     if (mode !== 'ats') return {mode, draft: excerpt(review), roles};
     const report = analyzeResumeForAts(review, job.value);
-    const resume = excerpt(report.redacted, 4000);
-    const candidate = resume ? JSON.stringify({resume, job: excerpt(report.job, 1200)}, null, 2) : '';
+    const resume = excerpt(report.redacted, 4000, true);
+    const candidate = resume ? JSON.stringify({resume, job: excerpt(report.job, 1200, true)}, null, 2) : '';
     const draft = report.containsContact(report.redacted) || report.containsContact(report.job) ||
       report.containsContact(candidate) ? '' : candidate;
     return {mode, draft, roles};

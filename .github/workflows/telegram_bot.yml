@@ -2,7 +2,7 @@ name: Remote Telegram ChatOps
 
 on:
   schedule:
-    - cron: '42 * * * *'
+    - cron: '42 */3 * * *'
   workflow_dispatch:
 
 permissions: {}

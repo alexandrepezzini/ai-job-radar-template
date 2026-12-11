@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 missing=0
-for tool in git python3.12 ruff mypy bandit pip-audit zizmor gitleaks; do
+for tool in git node python3.12 ruff mypy bandit pip-audit zizmor gitleaks; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     printf 'Missing required command: %s\n' "$tool" >&2
     missing=1
@@ -39,7 +39,7 @@ if ! "${offline[@]}" python3.12 -B -c 'pass'; then
   exit 1
 fi
 
-run 'Core unit tests (offline)' "${offline[@]}" python3.12 -B -m unittest discover -s tests -v
+run 'Core unit tests and Python/Node contract fixtures (offline)' "${offline[@]}" python3.12 -B -m unittest discover -s tests -v
 run 'Matching evaluation unit tests (offline)' "${offline[@]}" python3.12 -B -m unittest discover -s matching_evaluation -v
 
 printf '\nAll preflight checks passed.\n'
