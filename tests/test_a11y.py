@@ -26,6 +26,23 @@ NAV_COPY = {
 
 
 class NavigationMarkupTests(unittest.TestCase):
+    def test_shared_svg_favicon_and_same_origin_image_policy(self) -> None:
+        from bs4 import BeautifulSoup
+
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        for name in NAV_PAGES:
+            with self.subTest(page=name):
+                page = BeautifulSoup((docs / name).read_text(), "html.parser")
+                self.assertEqual([(icon.get("href"), icon.get("type")) for icon in page.select("link[rel=icon]")],
+                                 [("favicon.svg", "image/svg+xml")])
+                policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
+                if policy is None:
+                    self.fail("Missing Content-Security-Policy")
+                self.assertIn("img-src 'self'", str(policy["content"]).split("; "))
+        favicon = (docs / "favicon.svg").read_bytes()
+        self.assertLess(len(favicon), 1024)
+        self.assertIsNotNone(BeautifulSoup(favicon, "html.parser").select_one("svg[viewbox] title"))
+
     def test_consistent_navigation_and_current_page(self) -> None:
         from bs4 import BeautifulSoup
 
@@ -224,7 +241,7 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
 
         def serve(route: Route) -> None:
             path = docs / unquote(urlsplit(route.request.url).path).lstrip("/")
-            kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html"}
+            kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml"}
             if route.request.url.startswith('https://generativelanguage.googleapis.com/'):
                 headers = {'access-control-allow-origin': origin,
                            'access-control-allow-headers': 'content-type, x-goog-api-key'}
@@ -794,6 +811,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             "/profile.css": "text/css",
             "/status-banner.css": "text/css",
             "/nav-shell.css": "text/css",
+            "/favicon.svg": "image/svg+xml",
             "/nav-shell.mjs": "text/javascript",
             "/profile-data.mjs": "text/javascript",
             "/profile-suggestions.mjs": "text/javascript",

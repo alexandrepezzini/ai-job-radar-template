@@ -22,7 +22,7 @@ const profilePanels = ['documents', 'profile-step', 'save-step', 'alerts-step', 
 const wizardPanels = ['step-1', 'step-2', 'step-3'];
 const paths = [
   'index.html', 'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
-  'ats-optimizer.html', 'ats-optimizer.mjs',
+  'ats-optimizer.html', 'ats-optimizer.mjs', 'favicon.svg',
   'status-banner.css', 'status-banner.mjs', 'nav-shell.css', 'nav-shell.mjs',
   'profile.mjs', 'profile-data.mjs', 'profile-gemini.mjs', 'profile-publication.mjs', 'profile-suggestions.mjs',
   'github-provisioning.mjs', 'github-publication.mjs', 'github-scan-tracking.mjs', 'seal-secret.mjs',
@@ -44,7 +44,8 @@ async function serveDocs() {
     } else if (!assets.has(path)) {
       response.writeHead(404).end();
     } else {
-      const type = path.endsWith('.html') ? 'text/html' : path.endsWith('.css') ? 'text/css' : 'text/javascript';
+      const types = {html: 'text/html', css: 'text/css', svg: 'image/svg+xml', mjs: 'text/javascript', js: 'text/javascript'};
+      const type = types[path.split('.').at(-1)];
       response.writeHead(200, {'Content-Type': `${type}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff'});
       response.end(assets.get(path));
     }
@@ -198,6 +199,14 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
     if (page.url() !== state.url) throw new Error('unexpected navigation');
     await activate(page, state);
     if (!state.wizardStep) {
+      await page.$eval('link[rel="icon"]', async link => {
+        const icon = new Image();
+        icon.src = link.href;
+        await icon.decode();
+      });
+      if (state.name === 'guide' && !await page.$eval('#browser-wizard', link => link.offsetHeight >= 44)) {
+        throw new Error('guide CTA is below 44 px');
+      }
       const toggle = '.nav-shell-toggle';
       const nav = '#primary-navigation';
       const navigation = await page.$eval(nav, node => ({

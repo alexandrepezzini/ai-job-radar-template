@@ -27,7 +27,7 @@ def serve_profile(route: Route, external: list[str]) -> None:
         external.append(url)
         route.abort()
         return
-    kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html"}
+    kinds = {".mjs": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml"}
     route.fulfill(path=path, content_type=kinds[path.suffix])
 
 

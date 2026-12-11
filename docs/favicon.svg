@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title>AI Job Radar</title>
+  <rect width="32" height="32" rx="7" fill="#132338"/>
+  <path d="M16 16V4a12 12 0 0 1 10.4 6Z" fill="#0e6f56"/>
+  <g fill="none" stroke="#75e4bd" stroke-width="1.5">
+    <circle cx="16" cy="16" r="11.5"/>
+    <circle cx="16" cy="16" r="7"/>
+    <path d="m16 16 10-6"/>
+  </g>
+  <circle cx="22" cy="12.4" r="1.6" fill="#effff8"/>
+</svg>
