@@ -572,9 +572,12 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
 
   get('open-private-viewer').addEventListener('click', event => {
     const target = published?.target ?? destination;
-    if (!target || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    try { sessionStorage.setItem('ai_job_radar_handoff', JSON.stringify({repo: target.name})); }
-    catch { /* Storage unavailable: the link still opens the reader. */ }
+    if (!target || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    try {
+      // Only the same-tab viewer consumes this handoff. Never put the credential in the link.
+      const handoff = {repo: target.name, token: githubToken || undefined};
+      sessionStorage.setItem('ai_job_radar_handoff', JSON.stringify(handoff));
+    } catch { /* Storage unavailable: the link still opens the reader. */ }
   });
 
   get('run-first-scan').addEventListener('click', () => {

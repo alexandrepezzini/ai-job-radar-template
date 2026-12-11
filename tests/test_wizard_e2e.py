@@ -157,3 +157,17 @@ class WizardEndToEndTests(NotificationBrowserFixture):
                         "Fixturegiven", "Fixturefamily", "connection@example.test", "Private Position"):
             self.assertNotIn(private, request_bodies)
             self.assertNotIn(private, page_state)
+
+        # The credential field was emptied after Step 3, so opening the viewer
+        # uses the active session credential.
+        def serve_viewer_asset(route: "Route") -> None:
+            route.fulfill(path=DOCS / urlsplit(route.request.url).path.lstrip("/"))
+
+        for asset in ("jobs.html", "jobs-viewer.mjs", "jobs.css", "status-banner.mjs", "status-banner.css"):
+            page.route(f"{ORIGIN}/{asset}", serve_viewer_asset)
+        page.locator('#open-private-viewer').click()
+        expect(page).to_have_url(f'{ORIGIN}/jobs.html')
+        expect(page.locator('#repo')).to_have_value(REPO)
+        expect(page.locator('#token')).to_have_value(self.credential)
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('ai_job_radar_handoff')"))
+        self.assertNotIn(self.credential, page.evaluate('JSON.stringify(localStorage)'))

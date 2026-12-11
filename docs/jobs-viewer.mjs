@@ -329,14 +329,18 @@ let locale = navigator.languages.map(value => ({en: 'en-US', pt: 'pt-BR', es: 'e
 let session = '';
 let active = null;
 let artifacts = {};
-// The wizard may suggest a destination, never a credential. The reader still verifies it.
+const validToken = value => typeof value === 'string' &&
+  value.length >= 1 && value.length <= 512 && !/[^a-z0-9_-]/i.test(value);
+// Consume the handoff before parsing. The form keeps the token until load, clear, or page exit.
 try {
   const raw = sessionStorage.getItem('ai_job_radar_handoff');
   sessionStorage.removeItem('ai_job_radar_handoff');
-  if (raw && raw.length <= 256) {
+  if (raw && raw.length <= 1024) {
     const handoff = JSON.parse(raw);
-    if (handoff && Object.keys(handoff).length === 1 && typeof handoff.repo === 'string') {
+    if (handoff && Object.hasOwn(handoff, 'repo') && typeof handoff.repo === 'string' &&
+        Object.keys(handoff).every(key => key === 'repo' || key === 'token')) {
       element('repo').value = repositoryName(handoff.repo);
+      if (Object.hasOwn(handoff, 'token') && validToken(handoff.token)) element('token').value = handoff.token;
     }
   }
 } catch { /* Storage is optional; the reader still accepts manual input. */ }
@@ -580,7 +584,7 @@ async function load(event) {
   let timer;
   try {
     const repo = repositoryName(element('repo').value);
-    if (!/^[a-z0-9_-]{1,512}$/i.test(token)) throw new ViewerError('invalidToken');
+    if (!validToken(token)) throw new ViewerError('invalidToken');
     controller = new AbortController();
     active = controller;
     const signal = controller.signal;

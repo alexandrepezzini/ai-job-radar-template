@@ -181,6 +181,52 @@ class JobsViewerBrowserTests(unittest.TestCase):
         self.assertIsNone(self.page.evaluate('sessionStorage.getItem("ai_job_radar_handoff")'))
         self.assertEqual(self.gets, [])
 
+    def test_handoff_token_is_consumed_once_and_used_only_after_loading(self) -> None:
+        from playwright.sync_api import expect
+
+        self.page.evaluate("""([repo, token]) => sessionStorage.setItem(
+            'ai_job_radar_handoff', JSON.stringify({repo, token}))""", [REPO, TOKEN])
+        self.page.reload()
+        expect(self.page.locator('#repo')).to_have_value(REPO)
+        expect(self.page.locator('#token')).to_have_value(TOKEN)
+        self.assertIsNone(self.page.evaluate("sessionStorage.getItem('ai_job_radar_handoff')"))
+        self.assertEqual(self.gets, [])
+        self.page.locator('#load').click()
+        expect(self.page.locator('#jobs-status')).to_contain_text('2 of 2 jobs')
+        expect(self.page.locator('#token')).to_have_value('')
+        self.assertEqual(self.gets[0], REPO_PATH)
+        self.page.reload()
+        expect(self.page.locator('#token')).to_have_value('')
+
+    def test_handoff_token_is_cleared_on_exit_or_repository_change(self) -> None:
+        from playwright.sync_api import expect
+
+        for action in ('pagehide', 'change-repo'):
+            with self.subTest(action=action):
+                self.page.evaluate("""([repo, token]) => sessionStorage.setItem(
+                    'ai_job_radar_handoff', JSON.stringify({repo, token}))""", [REPO, TOKEN])
+                self.page.reload()
+                expect(self.page.locator('#token')).to_have_value(TOKEN)
+                if action == 'pagehide':
+                    self.page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+                else:
+                    self.page.locator('#repo').fill('other/private-repo')
+                expect(self.page.locator('#token')).to_have_value('')
+        self.assertEqual(self.gets, [])
+
+    def test_invalid_handoff_token_is_discarded(self) -> None:
+        from playwright.sync_api import expect
+
+        for malformed in ('invalid token', 'a' * 513, 42):
+            with self.subTest(malformed=malformed):
+                self.page.evaluate("""([repo, token]) => sessionStorage.setItem(
+                    'ai_job_radar_handoff', JSON.stringify({repo, token}))""", [REPO, malformed])
+                self.page.reload()
+                expect(self.page.locator('#repo')).to_have_value(REPO)
+                expect(self.page.locator('#token')).to_have_value('')
+                self.assertIsNone(self.page.evaluate("sessionStorage.getItem('ai_job_radar_handoff')"))
+        self.assertEqual(self.gets, [])
+
     def test_unsafe_job_url_and_missing_audit_have_separate_messages(self) -> None:
         from playwright.sync_api import expect
 
