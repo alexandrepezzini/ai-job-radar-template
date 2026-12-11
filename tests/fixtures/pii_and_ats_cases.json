@@ -1,0 +1,246 @@
+[
+  {
+    "id": "repeated-name",
+    "resume": "Name: Jordan Exampleton\nExperience\n- JORDAN\nEXAMPLETON used Python.",
+    "job": "Python COBOL",
+    "matched": [
+      "python"
+    ],
+    "gaps": [
+      "cobol"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [
+      "jordan",
+      "exampleton"
+    ],
+    "pii_absent": []
+  },
+  {
+    "id": "split-name",
+    "resume": "Riley\nFixtureton\nriley@example.invalid\nExperience\n- RILEY FIXTURETON used Kubernetes.",
+    "job": "Kubernetes Java",
+    "matched": [
+      "kubernetes"
+    ],
+    "gaps": [
+      "java"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [
+      "riley",
+      "fixtureton",
+      "riley@example.invalid"
+    ],
+    "pii_absent": [
+      "riley@example.invalid"
+    ]
+  },
+  {
+    "id": "email",
+    "resume": "Email: dev@example.invalid\nSkills\nPython",
+    "job": "Python Rust dev@example.invalid",
+    "matched": [
+      "python"
+    ],
+    "gaps": [
+      "rust"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [
+      "dev@example.invalid"
+    ],
+    "pii_absent": [
+      "dev@example.invalid"
+    ]
+  },
+  {
+    "id": "phone",
+    "resume": "Phone: +1 202 555 0100\nSkills\nJava",
+    "job": "Java Go +1 (202) 555-0100",
+    "matched": [
+      "java"
+    ],
+    "gaps": [
+      "go"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [
+      "555-0100",
+      "555 0100"
+    ],
+    "pii_absent": [
+      "555 0100"
+    ]
+  },
+  {
+    "id": "linkedin",
+    "resume": "LinkedIn: https://www.linkedin.com/in/data-fixture\nSkills\nSQL",
+    "job": "SQL Ruby linkedin.com/in/data-fixture",
+    "matched": [
+      "sql"
+    ],
+    "gaps": [
+      "ruby"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [
+      "linkedin.com/in/data-fixture"
+    ],
+    "pii_absent": [
+      "linkedin.com/in/data-fixture"
+    ]
+  },
+  {
+    "id": "location",
+    "resume": "Location: North Exampletown\nSummary\nPython developer",
+    "job": "Python Scala North Exampletown",
+    "matched": [
+      "python"
+    ],
+    "gaps": [
+      "scala"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [
+      "north exampletown"
+    ],
+    "pii_absent": []
+  },
+  {
+    "id": "kubernetes",
+    "resume": "Skills\nKubernetes Terraform",
+    "job": "Kubernetes Ansible",
+    "matched": [
+      "kubernetes"
+    ],
+    "gaps": [
+      "ansible"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [],
+    "pii_absent": []
+  },
+  {
+    "id": "python",
+    "resume": "Experience\n2021–Present\n- Improved Python runtime by 15%",
+    "job": "Python Rust",
+    "matched": [
+      "python"
+    ],
+    "gaps": [
+      "rust"
+    ],
+    "counts": [
+      1,
+      1,
+      1
+    ],
+    "ats_absent": [],
+    "pii_absent": []
+  },
+  {
+    "id": "spring-boot",
+    "resume": "Skills\nSpring Boot Java",
+    "job": "Spring Boot Kotlin",
+    "matched": [
+      "boot",
+      "spring"
+    ],
+    "gaps": [
+      "kotlin"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [],
+    "pii_absent": []
+  },
+  {
+    "id": "atlassian",
+    "resume": "Experience\n- Used Atlassian Jira",
+    "job": "Atlassian Jira Azure",
+    "matched": [
+      "atlassian",
+      "jira"
+    ],
+    "gaps": [
+      "azure"
+    ],
+    "counts": [
+      1,
+      0,
+      0
+    ],
+    "ats_absent": [],
+    "pii_absent": []
+  },
+  {
+    "id": "portuguese",
+    "resume": "Competências\nPython SQL\nExperiência\n2020 até 2024\n- Automatizou 2 tarefas",
+    "job": "Python SQL Ruby",
+    "matched": [
+      "python",
+      "sql"
+    ],
+    "gaps": [
+      "ruby"
+    ],
+    "counts": [
+      2,
+      1,
+      1
+    ],
+    "ats_absent": [],
+    "pii_absent": []
+  },
+  {
+    "id": "spanish",
+    "resume": "Habilidades\nSQL Docker\nExperiencia\n2019 a presente\n- Automatizó 2 tareas",
+    "job": "SQL Docker Rust",
+    "matched": [
+      "docker",
+      "sql"
+    ],
+    "gaps": [
+      "rust"
+    ],
+    "counts": [
+      2,
+      1,
+      1
+    ],
+    "ats_absent": [],
+    "pii_absent": []
+  }
+]
