@@ -48,4 +48,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           scripts/commit_state.sh 'docs: update weekly funnel audit results' \
-            weekly_audit_report.md state/ats_registry.json state/pending_roles.json data/latest_audit.json
+            weekly_audit_report.md state/ats_registry.json state/discovered_career_pages.json \
+            state/pending_roles.json data/latest_audit.json

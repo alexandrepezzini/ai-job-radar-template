@@ -10,9 +10,10 @@ import logging
 import threading
 import urllib.parse
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 from typing import Literal, NotRequired, TypedDict, TypeGuard
+from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import html as html_lib
 from _thread import LockType
@@ -25,9 +26,13 @@ from bs4 import BeautifulSoup, Tag
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config as cfg
+from career_pages_registry import (
+    MAX_ACTIVE_COMPANIES, company_key, extract_schema_org_jobpostings, is_paused,
+    load_career_pages, public_company_host,
+)
 from core_setup import enforce_private_actions_guard
 from glassdoor_registry import resolve_glassdoor_url
-from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
+from outbound_https import USER_AGENT, DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS
 from matches_export import MATCHES_PATH, export_enabled, utc_timestamp, write_matches
 from seen_jobs_state import SOURCE_HEALTH, retain_seen_jobs
@@ -852,6 +857,64 @@ class SourceJobs(list[dict]):
                 yield row
             else:
                 self.fail("invalid_payload")
+
+
+def _robots_allow_career_page(url: str, host: str, *, timeout: float = 10) -> bool:
+    # The canonical HTTPS origin has an exact DNS hostname and port 443.
+    robots_url = f"{PROTO}{host}/robots.txt"
+    response = safe_get(
+        robots_url, headers={"User-Agent": USER_AGENT}, timeout=timeout, max_retries=1,
+        host_policy={host}.__contains__, allow_redirects=False,
+    )
+    if response is None:
+        return False
+    if response.status_code in (404, 410):
+        return True  # Explicitly missing rules, not an unavailable or denied request.
+    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    if response.status_code != 200 or media_type not in ("", "text/plain"):
+        return False
+    parser = RobotFileParser(robots_url)
+    try:
+        text = response.content.decode("utf-8-sig")
+        if text.lstrip().startswith("<"):
+            return False  # Do not mistake an HTML error page for an empty policy.
+        parser.parse(text.splitlines())
+        return parser.can_fetch(USER_AGENT, url)
+    except ValueError:
+        return False
+
+
+DISCOVERED_CAREER_SOURCE = "Discovered CareerPage (JSON-LD)"
+
+
+def fetch_discovered_career_page(url: str) -> SourceJobs:
+    out = SourceJobs()
+    try:
+        url, host, _ = https_target(url, public_company_host)
+    except OutboundPolicyError:
+        out.fail("invalid_url")
+        return out
+    if not _robots_allow_career_page(url, host, timeout=4):
+        out.fail("robots_disallowed_or_unavailable")
+        return out
+    response = safe_get(
+        url, headers={"User-Agent": USER_AGENT}, timeout=5, max_retries=1,
+        host_policy={host}.__contains__, allow_redirects=False,
+    )
+    if not out.ok(response):
+        return out
+    try:
+        postings = extract_schema_org_jobpostings(response.text, url)
+    except (ValueError, RecursionError):
+        out.fail("invalid_payload")
+        return out
+    out.valid_listings = 1
+    for posting in postings:
+        out.append({
+            **posting, "source": DISCOVERED_CAREER_SOURCE, "career_page_url": url,
+            "published_dt": _gupy_posted(posting["datePosted"]), "generic_url": posting["url"] == url,
+        })
+    return out
 
 
 def _source_text(value, default=""):
@@ -1895,7 +1958,19 @@ def build_upskilling_summary(evaluated_jobs: list) -> str:
     return "\n".join(lines)
 
 
-def iter_source_tasks(prof):
+def active_discovered_urls(now: datetime) -> Iterator[str]:
+    remaining = max(0, MAX_ACTIVE_COMPANIES - len({
+        company_key(slug) for boards in cfg.ATS_BOARDS.values() for slug in boards
+    }))
+    for page in load_career_pages():
+        if remaining and not is_paused(page, now):
+            yield page["careers_url"]
+            remaining -= 1
+
+
+def iter_source_tasks(
+    prof: Mapping[str, object],
+) -> Iterator[tuple[str, Callable[..., SourceJobs], tuple[object, ...]]]:
     """Yield the configured (source label, fetcher, positional arguments) tasks."""
     for key, label, fetch in (
         ("greenhouse", "Greenhouse", fetch_greenhouse),
@@ -1904,6 +1979,9 @@ def iter_source_tasks(prof):
     ):
         for company in cfg.ATS_BOARDS.get(key, []):
             yield label, fetch, (company,)
+    now = datetime.now(UTC)
+    for career_url in active_discovered_urls(now):
+        yield DISCOVERED_CAREER_SOURCE, fetch_discovered_career_page, (career_url,)
     workday_terms = workday_search_terms(cfg.TITLE_KEYWORDS)
     if workday_terms:
         for endpoint in cfg.WORKDAY_ENDPOINTS:
