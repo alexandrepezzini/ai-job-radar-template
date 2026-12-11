@@ -1,54 +1,84 @@
-# AI Job Radar engineering contract
+# AI Job Radar agent context
 
-Before planning, editing, committing, or opening a pull request, assess the change against all seven perspectives below. For behavior changes, follow red-green-refactor and do not commit, push for review, or open a PR until the required gate is green. Report blocked checks explicitly; a skipped check is not a pass.
+AI Job Radar collects remote jobs, applies eligibility and matching rules, and delivers alerts and private review snapshots. The public template contains synthetic fixtures. Runtime GitHub Actions operate in verified private copies.
 
-## Seven mandatory perspectives
+Before planning, editing, committing, or opening a PR, assess the change against the seven engineering perspectives below. Read the nearest task-specific context, and respect the task's read and write boundaries.
 
-1. **Software engineering and type safety.** Use Python 3.12+ and explicit parameter and return types on new or modified functions. Narrow dynamic or untrusted values before accessing them (`isinstance`, `TypeGuard`, or typed accessors). Use `TypedDict`, `Literal`, `Sequence`, or other precise types where useful. If a signature or return shape changes, find all callers and tests with `git grep` and update them together. Avoid in-place global mutation; isolate state and restore any unavoidable temporary changes even on failure. No mypy errors.
-2. **Application security.** Use `DirectHTTPSClient`, `https_target`, and a scoped `host_policy` for outbound requests. Do not fetch untrusted URLs through raw `requests` or allow cross-origin redirects. Sanitize model input with `sanitize_untrusted_text` and isolate it in `<untrusted_data>`. Preserve CSP nonces, `X-Setup-Token`, `Origin` and `Sec-Fetch-Site` validation, HTML escaping, and bounded `Content-Length` checks before reading request bodies.
-3. **Privacy.** Preserve fail-closed private-repository checks (`verify_private_repo_guard`, `enforce_private_actions_guard`). Never log credentials, tokens, raw résumés, or unredacted input. Redact personal data locally using `sanitize_pii`; retain only aggregate company counts from `Connections.csv`. Use synthetic fixtures, never private profiles or credentials, in this repository.
-4. **DevSecOps.** Run the complete preflight below. Fix failures without weakening checks. Do not add a `# type: ignore` or `# nosec` without an explicit, documented justification. Keep existing CI and supply-chain protections intact.
-5. **UI, UX, and accessibility.** Use unique IDs, valid label and ARIA references, valid markup, and nonce-authorized event listeners, never inline event attributes. Localize all visible and assistive text in `wizard_i18n.py` or `i18n.py` for `en-US`, `pt-BR`, and `es-MX`. Check at 375 px with no horizontal overflow (`scrollWidth <= innerWidth`), use interactive targets at least 24 by 24 px, expose busy state with `aria-busy`, and reset dependent UI state when inputs change. For UI changes, verify the affected flow in a browser and run the Chromium/axe-core check; unit tests do not establish WCAG conformance.
-6. **QA and reliability.** For behavior changes, write a failing test in `tests/` or `matching_evaluation/` before production edits. Confirm it fails for the intended reason; implement the smallest fix, rerun, then refactor. Run unit tests offline with synthetic fixtures and no live service calls.
-7. **Recruiting and matching.** Describe `fit_percent` as a prioritization heuristic, not a universal ATS score or hiring guarantee. Keep mandatory eligibility, lexical and skills scoring, referral tie-breaking, and manual-review diagnostics separate.
+## Stack and project map
 
-## Design and PR review checklist
+- Python 3.12+ with locked runtime dependencies, Ruff, mypy, Bandit, and unittest. Browser audits use Node 22.19+ and Chrome or Chromium.
+- `job_monitor.py` owns posting collection and matching. `weekly_audit.py` owns weekly diagnostics and company discovery. `ats_registry.py` and `career_pages_registry.py` persist discovery state.
+- `web_setup.py` and `wizard_i18n.py` serve the local setup wizard. `docs/` contains the published browser UI. Keep visible and assistive copy in `wizard_i18n.py` or `i18n.py` as appropriate.
+- `tests/` and `matching_evaluation/` contain offline tests. `.github/workflows/tests.yml` defines GitHub checks.
+- [Architecture decision records](docs/adr/) capture accepted decisions. Append a dated amendment or link a superseding ADR when a decision changes.
+- Load the [release skill](.agents/skills/release/SKILL.md) when preparing, approving, tagging, or publishing a release. Human gate G3 governs publication.
 
-- For changes to trust boundaries, credentials, uploads, AI input, or outbound requests, document the assets, data flow, abuse cases, and mitigations before editing. Include a negative or failure-path regression. Preserve DNS pinning and per-hop host validation and keep PDF parsing in the bounded worker with existing input, text, and timeout limits.
-- Document data collection, destination, retention, and deletion when they change. Use allowlisted diagnostic fields such as source, stage, status, and counts; do not log payloads, secrets, or token-bearing URLs. Separate partial results, unavailable sources, and complete empty results. Keep time and request budgets explicit for integrations.
-- In a PR, describe the user impact, verification evidence (including negative paths), and any migration or recovery steps. Identify checks not run and residual risks; do not call a pending check green. For UI changes, verify keyboard navigation, visible and unobscured focus, reflow, language parity, and loading/error states with synthetic data. Report automated accessibility checks as scoped evidence, not conformance.
+## Engineering perspectives
 
-## Pre-commit and pre-PR gate
+| Perspective | Rules |
+| --- | --- |
+| Software engineering and types | Type all new or changed Python parameters and return values. Narrow dynamic values before accessing them. Prefer precise types such as `TypedDict`, `Literal`, and `Sequence`. Find affected callers and tests with `git grep` when changing a contract. Isolate mutable state and restore unavoidable temporary changes on failure. |
+| Application security | Use `DirectHTTPSClient`, `https_target`, and a scoped `host_policy` for outbound HTTPS. Preserve DNS pinning and per-hop host validation, and reject cross-origin redirects. Apply `sanitize_untrusted_text` and isolate model input in `<untrusted_data>`. Preserve CSP nonces, `X-Setup-Token`, `Origin` and `Sec-Fetch-Site` validation, HTML escaping, and bounded `Content-Length` checks before reading bodies. Keep PDF parsing in the bounded worker and preserve size, text, and timeout limits. |
+| Privacy | Keep private-repository guards fail-closed. Redact personal data locally with `sanitize_pii`. Retain only aggregate company counts from `Connections.csv`. Use synthetic fixtures. Exclude credentials, raw résumés, unredacted input, and token-bearing URLs from diagnostics. |
+| DevSecOps | Pass the complete staged preflight before committing or sending changes for review. Preserve CI and supply-chain controls. Any new `# type: ignore` or `# nosec` requires explicit, documented justification. |
+| UI, UX, and accessibility | Use unique IDs, valid label and ARIA references, valid markup, and nonce-authorized listeners. Keep keyboard navigation, visible and unobscured focus, responsive reflow, loading and error handling, and locale parity. Use `aria-busy` and reset dependent state when inputs change. Verify the affected browser flows with synthetic fixtures. |
+| QA and reliability | For behavior changes, write a failing test in `tests/` or `matching_evaluation/` before production edits. Confirm the intended failure, make the smallest fix, rerun the test, then refactor. Keep unit tests offline with synthetic fixtures. |
+| Recruiting and matching | Honor the Formula Lock. Describe `fit_percent` as a prioritization heuristic. Keep mandatory eligibility, lexical and skills scoring, referral tie-breaking, and manual-review diagnostics distinct. |
 
-Stage only intended files, activate a Python 3.12 environment with the repository's runtime and development requirements, and put zizmor and Gitleaks on `PATH`. Run from the checkout:
+## Verifiable invariants
+
+| Invariant | Verification |
+| --- | --- |
+| This context stays at or below 150 lines | `wc -l AGENTS.md` |
+| Formula Lock is documented and preserved | `grep -F "Formula Lock" AGENTS.md`. For matching changes, inspect the formula diff and run the matching evaluation suite via preflight. |
+| Runtime gates stop when GitHub cannot confirm a private target | Preserve `verify_private_repo_guard` and `enforce_private_actions_guard`. Exercise the denied and unavailable paths with offline fixtures. |
+| Discovery budgets and cooldown stay bounded | [ADR-005](docs/adr/ADR-005-recursive-career-discovery.md). Run `python3 -m unittest discover -s tests -p 'test_career_discovery.py'` in an offline namespace. |
+| UI fits at 375 px with targets at least 24 × 24 px | Confirm `scrollWidth <= innerWidth`, valid interactive targets, and keyboard behavior in Chromium. |
+| Visible and assistive text supports `en-US`, `pt-BR`, and `es-MX` | Verify the changed flow in each locale. Keep existing theme and interaction tests. |
+| The staged patch passes the repo gate | `./scripts/preflight.sh` exits 0. Record blocked or skipped checks explicitly. |
+
+## Working commands
+
+Use scoped reads and diffs. Start wizard work with the relevant docs, local setup, locale, and UI tests. Ask before expanding an explicit scope boundary. During iteration, run only the relevant tests. For example, use this Linux command for discovery work with an active Python 3.12 environment:
+
+```bash
+unshare -Urn python3 -m unittest discover -s tests -p 'test_career_discovery.py'
+```
+
+Stage only intended files. Activate an environment with the repository's runtime and development requirements and put zizmor and Gitleaks on `PATH`. Before committing, pushing for review, or opening or updating a PR, run:
 
 ```bash
 ./scripts/preflight.sh
 ```
 
-The script runs Ruff, mypy, Bandit without a severity flag, a locked-dependency audit, offline zizmor, redacted Gitleaks checks of history and staged changes, and both unittest suites. The dependency audit requires access to a vulnerability database; unit tests must not use that network access. The script requires OS-level network isolation (`sandbox-exec` on macOS, or `unshare` with user and network namespaces on Linux) and stops if isolation cannot be established. Do not run the optional browser audit as a substitute for the unit suites. For UI changes, also run the separate Chromium/axe-core check described in `.github/workflows/tests.yml`.
+Preflight runs Ruff, mypy, Bandit without a severity filter, the locked-dependency audit, offline zizmor, redacted Gitleaks history and staged scans, and both unit suites. The vulnerability database needs network access. Unit suites require OS network isolation via `sandbox-exec` on macOS or `unshare` with user and network namespaces on Linux. Re-run the gate when the staged patch changes or after fixing a failure. GitHub required checks also apply.
 
-The script does not install dependencies, edit source files, or change Git state. It stops on the first failure. Re-run after addressing failures or changing the staged patch. A passing local gate does not replace required GitHub checks.
+### UI verification
 
-## UI quality audit
-
-For UI changes, run the separate `ui-quality` CI check in addition to the Chromium/axe-core browser tests. The audit uses real loopback-served pages: the onboarding guide, the private viewer with no session, all five profile-builder steps, and the three local setup wizard steps. It uses synthetic data and starts no real service integrations. It checks light mode and the default English locale at desktop 1280×800 and mobile 375×812; retain the existing locale, theme, keyboard, and interaction tests.
-
-With Node 22.19+, Python 3.12+ and its locked runtime dependencies, and an installed Chrome or Chromium:
+Run the separate Chromium/axe-core and `ui-quality` checks in [.github/workflows/tests.yml](.github/workflows/tests.yml) for UI changes. Install the audit tooling first, then run with an existing Chrome or Chromium executable:
 
 ```bash
 npm ci --prefix scripts/ui-quality --ignore-scripts --no-audit --no-fund
 CHROME_PATH=/path/to/chrome PYTHON=python3 node scripts/audit_ui_quality.mjs
 ```
 
-The install is a separate, explicit step. Neither the audit nor preflight downloads anything. The browser blocks non-fixture requests, and CI additionally runs in a network namespace with only loopback enabled. Never run this audit with real credentials, uploads, or private dashboards.
+The synthetic audit serves the guide, private viewer without a session, five profile steps, and three setup steps on loopback. It blocks non-fixture requests. CI additionally isolates networking to loopback. Never use real credentials, uploads, or private dashboards in the audit.
 
-- Lighthouse navigation: accessibility and best practices at least 95, performance and SEO at least 90. Performance uses the local runner without Lighthouse throttling. Post-navigation steps use Lighthouse accessibility snapshots (at least 95); navigation-only scores are not imputed to a snapshot. Both light and dark schemes run at 1280×800 and 375×812.
-- Pa11y HTML_CodeSniffer (WCAG2AA): zero errors, with warnings and notices counted separately. Pa11y issue counts are not a Lighthouse score. Vendored axe-core: zero violations for the configured WCAG tags.
-- Fail on unexpected requests, page exceptions, unverified states, viewport mismatches, or horizontal overflow. Diagnostics are per page/state and viewport. A missing tool or incomplete run is not a pass. These automated checks do not establish WCAG conformance.
+Check light and dark themes at 1280×800 and 375×812. Lighthouse navigation minimums are 95 for accessibility and best practices and 90 for performance and SEO, with performance measured without Lighthouse throttling. Post-navigation snapshots require accessibility of at least 95. Require zero Pa11y HTML_CodeSniffer WCAG2AA errors and zero configured axe-core violations. Track Pa11y warnings and notices separately. Fail on unexpected requests, page exceptions, unverified states, viewport mismatch, or overflow.
 
-## Context & Token-Efficiency Protocol
+## Safety and review
 
-1. Scope file discovery and edits to the active subsystem. For web onboarding or wizard tasks, start with `AGENTS.md`, the relevant `docs/` pages and assets, `web_setup.py`, `wizard_i18n.py`, and their corresponding UI and accessibility tests. Do not read unrelated collectors or evaluation modules. If a necessary contract falls outside an explicit scope boundary, ask before expanding that boundary.
-2. During red-green-refactor, run only the targeted unit or browser tests relevant to the change, offline with synthetic fixtures. Stage the final patch, then run `./scripts/preflight.sh` once at the end before committing or opening or updating the PR. If it fails, fix the failure and rerun the gate before publishing.
-3. Prefer `git grep`, scoped diffs, and line-ranged reads. Keep tool output focused; do not dump full files or broad logs when a small excerpt answers the question.
+- Before changing credentials, uploads, model input, outbound requests, or another trust boundary, record the assets, data flow, abuse cases, mitigations, and a negative regression. Describe changes in collection, destination, retention, or deletion.
+- Set explicit request and time budgets. Use allowlisted diagnostics such as source, stage, status, and counts. Distinguish partial coverage, unavailable sources, and complete empty results.
+- In a PR, describe user impact, verification and negative paths, migration or recovery steps, residual risks, and checks still pending or unrun.
+
+## Known pitfalls
+
+- Preflight requires installed tools and stops at its first failure. A skipped check provides no pass evidence. The browser audit complements the offline unit suites.
+- Automated accessibility results describe only the tested flows. They do not establish WCAG conformance. Report snapshot accessibility separately from navigation scores.
+- Retained Git history can contain previous versions of state, profile, or résumé files after deletion from the tip. See [SECURITY.md](SECURITY.md) for data and credential handling.
+
+## Glossary
+
+- **Formula Lock** — Preserve the 70/30 skills-to-lexical weights, denominator floor of 4.0, fallback of 0.35, lexical multiplier of 1.8, and 40% threshold in the `job_monitor.py` matching contract.
+- **Fail-Closed** — Deny an operation when a required safety check fails or cannot establish permission. For example, private-repository verification must succeed before handling private runtime state.
