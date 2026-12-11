@@ -48,6 +48,42 @@ class NavigationMarkupTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class NavigationAccessibilityTests(unittest.TestCase):
+    def test_guide_card_and_navigation_at_both_viewports(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        external: list[str] = []
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page(service_workers="block")
+            page.route("**/*", lambda route: serve_profile(route, external))
+            for width in (375, 1280):
+                page.set_viewport_size({"width": width, "height": 812})
+                for locale, (_, menu, _, _, labels) in NAV_COPY.items():
+                    with self.subTest(width=width, locale=locale):
+                        page.goto(f"{ORIGIN}/index.html")
+                        page.locator("#locale").select_option(locale)
+                        card = page.locator("main .modes")
+                        expect(card.get_by_role("link")).to_have_count(1)
+                        expect(card.get_by_role("link")).to_have_attribute("href", "profile.html")
+                        details = page.locator("#local-setup")
+                        for expanded in (False, True):
+                            if expanded:
+                                details.locator(":scope > summary").click()
+                            self.assertTrue(details.evaluate("""node => node === node.parentElement.lastElementChild &&
+                                [...node.parentElement.children].filter(child => child.checkVisibility())
+                                    .every(child => child.innerText.trim() && child.getBoundingClientRect().height > 0)
+                            """))
+                        for index, (route, label) in enumerate(zip(NAV_PAGES, labels, strict=True)):
+                            if index:
+                                page.goto(f"{ORIGIN}/index.html")
+                                page.locator("#locale").select_option(locale)
+                            if width == 375:
+                                page.get_by_role("button", name=menu, exact=True).click()
+                            page.locator("#primary-navigation").get_by_role("link", name=label, exact=True).click()
+                            expect(page).to_have_url(f"{ORIGIN}/{route}")
+        self.assertEqual(external, [])
+
     def test_shared_navigation_locales_themes_and_keyboard(self) -> None:
         from playwright.sync_api import expect, sync_playwright
 

@@ -5,13 +5,14 @@ import resume_optimizer as optimizer
 
 
 class ATSOptimizerTests(unittest.TestCase):
-    def test_online_actions_and_single_studio_key(self) -> None:
+    def test_guide_navigation_and_single_studio_key(self) -> None:
         from bs4 import BeautifulSoup
 
         docs = Path(__file__).resolve().parents[1] / "docs"
         guide = BeautifulSoup((docs / "index.html").read_text(), "html.parser")
-        actions = guide.select('section.mode-card a.action')
-        self.assertEqual([link["href"] for link in actions], ["profile.html", "jobs.html", "ats-optimizer.html"])
+        links = guide.select("body > header.nav-shell nav a")
+        self.assertEqual([link["href"] for link in links],
+                         ["index.html", "profile.html", "jobs.html", "ats-optimizer.html"])
         profile = BeautifulSoup((docs / "profile.html").read_text(), "html.parser")
         self.assertEqual(len(profile.select("#profile-step input#gemini-key")), 1)
         for selector in ("#suggest-titles", "#gemini-roles", "#ats-check", "#ats-job"):
