@@ -7,10 +7,9 @@ const DAY = 86_400_000;
 // UI strings only. Source names, diagnostics and job descriptions are artifact data.
 const strings = {
   'en-US': {
-    atsOptimizer: 'ATS Résumé Optimizer', tailorAts: 'Tailor résumé for ATS', apply: 'Apply / View job',
-    title: 'AI Job Radar: Private viewer', setupBack: 'Back to the setup guide',
+    tailorAts: 'Tailor résumé for ATS', apply: 'Apply / View job',
+    title: 'AI Job Radar: Private viewer',
     partialResults: 'Some private results could not be loaded. See the Jobs and Audit tabs for details.', partialSources: 'Some sources returned partial results or were unavailable.',
-    language: 'Language', theme: 'Appearance', auto: 'Auto', light: 'Light', dark: 'Dark',
     access: 'Open your private repository', repo: 'GitHub repository URL or owner/repo', token: 'Read-only GitHub token',
     tokenHelp: 'Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.',
     privacy: 'The token and results stay in this tab and are not saved. Loading sends the token only to GitHub’s API. Clear the session when you’re done.',
@@ -43,10 +42,9 @@ const strings = {
     skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', glassdoor: 'Company reviews (Glassdoor)', connections: 'LinkedIn connections',
   },
   'pt-BR': {
-    atsOptimizer: 'Otimizador de Currículo ATS', tailorAts: 'Adaptar currículo para ATS', apply: 'Candidatar-se / Ver vaga',
-    title: 'AI Job Radar: Visualizador privado', setupBack: 'Voltar ao guia de instalação',
+    tailorAts: 'Adaptar currículo para ATS', apply: 'Candidatar-se / Ver vaga',
+    title: 'AI Job Radar: Visualizador privado',
     partialResults: 'Não foi possível carregar todos os resultados privados. Veja os detalhes nas abas Vagas e Auditoria.', partialSources: 'Algumas fontes retornaram resultados parciais ou estavam indisponíveis.',
-    language: 'Idioma', theme: 'Aparência', auto: 'Automático', light: 'Claro', dark: 'Escuro',
     access: 'Abra seu repositório privado', repo: 'URL do repositório GitHub ou proprietário/repositório', token: 'Token do GitHub somente para leitura',
     tokenHelp: 'Use um token de acesso granular e curta duração, restrito a este repositório privado, com Contents e Metadata somente para leitura. Não é preciso dar permissão de escrita.',
     privacy: 'O token e os resultados ficam nesta aba e não são salvos. Ao carregar, o token é enviado apenas à API do GitHub. Limpe a sessão ao terminar.',
@@ -79,10 +77,9 @@ const strings = {
     skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', glassdoor: 'Avaliações da empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
   },
   'es-MX': {
-    atsOptimizer: 'Optimizador de Currículum ATS', tailorAts: 'Adaptar currículum para ATS', apply: 'Postularse / Ver vacante',
-    title: 'AI Job Radar: Visor privado', setupBack: 'Volver a la guía de instalación',
+    tailorAts: 'Adaptar currículum para ATS', apply: 'Postularse / Ver vacante',
+    title: 'AI Job Radar: Visor privado',
     partialResults: 'No se pudieron cargar todos los resultados privados. Consulta las pestañas Vacantes y Auditoría para ver los detalles.', partialSources: 'Algunas fuentes devolvieron resultados parciales o no estaban disponibles.',
-    language: 'Idioma', theme: 'Apariencia', auto: 'Automático', light: 'Claro', dark: 'Oscuro',
     access: 'Abre tu repositorio privado', repo: 'URL del repositorio de GitHub o propietario/repositorio', token: 'Token de GitHub de solo lectura',
     tokenHelp: 'Usa un token de acceso granular de corta duración, limitado a este repositorio privado, con Contents y Metadata de solo lectura. No se necesitan permisos de escritura.',
     privacy: 'El token y los resultados se quedan en esta pestaña y no se guardan. Al cargar, el token solo se envía a la API de GitHub. Borra la sesión al terminar.',
@@ -631,10 +628,6 @@ element('tabs').addEventListener('keydown', event => {
 element('language').addEventListener('change', event => {
   const value = event.currentTarget.value;
   if (Object.hasOwn(strings, value)) { locale = value; translate(); }
-});
-element('theme').addEventListener('change', event => {
-  const value = event.currentTarget.value;
-  if (['light', 'dark', 'auto'].includes(value)) document.documentElement.dataset.theme = value;
 });
 for (const event of ['input', 'change']) element('repo').addEventListener(event, () => {
   const value = element('repo').value;

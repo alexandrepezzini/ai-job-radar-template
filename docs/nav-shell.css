@@ -1,0 +1,52 @@
+.nav-shell {
+  --nav-surface: light-dark(#fff, #152539);
+  --nav-ink: light-dark(#132338, #eef6ff);
+  --nav-active: light-dark(#deedf5, #29435b);
+  --nav-edge: light-dark(#677e95, #829db5);
+  --nav-focus: light-dark(#7235ac, #e0b5ff);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .625rem max(1rem, calc((100% - 76rem) / 2));
+  border-block-end: 1px solid var(--nav-edge);
+  background: var(--nav-surface);
+  color: var(--nav-ink);
+  font: .875rem/1.35 system-ui, sans-serif;
+}
+
+.nav-shell a, .nav-shell button, .nav-shell select {
+  min-inline-size: 24px;
+  min-block-size: 32px;
+  padding: .25rem .5rem;
+  color: inherit;
+  border-radius: .375rem;
+  font: inherit;
+}
+
+.nav-shell a { display: inline-flex; align-items: center; }
+.nav-shell a.nav-shell-brand { font-weight: 750; text-decoration: none; }
+.nav-shell a[aria-current="page"] { background: var(--nav-active); font-weight: 700; }
+.nav-shell :is(a, button, select):focus-visible { outline: 3px solid var(--nav-focus); outline-offset: 2px; }
+
+.nav-shell nav, .nav-shell-preferences {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.nav-shell-preferences { margin-inline-start: auto; }
+.nav-shell-preferences label { display: block; font-weight: 600; }
+.nav-shell select, .nav-shell button {
+  background: var(--nav-surface);
+  border: 1px solid var(--nav-edge);
+}
+.nav-shell [hidden], .nav-shell .nav-shell-toggle { display: none; }
+
+@media (width < 768px) {
+  .nav-shell[data-ready] .nav-shell-toggle { display: block; margin-inline-start: auto; }
+  .nav-shell[data-ready] .nav-shell-toggle[aria-expanded="false"] + nav { display: none; }
+  .nav-shell nav, .nav-shell-preferences { flex-basis: 100%; }
+  .nav-shell nav { flex-direction: column; align-items: stretch; }
+}

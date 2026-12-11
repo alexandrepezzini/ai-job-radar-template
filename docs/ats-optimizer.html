@@ -9,15 +9,39 @@
 <link rel="stylesheet" href="profile.css">
 <link rel="stylesheet" href="status-banner.css">
 <script type="module" src="ats-optimizer.mjs"></script>
+<link rel="stylesheet" href="nav-shell.css">
 </head>
 <body>
+<header class="nav-shell">
+  <a class="nav-shell-brand" href="index.html">AI Job Radar</a>
+  <button class="nav-shell-toggle" type="button" aria-expanded="false" aria-controls="primary-navigation" hidden>Menu</button>
+  <nav id="primary-navigation" aria-label="Primary">
+    <a href="index.html">Setup Guide</a>
+    <a href="profile.html">Profile Builder</a>
+    <a href="jobs.html">Jobs &amp; Audit</a>
+    <a href="ats-optimizer.html" aria-current="page">ATS Optimizer</a>
+  </nav>
+  <div class="nav-shell-preferences">
+    <div>
+      <label for="locale">Language</label>
+      <select id="locale">
+        <option value="en-US" lang="en-US">English (US)</option>
+        <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+        <option value="es-MX" lang="es-MX">Español (México)</option>
+      </select>
+    </div>
+    <div id="theme-control">
+      <label for="theme">Theme</label>
+      <select id="theme">
+        <option value="auto">Auto</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </div>
+  </div>
+</header>
 <main>
-<a href="index.html" data-copy="home">Setup guide</a>
 <h1 data-copy="title">ATS Résumé Optimizer</h1>
-<label for="locale" data-copy="language">Language</label>
-<select id="locale"><option value="en-US">English (US)</option><option value="pt-BR">Português (Brasil)</option><option value="es-MX">Español (México)</option></select>
-<label for="theme" data-copy="theme">Theme</label>
-<select id="theme"><option value="" data-copy="auto">Auto</option><option value="light" data-copy="light">Light</option><option value="dark" data-copy="dark">Dark</option></select>
 <p><label for="upload" data-copy="upload">Upload PDF, Markdown or text</label>
 <input type="file" id="upload" accept=".pdf,.md,.txt"></p>
 <label for="resume" data-copy="resume">Résumé text</label>
@@ -44,5 +68,6 @@
 </section>
 </main>
 <section id="gemini-print-sheet" aria-hidden="true"><pre id="gemini-print-text"></pre></section>
+<script type="module" src="nav-shell.mjs"></script>
 </body>
 </html>

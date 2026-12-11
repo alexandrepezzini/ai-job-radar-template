@@ -9,26 +9,38 @@
 <link rel="stylesheet" href="profile.css">
 <link rel="stylesheet" href="status-banner.css">
 <script type="module" src="profile.mjs"></script>
+<link rel="stylesheet" href="nav-shell.css">
 </head>
-<body><main>
-<div class="topbar">
-  <div class="actions">
-    <a href="index.html" data-t="back">Back to the setup guide</a>
-    <a href="jobs.html" data-t="browseJobs">Browse jobs</a>
-  </div>
-  <div class="preferences">
-    <div class="preference"><label for="locale" data-t="language">Language</label>
-      <select id="locale"><option value="en-US" lang="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
+<body>
+<header class="nav-shell">
+  <a class="nav-shell-brand" href="index.html">AI Job Radar</a>
+  <button class="nav-shell-toggle" type="button" aria-expanded="false" aria-controls="primary-navigation" hidden>Menu</button>
+  <nav id="primary-navigation" aria-label="Primary">
+    <a href="index.html">Setup Guide</a>
+    <a href="profile.html" aria-current="page">Profile Builder</a>
+    <a href="jobs.html">Jobs &amp; Audit</a>
+    <a href="ats-optimizer.html">ATS Optimizer</a>
+  </nav>
+  <div class="nav-shell-preferences">
+    <div>
+      <label for="locale">Language</label>
+      <select id="locale">
+        <option value="en-US" lang="en-US">English (US)</option>
+        <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+        <option value="es-MX" lang="es-MX">Español (México)</option>
+      </select>
     </div>
-    <div class="preference" id="theme-control" hidden><label for="theme" data-t="theme">Theme</label>
+    <div id="theme-control">
+      <label for="theme">Theme</label>
       <select id="theme">
-        <option value="auto" data-t="themeAuto">Auto (system)</option>
-        <option value="light" data-t="themeLight">Light</option>
-        <option value="dark" data-t="themeDark">Dark</option>
+        <option value="auto">Auto</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
       </select>
     </div>
   </div>
-</div>
+</header>
+<main>
 <header class="hero">
   <div class="radar" aria-hidden="true"></div>
   <p class="eyebrow" data-t="eyebrow">AI Job Radar / Profile builder</p>
@@ -342,5 +354,6 @@
 <h2 id="gemini-print-title" data-gemini="printTitle">Résumé draft</h2>
 <div id="gemini-print-text"></div>
 </section>
+<script type="module" src="nav-shell.mjs"></script>
 </body>
 </html>

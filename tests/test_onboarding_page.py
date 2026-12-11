@@ -20,6 +20,8 @@ ORIGIN = "https://onboarding-test.invalid/"
 ASSETS = {
     "index.html": "text/html",
     "status-banner.css": "text/css",
+    "nav-shell.css": "text/css",
+    "nav-shell.mjs": "text/javascript",
     "status-banner.mjs": "text/javascript",
 }
 
@@ -77,14 +79,16 @@ class OnboardingPageTests(unittest.TestCase):
         self.assertEqual({str(node["value"]) for node in page.select("#locale option")}, {"en-US", "pt-BR", "es-MX"})
         self.assertIsNone(page.find(re.compile(r"^(iframe|img|form)$")))
         self.assertEqual([(node.get("rel"), node.get("href")) for node in page.select("link")],
-                         [(["icon"], "data:,"), (["stylesheet"], "status-banner.css")])
+                         [(["icon"], "data:,"), (["stylesheet"], "status-banner.css"),
+                          (["stylesheet"], "nav-shell.css")])
+        self.assertEqual([node["src"] for node in page.select("[src]")], ["nav-shell.mjs"])
         for node in page.find_all(True):
-            self.assertFalse(any(attr.startswith("on") or attr == "src" for attr in node.attrs))
+            self.assertFalse(any(attr.startswith("on") for attr in node.attrs))
         policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
         if policy is None:
             self.fail("Missing Content-Security-Policy meta tag")
         directives = dict(item.strip().split(maxsplit=1) for item in str(policy["content"]).split(";"))
-        for asset in page.select("style, script"):
+        for asset in page.select("style, script:not([src])"):
             digest = b64encode(hashlib.sha256(asset.get_text().encode()).digest()).decode()
             self.assertEqual(directives[f"{asset.name}-src"], f"'sha256-{digest}' 'self'")
         self.assertEqual(directives["connect-src"], "'none'")

@@ -29,7 +29,7 @@ class JobsViewerMarkupTests(unittest.TestCase):
         if csp is None:
             self.fail('Missing Content Security Policy')
         self.assertIn('connect-src https://api.github.com;', str(csp.get('content')))
-        self.assertEqual([tag.get('src') for tag in page.select('script')], ['jobs-viewer.mjs'])
+        self.assertEqual([tag.get('src') for tag in page.select('script')], ['jobs-viewer.mjs', 'nav-shell.mjs'])
         self.assertIsNotNone(page.select_one('#token[type=password][autocomplete=off]'))
 
 
@@ -79,7 +79,8 @@ class JobsViewerBrowserTests(unittest.TestCase):
         url = urlsplit(request.url)
         origin = f'{url.scheme}://{url.netloc}'
         assets = {'/jobs.html': 'text/html', '/jobs-viewer.mjs': 'text/javascript', '/jobs.css': 'text/css',
-                  '/status-banner.mjs': 'text/javascript', '/status-banner.css': 'text/css'}
+                  '/status-banner.mjs': 'text/javascript', '/status-banner.css': 'text/css',
+                  '/nav-shell.mjs': 'text/javascript', '/nav-shell.css': 'text/css'}
         if origin == ORIGIN and request.method == 'GET' and url.path in assets and not url.query:
             file = ROOT / 'docs' / url.path[1:]
             if file.is_file():
@@ -279,7 +280,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#session-status')).to_have_attribute('data-tone', 'warning')
         expect(self.page.locator('#session-status').get_by_role('status')).to_contain_text('could not be loaded')
         expect(self.page.locator('#jobs-status')).to_have_attribute('data-tone', 'warning')
-        expect(self.page.locator('a[href="index.html"]')).to_have_text('Back to the setup guide')
+        expect(self.page.locator('#primary-navigation a[href="index.html"]')).to_have_text('Setup Guide')
         expect(self.page.locator('#token')).to_have_value('')
         for locale, branch in (('en-US', 'default branch'), ('pt-BR', 'branch padrão'),
                                ('es-MX', 'rama predeterminada')):
