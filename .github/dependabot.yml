@@ -8,3 +8,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directory: /scripts/ui-quality
+    schedule:
+      interval: weekly
+    groups:
+      ui-quality-deps:
+        patterns:
+          - "*"
+      ui-quality-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

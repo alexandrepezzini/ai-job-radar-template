@@ -280,11 +280,13 @@ async function launchAuditBrowser(puppeteer, scratch) {
 
 async function main() {
   if (!chrome) throw new Error('Set CHROME_PATH to an installed Chrome or Chromium executable');
-  let lighthouse, puppeteer, pa11y;
+  let lighthouse, puppeteer, pa11y, lighthouseVersion, pa11yVersion;
   try {
     lighthouse = await import(pathToFileURL(require.resolve('lighthouse')));
     puppeteer = require('puppeteer');
     pa11y = require('pa11y');
+    lighthouseVersion = require('lighthouse/package.json').version;
+    pa11yVersion = require('pa11y/package.json').version;
   } catch {
     throw new Error('Audit dependencies unavailable; run npm ci --prefix scripts/ui-quality --ignore-scripts');
   }
@@ -313,7 +315,8 @@ async function main() {
       })),
     ];
     browser = await launchAuditBrowser(puppeteer, scratch);
-    console.log(`UI quality audit: ${await browser.version()}, Lighthouse 13.0.3, Pa11y 9.0.1, axe-core 4.11.1`);
+    console.log(`UI quality audit: ${await browser.version()}, Lighthouse ${lighthouseVersion}, `
+      + `Pa11y ${pa11yVersion}, axe-core 4.11.1`);
     let passed = 0;
     for (const dimensions of viewports) {
       for (const theme of themes) {
