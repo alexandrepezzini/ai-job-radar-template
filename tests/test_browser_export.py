@@ -394,8 +394,12 @@ class BrowserExportTests(unittest.TestCase):
         self.assertIsNotNone(page.select_one('#publish[disabled]'))
         self.assertFalse(any(key.startswith("on") for node in page.find_all(True) for key in node.attrs))
         policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
-        self.assertIn(
-            "connect-src 'self' https://api.github.com https://generativelanguage.googleapis.com;", str(policy),
+        if policy is None:
+            self.fail("Missing Content-Security-Policy")
+        directives = dict(item.strip().split(maxsplit=1) for item in str(policy["content"]).split(";"))
+        self.assertEqual(
+            directives["connect-src"].split(),
+            ["'self'", "https://api.github.com", "https://generativelanguage.googleapis.com", "https://api.web3forms.com"],
         )
 
     @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")

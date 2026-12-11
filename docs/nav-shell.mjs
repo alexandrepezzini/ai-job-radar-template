@@ -1,16 +1,16 @@
 const copy = {
   'en-US': {
-    primary: 'Primary', menu: 'Menu', language: 'Language', theme: 'Theme',
+    primary: 'Primary', menu: 'Menu', feedback: 'Feedback', language: 'Language', theme: 'Theme',
     themes: ['Auto', 'Light', 'Dark'],
     links: ['Setup Guide', 'Profile Builder', 'Jobs & Audit', 'ATS Optimizer'],
   },
   'pt-BR': {
-    primary: 'Principal', menu: 'Menu', language: 'Idioma', theme: 'Tema',
+    primary: 'Principal', menu: 'Menu', feedback: 'Feedback', language: 'Idioma', theme: 'Tema',
     themes: ['Automático', 'Claro', 'Escuro'],
     links: ['Guia de instalação', 'Criador de perfil', 'Vagas e auditoria', 'Otimizador ATS'],
   },
   'es-MX': {
-    primary: 'Principal', menu: 'Menú', language: 'Idioma', theme: 'Tema',
+    primary: 'Principal', menu: 'Menú', feedback: 'Comentarios', language: 'Idioma', theme: 'Tema',
     themes: ['Automático', 'Claro', 'Oscuro'],
     links: ['Guía de instalación', 'Creador de perfiles', 'Empleos y auditoría', 'Optimizador ATS'],
   },
@@ -23,11 +23,27 @@ const toggle = shell.querySelector('button');
 const language = shell.querySelector('#locale, #language');
 const theme = shell.querySelector('#theme');
 const mobile = matchMedia('(width < 768px)');
+const feedback = document.createElement('button');
+feedback.type = 'button';
+feedback.className = 'nav-shell-feedback';
+feedback.setAttribute('aria-haspopup', 'dialog');
+shell.querySelector('.nav-shell-preferences').append(feedback);
+feedback.addEventListener('click', async () => {
+  if (feedback.getAttribute('aria-busy') === 'true' || document.querySelector('dialog.feedback-dialog')) return;
+  feedback.setAttribute('aria-busy', 'true');
+  try {
+    const {openFeedback} = await import('./feedback-modal.mjs');
+    openFeedback(feedback, language.value, nav.querySelector('[aria-current="page"]').getAttribute('href'));
+  } finally {
+    feedback.removeAttribute('aria-busy');
+  }
+});
 
 function translate() {
   const strings = copy[language.value] ?? copy['en-US'];
   nav.setAttribute('aria-label', strings.primary);
   toggle.textContent = strings.menu;
+  feedback.textContent = strings.feedback;
   language.labels[0].textContent = strings.language;
   theme.labels[0].textContent = strings.theme;
   for (const [index, link] of [...nav.querySelectorAll('a')].entries()) {
