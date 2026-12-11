@@ -19,6 +19,7 @@ PAGE = ROOT / "docs/index.html"
 ORIGIN = "https://onboarding-test.invalid/"
 ASSETS = {
     "index.html": "text/html",
+    "favicon.svg": "image/svg+xml",
     "status-banner.css": "text/css",
     "nav-shell.css": "text/css",
     "nav-shell.mjs": "text/javascript",
@@ -44,7 +45,7 @@ class OnboardingPageTests(unittest.TestCase):
 
     def test_browser_is_primary_and_terminal_is_collapsed(self) -> None:
         page = BeautifulSoup(PAGE.read_text(encoding='utf-8'), 'html.parser')
-        cta = page.select_one('a#browser-wizard')
+        cta = page.select_one('section.modes > a#browser-wizard.btn-primary')
         terminal = page.select_one('details#local-setup')
         if cta is None or terminal is None:
             self.fail('Missing browser CTA or terminal alternative')
@@ -79,7 +80,7 @@ class OnboardingPageTests(unittest.TestCase):
         self.assertEqual({str(node["value"]) for node in page.select("#locale option")}, {"en-US", "pt-BR", "es-MX"})
         self.assertIsNone(page.find(re.compile(r"^(iframe|img|form)$")))
         self.assertEqual([(node.get("rel"), node.get("href")) for node in page.select("link")],
-                         [(["icon"], "data:,"), (["stylesheet"], "status-banner.css"),
+                         [(["icon"], "favicon.svg"), (["stylesheet"], "status-banner.css"),
                           (["stylesheet"], "nav-shell.css")])
         self.assertEqual([node["src"] for node in page.select("[src]")], ["nav-shell.mjs"])
         for node in page.find_all(True):
@@ -122,11 +123,15 @@ class OnboardingPageTests(unittest.TestCase):
         from playwright.sync_api import expect, sync_playwright
 
         translations = {
-            "en-US": (["Runs no commands", "Uploads no files", "Asks for no credentials"],
+            "en-US": ("Set up your private remote job radar in the browser or locally on your computer.",
+                      ["No storage on this site", "Optional private GitHub publishing", "Browser or terminal setup"],
                       "Name format accepted", "Command ready"),
-            "pt-BR": (["Não executa comandos", "Não envia arquivos", "Não pede credenciais"],
-                      "Formato dos nomes aceito", "Comando pronto"),
-            "es-MX": (["No ejecuta comandos", "No sube archivos", "No solicita credenciales"],
+            "pt-BR": ("Configure seu radar privado de vagas remotas no navegador ou no seu computador.",
+                      ["Este site não armazena dados", "Publicação opcional em um repositório privado no GitHub",
+                       "Configuração pelo navegador ou terminal"], "Formato dos nomes aceito", "Comando pronto"),
+            "es-MX": ("Configura tu radar privado de empleos remotos en el navegador o en tu computadora.",
+                      ["Este sitio no almacena datos", "Publicación opcional en un repositorio privado en GitHub",
+                       "Configuración desde el navegador o la terminal"],
                       "Formato de nombres aceptado", "Comando listo"),
         }
         axe = ROOT / "tests/vendor/axe-4.11.1.min.js"
@@ -154,7 +159,7 @@ class OnboardingPageTests(unittest.TestCase):
                 terminal_colors.add(page.locator(".terminal-bar").evaluate(
                     "node => getComputedStyle(node).backgroundColor",
                 ))
-                for locale, (trust, accepted, ready) in translations.items():
+                for locale, (intro, trust, accepted, ready) in translations.items():
                     with self.subTest(scheme=scheme, locale=locale):
                         page.locator("#repo").clear()
                         page.locator("#locale").select_option(locale)
@@ -162,6 +167,7 @@ class OnboardingPageTests(unittest.TestCase):
                         expect(page.locator(".terminal-shell")).to_have_text("PowerShell")
                         page.locator("#macos").click()
                         expect(page.locator(".terminal-shell")).to_have_text("Terminal / Bash")
+                        expect(page.locator(".hero [data-t=intro]")).to_have_text(intro)
                         self.assertEqual(page.locator(".trust-pills li").all_inner_texts(), trust)
                         self.assertEqual(page.locator("#status").inner_text(), "")
                         self.assertTrue(page.locator('[data-t="commandReady"]').is_visible())
@@ -182,6 +188,18 @@ class OnboardingPageTests(unittest.TestCase):
                         self.assertEqual(page.evaluate("""async () => (await axe.run({runOnly: {
                             type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
                         }})).violations.map(item => [item.id, item.nodes.map(node => node.target)])"""), [])
+                for width in (375, 1280):
+                    page.set_viewport_size({"width": width, "height": 812})
+                    page.locator("#theme").press("Tab")
+                    cta = page.locator("#browser-wizard")
+                    expect(cta).to_be_focused()
+                    expect(cta).to_have_css("outline-style", "solid")
+                    self.assertTrue(cta.evaluate("node => node.getBoundingClientRect().height >= 44"))
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+                    self.assertEqual(cta.evaluate("""async node => (await axe.run(node, {
+                        runOnly: ['color-contrast']
+                    })).violations.map(v => v.id)"""), [])
+                page.set_viewport_size({"width": 375, "height": 812})
             self.assertEqual(len(surface_colors), 2)
             self.assertEqual(len(terminal_colors), 1)
 
@@ -238,9 +256,10 @@ class OnboardingPageTests(unittest.TestCase):
                 self.assertTrue(page.locator("#copy").is_disabled())
                 self.assertEqual(page.locator("#command").inner_text(), "")
                 self.assertIn("copia privada", page.locator('[data-t="cloudMode"]').inner_text())
-                builder = page.locator('[data-t="browserProfile"]')
+                builder = page.locator("#browser-wizard")
                 self.assertEqual(builder.get_attribute("href"), "profile.html")
-                self.assertIn("sin instalación", builder.inner_text())
+                self.assertEqual(builder.inner_text(), "Configurar en el navegador")
+                self.assertIn("sin instalación", page.locator("#browser-wizard-title").inner_text())
                 page.locator("#repo").fill("bad; command")
                 self.assertNotIn("bad; command", page.locator("#command").inner_text())
                 self.assertTrue(page.locator("#copy").is_disabled())
