@@ -12,7 +12,7 @@ The Python 3.12 instructions below are an alternative. The local wizard also let
 
 ## What's new in v3.2.0
 
-The v3.2.0 release is planned for 2026-12-11 UTC and awaits publication. It brings the résumé and ATS studio into Step 2, adds target-title suggestions, and shows scan diagnostics and an **Apply / View job** action in the private reader. See the [changelog](CHANGELOG.md) for all changes.
+The v3.2.0 release, published 2026-12-11 UTC, brings the résumé and ATS studio into Step 2, adds target-title suggestions, and shows scan diagnostics and an **Apply / View job** action in the private reader. See the [changelog](CHANGELOG.md) for all changes.
 
 **New to Git or the terminal? Start with the [interactive setup guide](https://hunter.p3zz1n1.com/)** (Windows, macOS, and Linux; English, Brazilian Portuguese, and Mexican Spanish). It can start the local wizard without Git. If Pages is not published yet, use the manual instructions below.
 
@@ -145,7 +145,7 @@ On Step 2 and after saving, the web wizard can open a LinkedIn job search with u
 
 ## Updating
 
-Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. The v3.2.0 release is pending. The latest published release is [v3.1.0, published 2026-12-11 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.1.0).
+Use `/update` then `/update confirm` within 10 minutes to get the official releases link, or review [releases](https://github.com/alexandrepezzini/ai-job-radar-template/releases) directly. These commands do not update code, create pull requests, or run tests. The latest published release is [v3.2.0, published 2026-12-11 UTC](https://github.com/alexandrepezzini/ai-job-radar-template/releases/tag/v3.2.0).
 
 Update your private copy manually and copy workflow files and matching scripts together. Preserve customized cron values and verify the intended Sunday audit time before enabling the updated workflows. Run tests before enabling the workflows.
 

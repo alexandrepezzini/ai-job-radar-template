@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## v3.2.0 (planned for 2026-12-11 UTC, pending publication)
+## v3.2.0 (published 2026-12-11 UTC)
 
 ### Added
 
