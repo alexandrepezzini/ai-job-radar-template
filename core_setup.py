@@ -6,6 +6,7 @@ import shutil
 # Subprocess is needed for isolated PDF parsing and a local, read-only Git query.
 import subprocess  # nosec B404
 import sys
+from collections.abc import Iterable
 from datetime import date
 from typing import Literal, NotRequired, TypedDict
 from urllib.parse import quote
@@ -243,6 +244,7 @@ PDF_TIMEOUT_SECONDS = 10
 _PDF_WORKER = """
 import io
 import sys
+from collections.abc import Iterable
 
 max_input, max_pages, max_text = map(int, sys.argv[1:])
 try:
@@ -970,6 +972,36 @@ def _employment_skill_months(text: str, today: date) -> dict[str, int]:
             previous_end = max(previous_end, end)
         totals[skill] = total
     return totals
+
+
+# Keep in sync with docs/profile-suggestions.mjs.
+_ADJACENT_ROLES = (
+    ("aws|cloud|docker|kubernetes|ci/cd|observability", r"devops|platform engineer|site reliability|cloud engineer",
+     ("DevOps Engineer", "Site Reliability Engineer", "Platform Engineer")),
+    ("support|jira|escalation|atlassian|ticketing", r"support|service desk|suporte|soporte",
+     ("Technical Support Engineer", "IT Support Specialist", "Application Support Analyst")),
+    ("security|siem|forensics|incident response", r"security|segurança|seguridad|\bsoc\b",
+     ("Security Analyst", "SOC Analyst", "Incident Response Analyst")),
+    ("api|rest api|java|node|python|react", r"developer|software|desenvolvedor|desarrollador",
+     ("Software Engineer", "Backend Developer", "Full Stack Developer")),
+    ("sql|oracle|analytics", r"data analyst|business intelligence|analista de dados|analista de datos",
+     ("Data Analyst", "Business Intelligence Analyst", "Reporting Analyst")),
+)
+
+
+def suggest_adjacent_titles(skills: Iterable[str], titles: Iterable[str]) -> list[str]:
+    """Suggest search titles from skill evidence and current targets, without inferring experience."""
+    from config import canonical_skill, skill_alias_index
+
+    aliases = skill_alias_index()
+    known = {canonical_skill(skill, aliases) for skill in skills}
+    selected = {" ".join(title.lower().split()) for title in titles}
+    current = ", ".join(sorted(selected))
+    return [
+        title for keys, pattern, group in _ADJACENT_ROLES
+        if known.intersection(keys.split("|")) or re.search(pattern, current)
+        for title in group if title.lower() not in selected
+    ][:6]
 
 
 def infer_experience_and_skills(clean_text: str, *, today: date | None = None) -> dict[str, int]:

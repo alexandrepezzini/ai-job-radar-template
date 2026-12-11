@@ -77,6 +77,9 @@
 <p id="suggestions-help" class="note" data-t="suggestionsHelp">Extraction fills or refreshes suggestions from the redacted text without replacing your entered titles or edited skills. Dates can suggest whole years when a role clearly lists or uses a skill. In suggestions, 0 means unknown, not zero experience. Review the results before exporting.</p>
 <label for="titles" data-t="titles">Target job titles (required)</label>
 <input id="titles" maxlength="4000" aria-describedby="suggestions-help" required>
+<button id="suggest-titles" type="button" data-t="suggestTitles">Suggest more job titles</button>
+<p id="title-suggestion-status" role="status"></p>
+<div id="title-suggestions" class="actions"></div>
 <label for="region" data-t="region">Remote region (blank means Worldwide)</label>
 <input id="region" maxlength="200">
 <label for="skills" data-t="skills">Skills and years (one skill=years per line)</label>
@@ -141,17 +144,30 @@
 <p id="schedule-help" data-t="scheduleHelp">These settings are saved in your profile. The GitHub Actions schedule changes only if you opt in when publishing. Runs use fixed UTC times; daylight saving time is not applied.</p>
 </div>
 <details class="card" id="gemini">
-<summary data-gemini="title">Draft a résumé with Google Gemini (optional)</summary>
+<summary data-gemini="title">Résumé and ATS studio</summary>
+<label for="ats-job" data-gemini="job">Target job description (optional, for ATS tailoring)</label>
+<textarea id="ats-job" rows="4" maxlength="12000"></textarea>
+<button id="ats-check" type="button" data-gemini="check">Check ATS readiness</button>
+<div id="ats-results" hidden>
+  <div id="ats-status" class="status-banner" data-tone="info"><span role="status"></span></div>
+  <p data-gemini="gaps">Missing target keywords</p>
+  <p id="ats-gaps"></p>
+</div>
 <p id="gemini-help" class="note" data-gemini="help">Only the excerpt shown below goes directly to Google when you consent and select Generate. It may include text from both documents. Redaction is not anonymization. Remove any remaining private details in the review field above first. Google handles the excerpt and API key under its own terms. Generating a draft does not enable scheduled AI use. Saving the key for weekly audits requires a separate opt-in in Step 4.</p>
 <div id="gemini-controls" aria-busy="false">
 <label for="gemini-source" data-gemini="source">Exact excerpt to send (up to 12,000 characters)</label>
 <textarea id="gemini-source" rows="6" readonly aria-describedby="gemini-help"></textarea>
+<label for="gemini-role-source" data-gemini="roleSource">Excerpt for Gemini title suggestions</label>
+<textarea id="gemini-role-source" rows="3" readonly aria-describedby="gemini-help"></textarea>
 <label for="gemini-key" data-gemini="key">Gemini API key</label>
 <input id="gemini-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="gemini-key-help gemini-studio-help" disabled>
 <p id="gemini-studio-help"><a id="gemini-studio-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer" data-gemini="studioLink">Create a Gemini API key in Google AI Studio (new tab)</a>. <span data-gemini="studioSteps">Sign in, select Create API key, choose or create a project, and paste the key here. A free tier is available for eligible accounts and models.</span></p>
 <p id="gemini-key-help" data-gemini="keyHelp">Use a key restricted to the Gemini API in a trusted browser. The key field clears when you submit, but the key stays in this tab until you clear session tokens or leave the page.</p>
-<label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed this excerpt and consent to sending it to Google Gemini for this draft.</span></label>
+<label class="confirm"><input id="gemini-consent" type="checkbox" autocomplete="off" aria-describedby="gemini-help" disabled><span data-gemini="consent">I reviewed the excerpts and consent to sending the relevant one to Google Gemini.</span></label>
+<div class="actions">
 <button id="gemini-generate" type="button" disabled data-gemini="generate">Generate draft</button>
+<button id="gemini-roles" type="button" disabled data-gemini="roles">Suggest with Gemini</button>
+</div>
 </div>
 <div id="gemini-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
 <div id="gemini-session" hidden>

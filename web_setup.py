@@ -24,6 +24,7 @@ from core_setup import (
     validate_and_extract_upload,
     extract_recent_roles,
     infer_experience_and_skills,
+    suggest_adjacent_titles,
     parse_utc_offset,
     schedule_label,
     SCHEDULE_CRONS,
@@ -359,6 +360,45 @@ function showStep(n,focusHeading=true){
   updateProg(n);
   if(focusHeading)byId('leg-'+n).focus();
 }
+let titleSuggestionRevision=0;
+function clearTitleSuggestions(){
+  titleSuggestionRevision++;
+  byId('adjacent-titles').replaceChildren();
+}
+async function suggestTitles(){
+  if(operation)return;
+  clearTitleSuggestions();
+  const revision=titleSuggestionRevision;
+  const field=byId('titles'), button=byId('btn-suggest-titles');
+  const data=uploadFiles(reviewUploads);
+  data.set('titles',field.value);
+  startOperation(button,'analyzing');
+  try{
+    const response=await setupPost('/suggest-titles',data);
+    const result=await responseData(response);
+    if(revision!==titleSuggestionRevision)return;
+    if(!response.ok){showError('role_search_error');return;}
+    for(const title of result.titles){
+      const chip=document.createElement('button'), verb=document.createElement('span');
+      chip.type='button';chip.className='sec';
+      verb.dataset.i18n='add_role_title';verb.textContent=t('add_role_title');
+      chip.append('+ ',verb,' ',title);
+      chip.addEventListener('click',()=>{
+        const selected=field.value.split(',').map(value=>value.trim()).filter(Boolean);
+        const key=value=>value.toLowerCase().replace(/\s+/g,' ');
+        if(!selected.some(value=>key(value)===key(title))){
+          field.value=[...selected,title].join(', ');
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          announce('role_search_added');
+        }
+        button.focus();
+      });
+      byId('adjacent-titles').append(chip);
+    }
+    announce(result.titles.length?'role_search_ready':'role_search_empty');
+  }catch{if(revision===titleSuggestionRevision)showError('role_search_error');}
+  finally{endOperation();}
+}
 async function searchMoreRoles(){
   if(operation||!validate(byId('step-2').elements))return;
   const fd=uploadFiles(['cv_file','growth_file']);
@@ -613,6 +653,9 @@ byId('gemini_key').addEventListener('input',()=>{
 byId('github_pat').addEventListener('input',resetPublication);
 byId('github_repository').addEventListener('input',()=>{resetPublication();parsedPublicationRepository();});
 byId('btn-role-search').addEventListener('click',searchMoreRoles);
+byId('btn-suggest-titles').addEventListener('click',suggestTitles);
+byId('titles').addEventListener('input',clearTitleSuggestions);
+for(const id of reviewUploads)byId(id).addEventListener('change',clearTitleSuggestions);
 byId('btn-role-select-all').addEventListener('click',selectAllRoles);
 byId('btn-role-add').addEventListener('click',addSelectedRoles);
 for(const id of ['titles','geo'])byId(id).addEventListener('input',updateLinkedInAlertLinks);
@@ -1056,6 +1099,9 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <div class="grid2"><div><label for="start_hour" id="lbl-ws" {copy_attrs('win_s')}</label><select id="start_hour" name="start_hour" aria-describedby="h-win">{hours(integer('start_hour', 6))}</select></div><div><label for="end_hour" id="lbl-we" {copy_attrs('win_e')}</label><select id="end_hour" name="end_hour" aria-describedby="h-win">{hours(integer('end_hour', 22))}</select></div></div>
 <span class="hint" id="h-win" {copy_attrs('h_win')}</span>
 <label class="check" for="senior_only"><input id="senior_only" type="checkbox" name="senior_only" value="1" {'checked' if prof.get('senior_only', True) else ''}><span {copy_attrs('senior_only')}</span></label>
+<button type="button" class="sec" id="btn-suggest-titles"
+        aria-controls="adjacent-titles" {copy_attrs('suggest_titles')}></button>
+<div id="adjacent-titles"></div>
 <p class="hint" id="role-search-help" {copy_attrs('role_search_help')}></p>
 <button type="button" class="sec" id="btn-role-search"
         aria-describedby="role-search-help" {copy_attrs('role_search')}></button>
@@ -1266,7 +1312,7 @@ class SetupHandler(BaseHTTPRequestHandler):
         ui = WIZARD_UI_STRINGS[self.request_locale]
         lookup = self.path == "/publication-target"
         if not lookup and self.path not in (
-            "/ats-optimize",
+            "/ats-optimize", "/suggest-titles",
             "/", "/preview-roles", "/discover-roles", "/optimize-resume-only", "/apply-optimized-resume",
         ):
             self._json_error(404, ui["missing_page"])
@@ -1339,6 +1385,8 @@ class SetupHandler(BaseHTTPRequestHandler):
                 self._apply_preview(server)
         elif self.path == "/preview-roles":
             self._preview_roles(server, files)
+        elif self.path == "/suggest-titles":
+            self._suggest_titles(fields.get("titles", ""), files)
         elif self.path == "/discover-roles":
             if not server.role_search_lock.acquire(blocking=False):
                 self._json_error(409, ui["role_search_busy"])
@@ -1431,6 +1479,18 @@ class SetupHandler(BaseHTTPRequestHandler):
             "reviews": {name: html.unescape(text) for name, text in parts.items()},
             "review_id": _offline_review_id(server, files, saved) if parts else "",
         })
+
+    def _suggest_titles(self, current: str, files: SetupUploads) -> None:
+        ui = WIZARD_UI_STRINGS[self.request_locale]
+        if len(current) > 4000 or files.keys() - {"cv_file", "growth_file"}:
+            self._json_error(400, ui["role_search_error"])
+            return
+        try:
+            skills = infer_experience_and_skills(_read_profile_uploads(files))
+        except ValueError:
+            self._json_error(400, ui["upload_failed"])
+            return
+        self._json_response(200, {"titles": suggest_adjacent_titles(skills, current.split(","))})
 
     def _discover_roles(self, fields: dict, files: dict) -> None:
         ui = WIZARD_UI_STRINGS[self.request_locale]

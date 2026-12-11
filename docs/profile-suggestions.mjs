@@ -310,6 +310,43 @@ export function suggestProfile(text, now = new Date()) {
   return {titles, experienceYears: skillYears(lines, intervals)};
 }
 
+// Keep in sync with core_setup.suggest_adjacent_titles.
+const roleTaxonomy = [
+  ['aws|cloud|docker|kubernetes|ci/cd|observability', /devops|platform engineer|site reliability|cloud engineer/iu,
+    ['DevOps Engineer', 'Site Reliability Engineer', 'Platform Engineer']],
+  ['support|jira|escalation|atlassian|ticketing', /support|service desk|suporte|soporte/iu,
+    ['Technical Support Engineer', 'IT Support Specialist', 'Application Support Analyst']],
+  ['security|siem|forensics|incident response', /security|segurança|seguridad|\bsoc\b/iu,
+    ['Security Analyst', 'SOC Analyst', 'Incident Response Analyst']],
+  ['api|rest api|java|node|python|react', /developer|software|desenvolvedor|desarrollador/iu,
+    ['Software Engineer', 'Backend Developer', 'Full Stack Developer']],
+  ['sql|oracle|analytics', /data analyst|business intelligence|analista de dados|analista de datos/iu,
+    ['Data Analyst', 'Business Intelligence Analyst', 'Reporting Analyst']],
+];
+
+export function newRoleTitles(candidates, current) {
+  const seen = new Set(current.split(',').map(title => title.trim().replace(/\s+/gu, ' ').toLowerCase()));
+  const titles = [];
+  for (const value of candidates) {
+    if (typeof value !== 'string' || value.length > 80 ||
+        !/^\p{L}[\p{L}\p{M}\p{N} .+#&()/-]*$/u.test(value) || /[\r\n]/u.test(value)) continue;
+    const title = value.trim().replace(/ +/gu, ' ');
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    titles.push(title);
+    if (titles.length === 6) break;
+  }
+  return titles;
+}
+
+export function suggestAdjacentTitles(skills, current) {
+  const known = new Set([...skills].map(skill => SKILL_VOCABULARY[skill.toLowerCase()] ?? skill.toLowerCase()));
+  const candidates = roleTaxonomy.flatMap(([keys, titlePattern, titles]) =>
+    keys.split('|').some(key => known.has(key)) || titlePattern.test(current.replace(/\s+/gu, ' ')) ? titles : []);
+  return newRoleTitles(candidates, current);
+}
+
 /**
  * Build a remote LinkedIn jobs-search link solely from user-selected titles and region.
  * The first five distinct valid titles retain their display case; quotes are removed

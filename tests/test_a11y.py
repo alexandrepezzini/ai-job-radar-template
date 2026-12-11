@@ -66,6 +66,19 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
                                 self.assertIsNotNone(size)
                                 if size is not None:
                                     self.assertGreaterEqual(min(size["width"], size["height"]), 24)
+                                if index == 2:
+                                    page.locator("#gemini summary").click()
+                                    names = {
+                                        "en-US": ("Suggest more job titles", "Check ATS readiness"),
+                                        "pt-BR": ("Sugerir mais cargos", "Verificar preparo para ATS"),
+                                        "es-MX": ("Sugerir más puestos", "Comprobar preparación para ATS"),
+                                    }
+                                    for name in names[locale]:
+                                        control = panel.get_by_role("button", name=name, exact=True)
+                                        expect(control).to_be_visible()
+                                        self.assertTrue(control.evaluate(
+                                            "node => Math.min(node.offsetWidth, node.offsetHeight) >= 24"
+                                        ))
                                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                                 self.assertEqual(page.evaluate("""async () => (await axe.run()).violations
                                     .map(({id, nodes}) => [id, nodes.map(node => node.target)])"""), [])
@@ -227,6 +240,7 @@ class WizardAccessibilityTests(unittest.TestCase):
         with (
             SetupServer(("127.0.0.1", 0)) as server,
             patch("web_setup._read_saved_profile", return_value={}),
+            patch("web_setup._read_profile_uploads", return_value="Experience\n- Managed Kubernetes"),
             sync_playwright() as playwright,
         ):
             worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -320,6 +334,12 @@ class WizardAccessibilityTests(unittest.TestCase):
                     expect(results.get_by_role("checkbox", include_hidden=True)).to_have_count(0)
                     expect(titles).to_have_value("Support Engineer, Solutions Support Engineer")
                     expect(busy).to_be_enabled()
+                    page.get_by_role("button", name="Sugerir mais cargos").click()
+                    chip = page.get_by_role("button", name="Adicionar DevOps Engineer")
+                    expect(chip).to_be_visible()
+                    expect(titles).to_have_value("Support Engineer, Solutions Support Engineer")
+                    chip.press("Enter")
+                    expect(titles).to_have_value("Support Engineer, Solutions Support Engineer, DevOps Engineer")
                 finally:
                     browser.close()
             finally:
