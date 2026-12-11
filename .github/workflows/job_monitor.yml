@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
     # Setup explicitly dispatches after provisioning succeeds.
-    paths: ['job_monitor.py', 'matches_export.py', 'config.py', 'i18n.py', 'seen_jobs_state.py', 'scripts/merge_seen_jobs.py', 'scripts/commit_state.sh', '.github/workflows/job_monitor.yml']
+    paths: ['job_monitor.py', 'career_pages_registry.py', 'matches_export.py', 'config.py', 'i18n.py', 'seen_jobs_state.py', 'scripts/merge_seen_jobs.py', 'scripts/commit_state.sh', '.github/workflows/job_monitor.yml']
 
 permissions: {}
 

@@ -582,3 +582,14 @@ MONITOR_STRINGS = {
         "delivery_failed": "No se pudieron enviar {count} vacantes. No se marcaron como vistas.",
     },
 }
+
+
+CAREER_DISCOVERY_LABELS = {
+    "en-US": ("Company discovery", "Promoted to ATS", "Promoted to JSON-LD", "Paused for one week", "None"),
+    "pt-BR": (
+        "Descoberta de empresas", "Adicionadas a ATS", "Adicionadas via JSON-LD", "Pausadas por uma semana", "Nenhuma",
+    ),
+    "es-MX": (
+        "Descubrimiento de empresas", "Añadidas a ATS", "Añadidas vía JSON-LD", "En pausa por una semana", "Ninguna",
+    ),
+}

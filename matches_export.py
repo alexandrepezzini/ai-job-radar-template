@@ -58,11 +58,18 @@ class MatchesSnapshot(TypedDict):
     matches: list[Match]
 
 
+class DiscoverySummary(TypedDict):
+    ats: list[str]
+    json_ld: list[str]
+    paused: list[str]
+
+
 class AuditSnapshot(TypedDict):
     schema_version: Literal[1]
     generated_at: str
     source_health: list[SourceRow]
     skill_candidates: list[SkillRow]
+    discovery: NotRequired[DiscoverySummary]
 
 
 def export_enabled(local_opt_in: bool) -> bool:
@@ -185,6 +192,27 @@ def _source_row(raw: Mapping[str, object]) -> SourceRow:
         "fetched_count": fetched, "matched_count": matched}
 
 
+def _company_rows(value: object, limit: int) -> list[str]:
+    if not isinstance(value, list) or len(value) > limit:
+        raise ValueError("Invalid discovery summary")
+    names: list[str] = []
+    for entry in value:
+        name = _text(entry, 128)
+        if not name or name != entry:
+            raise ValueError("Invalid discovery company")
+        names.append(name)
+    return names
+
+
+def _discovery_summary(value: object) -> DiscoverySummary:
+    if not isinstance(value, dict) or set(value) != {"ats", "json_ld", "paused"}:
+        raise ValueError("Invalid discovery summary")
+    ats, direct = _company_rows(value["ats"], 8), _company_rows(value["json_ld"], 8)
+    if len(ats) + len(direct) > 8:
+        raise ValueError("Discovery summary exceeds weekly promotion budget")
+    return DiscoverySummary(ats=ats, json_ld=direct, paused=_company_rows(value["paused"], 150))
+
+
 @overload
 def read_snapshot(path: Path, kind: Literal["matches"]) -> MatchesSnapshot: ...
 
@@ -216,7 +244,8 @@ def read_snapshot(path: Path, kind: MatchKind) -> MatchesSnapshot | AuditSnapsho
             ids.add(match["id"])
             matches.append(match)
         return {"schema_version": 1, "generated_at": when, "matches": matches}
-    if kind == "audit" and set(data) == {"schema_version", "generated_at", "source_health", "skill_candidates"}:
+    audit_fields = {"schema_version", "generated_at", "source_health", "skill_candidates"}
+    if kind == "audit" and set(data) in (audit_fields, audit_fields | {"discovery"}):
         sources: list[SourceRow] = []
         for row in _objects(data["source_health"], 100):
             source = _source_row(row)
@@ -230,7 +259,12 @@ def read_snapshot(path: Path, kind: MatchKind) -> MatchesSnapshot | AuditSnapsho
             if skill is None or skill != row:
                 raise ValueError("Invalid skill row")
             skills.append(skill)
-        return {"schema_version": 1, "generated_at": when, "source_health": sources, "skill_candidates": skills}
+        audit: AuditSnapshot = {
+            "schema_version": 1, "generated_at": when, "source_health": sources, "skill_candidates": skills,
+        }
+        if "discovery" in data:
+            audit["discovery"] = _discovery_summary(data["discovery"])
+        return audit
     raise ValueError("Unexpected snapshot fields")
 
 
@@ -267,10 +301,16 @@ def write_matches(path: Path, candidates: Iterable[Mapping[str, object]], *, now
     _atomic_write(path, {"schema_version": 1, "generated_at": when, "matches": recent[:MAX_MATCHES]})
 
 
-def write_audit(path: Path, sources: list[SourceRow], skills: list[SkillRow], *, now: datetime) -> None:
-    _atomic_write(path, {
+def write_audit(
+    path: Path, sources: list[SourceRow], skills: list[SkillRow], *, now: datetime,
+    discovery: DiscoverySummary | None = None,
+) -> None:
+    snapshot: AuditSnapshot = {
         "schema_version": 1, "generated_at": _utc(now), "source_health": sources, "skill_candidates": skills,
-    })
+    }
+    if discovery is not None:
+        snapshot["discovery"] = _discovery_summary(discovery)
+    _atomic_write(path, snapshot)
 
 
 def _main() -> None:
