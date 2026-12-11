@@ -9,7 +9,8 @@ from tempfile import NamedTemporaryFile
 
 STATE_PATH = Path("state/glassdoor_registry.json")
 MAX_ENTRIES = 500
-_MAX_BYTES = 300_000
+_MAX_URL_LENGTH = 512
+_MAX_BYTES = MAX_ENTRIES * (2 * _MAX_URL_LENGTH + 16) + 3
 
 # Confirmed against the official company profile title and employer ID on 2026-12-10.
 VERIFIED_GLASSDOOR_URLS: dict[str, str] = {
@@ -33,7 +34,7 @@ _SUFFIX = re.compile(r"[,]? (?:inc\.?|llc|ltd\.?|corp\.?|s\.?a\.?|ltda\.?)$", re
 
 def safe_glassdoor_url(value: object) -> str | None:
     """Accept only the canonical HTTPS employer-overview URL shape on official hosts."""
-    return value if isinstance(value, str) and len(value) <= 512 and _OVERVIEW.fullmatch(value) else None
+    return value if isinstance(value, str) and len(value) <= _MAX_URL_LENGTH and _OVERVIEW.fullmatch(value) else None
 
 
 def normalize_company_name(company: str) -> str:

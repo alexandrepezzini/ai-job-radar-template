@@ -26,8 +26,12 @@ class GlassdoorTests(unittest.TestCase):
     def test_registry_atomic_and_bounded(self) -> None:
         from glassdoor_registry import record_verified_glassdoor_urls
 
-        entries = {f"Company {n}": f"https://glassdoor.com/Overview/Working-at-Company-{n}-EI_IE123.11,20.htm"
-                   for n in range(501)}
+        long_name = "A" * 390
+        entries = {
+            f"Company {long_name} {n}": f"https://glassdoor.com/Overview/Working-at-Company-{long_name}-{n}"
+            "-EI_IE123.11,20.htm"
+            for n in range(501)
+        }
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'state' / 'glassdoor_registry.json'
             with patch("glassdoor_registry.os.replace", side_effect=OSError("fixture failure")):
