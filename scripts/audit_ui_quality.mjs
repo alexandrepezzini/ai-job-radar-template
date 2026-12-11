@@ -23,7 +23,7 @@ const wizardPanels = ['step-1', 'step-2', 'step-3'];
 const paths = [
   'index.html', 'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
   'ats-optimizer.html', 'ats-optimizer.mjs',
-  'status-banner.css', 'status-banner.mjs',
+  'status-banner.css', 'status-banner.mjs', 'nav-shell.css', 'nav-shell.mjs',
   'profile.mjs', 'profile-data.mjs', 'profile-gemini.mjs', 'profile-publication.mjs', 'profile-suggestions.mjs',
   'github-provisioning.mjs', 'github-publication.mjs', 'github-scan-tracking.mjs', 'seal-secret.mjs',
   'pdf-extract.mjs', 'pdf-extract-worker.mjs',
@@ -197,6 +197,36 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
     stage = 'state verification';
     if (page.url() !== state.url) throw new Error('unexpected navigation');
     await activate(page, state);
+    if (!state.wizardStep) {
+      const toggle = '.nav-shell-toggle';
+      const nav = '#primary-navigation';
+      const navigation = await page.$eval(nav, node => ({
+        visible: node.checkVisibility(),
+        links: [...node.querySelectorAll('a')].map(link => link.getAttribute('href')),
+        current: [...node.querySelectorAll('[aria-current="page"]')].map(link => link.href),
+      }));
+      if (navigation.visible === mobile ||
+          navigation.links.join(',') !== 'index.html,profile.html,jobs.html,ats-optimizer.html' ||
+          navigation.current.length !== 1 || navigation.current[0] !== state.url) {
+        throw new Error('unexpected primary navigation state');
+      }
+      if (mobile) {
+        await page.focus(toggle);
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Tab');
+        if (!await page.$eval(`${nav} a`, link => link === document.activeElement)) {
+          throw new Error('menu links missing from keyboard navigation');
+        }
+        await page.keyboard.press('Escape');
+        if (!await page.$eval(toggle, button => button === document.activeElement &&
+            button.getAttribute('aria-expanded') === 'false' &&
+            !document.getElementById(button.getAttribute('aria-controls')).checkVisibility())) {
+          throw new Error('Escape did not close the menu and restore focus');
+        }
+        await page.keyboard.press('Space');
+        if (!await page.$eval(nav, node => node.checkVisibility())) throw new Error('menu did not reopen');
+      }
+    }
     const size = await page.evaluate(() => [innerWidth, innerHeight, document.documentElement.scrollWidth]);
     if (size[0] !== width || size[1] !== height || size[2] > width) {
       problems.push(`viewport/reflow: expected ${width}x${height} without overflow; inner ${size[0]}x${size[1]}, scrollWidth=${size[2]}`);

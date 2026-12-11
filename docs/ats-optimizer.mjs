@@ -234,10 +234,6 @@ function translate() {
   if (prompt) analyze();
 }
 get('locale')?.addEventListener('change', translate);
-get('theme')?.addEventListener('change', () => {
-  if (get('theme').value) document.documentElement.dataset.theme = get('theme').value;
-  else delete document.documentElement.dataset.theme;
-});
 try {
   const raw = standalone ? sessionStorage.getItem('ats-job-context') : null;
   if (standalone) sessionStorage.removeItem('ats-job-context');

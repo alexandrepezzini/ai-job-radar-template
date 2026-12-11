@@ -210,7 +210,8 @@ class WizardEndToEndTests(NotificationBrowserFixture):
         def serve_viewer_asset(route: "Route") -> None:
             route.fulfill(path=DOCS / urlsplit(route.request.url).path.lstrip("/"))
 
-        for asset in ("jobs.html", "jobs-viewer.mjs", "jobs.css", "status-banner.mjs", "status-banner.css"):
+        for asset in ("jobs.html", "jobs-viewer.mjs", "jobs.css", "status-banner.mjs", "status-banner.css",
+                      "nav-shell.mjs", "nav-shell.css"):
             page.route(f"{ORIGIN}/{asset}", serve_viewer_asset)
         page.locator('#open-private-viewer').click()
         expect(page).to_have_url(f'{ORIGIN}/jobs.html')

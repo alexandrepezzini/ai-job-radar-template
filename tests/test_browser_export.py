@@ -271,10 +271,10 @@ class BrowserExportTests(unittest.TestCase):
         from playwright.sync_api import expect, sync_playwright
 
         expected = {
-            "en-US": ("Edit text", "Highlight redactions", "Browse jobs", "Export metadata removed: 2"),
-            "pt-BR": ("Editar texto", "Destacar dados ocultados", "Explorar vagas",
+            "en-US": ("Edit text", "Highlight redactions", "Jobs & Audit", "Export metadata removed: 2"),
+            "pt-BR": ("Editar texto", "Destacar dados ocultados", "Vagas e auditoria",
                       "Metadados de exportação removidos: 2"),
-            "es-MX": ("Editar texto", "Resaltar datos ocultos", "Explorar empleos",
+            "es-MX": ("Editar texto", "Resaltar datos ocultos", "Empleos y auditoría",
                       "Metadatos de exportación eliminados: 2"),
         }
         axe = (DOCS.parent / "tests/vendor/axe-4.11.1.min.js").read_text()
@@ -297,7 +297,9 @@ class BrowserExportTests(unittest.TestCase):
                         page.goto(f"{ORIGIN}/profile.html")
                         page.locator("#locale").select_option(locale)
                         page.locator("#theme").select_option(theme)
-                        expect(page.get_by_role("link", name=jobs)).to_have_attribute("href", "jobs.html", timeout=1000)
+                        page.locator(".nav-shell-toggle").click()
+                        expect(page.get_by_role("link", name=jobs, exact=True)).to_have_attribute("href", "jobs.html")
+                        page.keyboard.press("Escape")
                         page.locator("#resume").set_input_files({"name": "fixture.txt", "mimeType": "text/plain",
                                                                 "buffer": fixture})
                         page.locator("#growth").set_input_files({"name": "growth.md", "mimeType": "text/markdown",

@@ -14,6 +14,98 @@ from web_setup import SetupServer
 AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
 
 
+NAV_PAGES = ("index.html", "profile.html", "jobs.html", "ats-optimizer.html")
+NAV_COPY = {
+    "en-US": ("Primary", "Menu", "Language", "Theme",
+              ["Setup Guide", "Profile Builder", "Jobs & Audit", "ATS Optimizer"]),
+    "pt-BR": ("Principal", "Menu", "Idioma", "Tema",
+              ["Guia de instalação", "Criador de perfil", "Vagas e auditoria", "Otimizador ATS"]),
+    "es-MX": ("Principal", "Menú", "Idioma", "Tema",
+              ["Guía de instalación", "Creador de perfiles", "Empleos y auditoría", "Optimizador ATS"]),
+}
+
+
+class NavigationMarkupTests(unittest.TestCase):
+    def test_consistent_navigation_and_current_page(self) -> None:
+        from bs4 import BeautifulSoup
+
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        for name in NAV_PAGES:
+            with self.subTest(page=name):
+                page = BeautifulSoup((docs / name).read_text(), "html.parser")
+                header = page.select_one("body > header.nav-shell")
+                if header is None:
+                    self.fail("Missing shared navigation header")
+                links = header.select('nav[aria-label="Primary"] a')
+                self.assertEqual([link["href"] for link in links], list(NAV_PAGES))
+                self.assertEqual([link.get_text(strip=True) for link in links], NAV_COPY["en-US"][4])
+                self.assertEqual([link["href"] for link in links if link.get("aria-current") == "page"], [name])
+                self.assertEqual([label.get_text(strip=True) for label in header.select("label")],
+                                 ["Language", "Theme"])
+                self.assertEqual([option["value"] for option in header.select("#theme option")],
+                                 ["auto", "light", "dark"])
+
+
+@unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
+class NavigationAccessibilityTests(unittest.TestCase):
+    def test_shared_navigation_locales_themes_and_keyboard(self) -> None:
+        from playwright.sync_api import expect, sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        external: list[str] = []
+        axe = AXE_PATH.read_text()
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page(viewport={"width": 375, "height": 812}, service_workers="block")
+            page.route("**/*", lambda route: serve_profile(route, external))
+            for name in NAV_PAGES:
+                page.set_viewport_size({"width": 375, "height": 812})
+                page.goto(f"{ORIGIN}/{name}")
+                page.evaluate(axe)
+                header = page.locator(".nav-shell")
+                toggle = header.get_by_role("button")
+                nav = header.locator("nav")
+                expect(toggle).to_have_attribute("aria-controls", "primary-navigation")
+                if name != NAV_PAGES[0]:
+                    expect(header.locator("#theme")).to_have_value("dark")
+                for locale, (primary, menu, language, theme_label, links) in NAV_COPY.items():
+                    with self.subTest(page=name, locale=locale):
+                        locale_select = header.locator("#locale, #language")
+                        locale_select.select_option(locale)
+                        expect(locale_select).to_have_accessible_name(language)
+                        expect(header.locator("#theme")).to_have_accessible_name(theme_label)
+                        expect(toggle).to_have_accessible_name(menu)
+                        expect(nav).to_have_attribute("aria-label", primary)
+                        expect(nav.locator("a")).to_have_text(links)
+                        expect(nav).to_be_hidden()
+                        expect(toggle).to_have_attribute("aria-expanded", "false")
+                        toggle.press("Enter")
+                        expect(toggle).to_have_attribute("aria-expanded", "true")
+                        page.keyboard.press("Tab")
+                        expect(nav.locator("a").first).to_be_focused()
+                        for theme in ("light", "dark"):
+                            header.locator("#theme").select_option(theme)
+                            expect(page.locator("html")).to_have_attribute("data-theme", theme)
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+                            self.assertTrue(header.evaluate("""node =>
+                                [...node.querySelectorAll('a, button, select')].every(control =>
+                                    Math.min(control.offsetWidth, control.offsetHeight) >= 24) &&
+                                parseFloat(getComputedStyle(node.querySelector('nav')).gap) >= 8
+                            """))
+                            self.assertEqual(header.evaluate("""async node => (await axe.run(node, {
+                                runOnly: ['color-contrast']
+                            })).violations.map(v => v.id)"""), [])
+                        nav.locator("a").first.press("Escape")
+                        expect(nav).to_be_hidden()
+                        expect(toggle).to_have_attribute("aria-expanded", "false")
+                        expect(toggle).to_be_focused()
+                page.set_viewport_size({"width": 768, "height": 812})
+                expect(toggle).to_be_hidden()
+                self.assertTrue(all(link.is_visible() for link in nav.locator("a").all()))
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+        self.assertEqual(external, [])
+
+
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class ProfileReviewAccessibilityTests(unittest.TestCase):
     def test_stepper_keyboard_navigation_and_mobile_accessibility(self) -> None:
@@ -665,6 +757,8 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             "/ats-optimizer.mjs": "text/javascript",
             "/profile.css": "text/css",
             "/status-banner.css": "text/css",
+            "/nav-shell.css": "text/css",
+            "/nav-shell.mjs": "text/javascript",
             "/profile-data.mjs": "text/javascript",
             "/profile-suggestions.mjs": "text/javascript",
             "/pdf-extract.mjs": "text/javascript",
@@ -724,7 +818,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             page.evaluate(AXE_PATH.read_text())
             for locale in ("en-US", "pt-BR", "es-MX"):
                 page.locator("#locale").select_option(locale)
-                for theme in ("", "light", "dark"):
+                for theme in ("auto", "light", "dark"):
                     with self.subTest(locale=locale, theme=theme):
                         page.locator("#theme").select_option(theme)
                         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))

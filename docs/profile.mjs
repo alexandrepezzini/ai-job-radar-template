@@ -15,7 +15,6 @@ const interfaceCopy = {
   'en-US': {
     suggestTitles: 'Suggest more job titles', addTitle: 'Add', noTitleSuggestions: 'No new titles for these skills and roles.',
     eyebrow: 'AI Job Radar / Profile builder',
-    theme: 'Theme', themeAuto: 'Auto (system)', themeLight: 'Light', themeDark: 'Dark',
     privacy: 'Original documents are processed locally in this tab. The optional Gemini draft sends only the excerpt you review and approve. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.',
     filePrompt: 'Choose or drop a file', noFile: 'No file selected', singleFile: 'Drop one file at a time in each box.',
     documentsBadge: 'Text extracted', reviewBadge: 'Review confirmed', exportBadge: 'Ready to download',
@@ -28,7 +27,6 @@ const interfaceCopy = {
   'pt-BR': {
     suggestTitles: 'Sugerir mais cargos', addTitle: 'Adicionar', noTitleSuggestions: 'Nenhum cargo novo para estas competências e funções.',
     eyebrow: 'AI Job Radar / Criação de perfil',
-    theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Escuro',
     privacy: 'Os documentos originais são processados localmente nesta aba. O rascunho opcional do Gemini envia somente o trecho que você revisar e autorizar. Você pode baixar os arquivos revisados sem enviá-los. A publicação dos arquivos revisados em um repositório privado do GitHub é opcional e exige seu consentimento. Ocultar dados não é anonimizar.',
     filePrompt: 'Escolha ou solte um arquivo', noFile: 'Nenhum arquivo selecionado', singleFile: 'Solte apenas um arquivo de cada vez em cada caixa.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisão confirmada', exportBadge: 'Pronto para baixar',
@@ -41,7 +39,6 @@ const interfaceCopy = {
   'es-MX': {
     suggestTitles: 'Sugerir más puestos', addTitle: 'Añadir', noTitleSuggestions: 'No hay puestos nuevos para estas habilidades y funciones.',
     eyebrow: 'AI Job Radar / Creación de perfil',
-    theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Oscuro',
     privacy: 'Los documentos originales se procesan localmente en esta pestaña. El borrador opcional de Gemini solo envía el fragmento que revises y autorices. Puedes descargar los archivos revisados sin subirlos. Publicarlos en un repositorio privado de GitHub es opcional y requiere tu consentimiento. Ocultar datos no es anonimizar.',
     filePrompt: 'Elige o suelta un archivo', noFile: 'No se seleccionó ningún archivo', singleFile: 'Suelta un solo archivo a la vez en cada recuadro.',
     documentsBadge: 'Texto extraído', reviewBadge: 'Revisión confirmada', exportBadge: 'Listo para descargar',
@@ -55,7 +52,7 @@ const interfaceCopy = {
 
 const strings = {
   'en-US': {
-    back: 'Back to the setup guide', language: 'Language', title: 'Prepare your AI Job Radar profile',
+    title: 'Prepare your AI Job Radar profile',
     privacy: 'Original documents stay in this tab. You can download the reviewed files or explicitly publish them to your private GitHub repository. This page does not use Gemini. Redaction is not anonymization.',
     documents: '1. Choose documents', limits: 'PDF, Markdown, or plain text, up to 5 MiB each. PDF extraction reads up to 15 résumé pages or 40 Growth pages. Scanned PDFs without selectable text need a text version.',
     resume: 'Résumé (required)', growth: 'Growth document (optional)', extract: 'Extract and redact',
@@ -79,7 +76,7 @@ const strings = {
     downloaded: 'The browser was asked to download the reviewed file.',
   },
   'pt-BR': {
-    back: 'Voltar ao guia de instalação', language: 'Idioma', title: 'Prepare seu perfil do AI Job Radar',
+    title: 'Prepare seu perfil do AI Job Radar',
     privacy: 'Os documentos originais ficam nesta aba. Você pode baixar os arquivos revisados ou optar por publicá-los no seu repositório privado do GitHub. Esta página não usa o Gemini. Ocultar dados não é anonimizar.',
     documents: '1. Escolha os documentos', limits: 'PDF, Markdown ou texto simples, até 5 MiB cada. A extração lê até 15 páginas do currículo ou 40 do Growth. PDFs digitalizados sem texto selecionável precisam de uma versão em texto.',
     resume: 'Currículo (obrigatório)', growth: 'Documento de Growth (opcional)', extract: 'Extrair texto e ocultar dados',
@@ -103,7 +100,7 @@ const strings = {
     downloaded: 'O download do arquivo revisado foi solicitado ao navegador.',
   },
   'es-MX': {
-    back: 'Volver a la guía de instalación', language: 'Idioma', title: 'Prepara tu perfil de AI Job Radar',
+    title: 'Prepara tu perfil de AI Job Radar',
     privacy: 'Los documentos originales permanecen en esta pestaña. Puedes descargar los archivos revisados o elegir publicarlos en tu repositorio privado de GitHub. Esta página no usa Gemini. Ocultar datos no es anonimizar.',
     documents: '1. Elige los documentos', limits: 'PDF, Markdown o texto simple, hasta 5 MiB cada uno. Se leen hasta 15 páginas del CV o 40 de Growth. Los PDF escaneados sin texto seleccionable requieren una versión de texto.',
     resume: 'CV (obligatorio)', growth: 'Documento de Growth (opcional)', extract: 'Extraer texto y ocultar datos',
@@ -176,17 +173,17 @@ const scheduleCopy = {
 };
 const reviewCopy = {
   'en-US': {
-    browseJobs: 'Browse jobs', editReview: 'Edit text', highlightRedactions: 'Highlight redactions',
+    editReview: 'Edit text', highlightRedactions: 'Highlight redactions',
     reviewViews: 'Review text views', highlightHelp: 'The preview highlights redaction markers only. Check both views for sensitive details that may remain.',
     highlightEmpty: 'No text to preview.', metadataCount: 'Export metadata removed', redactionCount: 'Redaction markers', charCount: 'Characters',
   },
   'pt-BR': {
-    browseJobs: 'Explorar vagas', editReview: 'Editar texto', highlightRedactions: 'Destacar dados ocultados',
+    editReview: 'Editar texto', highlightRedactions: 'Destacar dados ocultados',
     reviewViews: 'Modos de revisão do texto', highlightHelp: 'A prévia destaca apenas os marcadores de dados ocultados. Confira nos dois modos se ainda há dados sensíveis.',
     highlightEmpty: 'Nenhum texto para visualizar.', metadataCount: 'Metadados de exportação removidos', redactionCount: 'Marcadores de dados ocultados', charCount: 'Caracteres',
   },
   'es-MX': {
-    browseJobs: 'Explorar empleos', editReview: 'Editar texto', highlightRedactions: 'Resaltar datos ocultos',
+    editReview: 'Editar texto', highlightRedactions: 'Resaltar datos ocultos',
     reviewViews: 'Vistas de revisión del texto', highlightHelp: 'La vista previa solo resalta los marcadores de datos ocultos. Revisa ambas vistas por si aún quedan datos sensibles.',
     highlightEmpty: 'No hay texto para mostrar.', metadataCount: 'Metadatos de exportación eliminados', redactionCount: 'Marcadores de datos ocultos', charCount: 'Caracteres',
   },
@@ -676,25 +673,6 @@ function resetReview() {
 }
 
 // Keep the same preference key and values as the standalone setup guide.
-const themeKey = 'ai_job_radar_theme';
-const themes = ['auto', 'light', 'dark'];
-const themeSelect = get('theme');
-function applyTheme(value) {
-  const theme = themes.includes(value) ? value : 'auto';
-  themeSelect.value = theme;
-  if (theme === 'auto') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
-  return theme;
-}
-let savedTheme;
-try { savedTheme = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
-applyTheme(savedTheme);
-themeSelect.addEventListener('change', () => {
-  const theme = applyTheme(themeSelect.value);
-  try { localStorage.setItem(themeKey, theme); } catch { /* Keep the current page override. */ }
-});
-get('theme-control').hidden = false;
-
 const preference = navigator.language.toLowerCase();
 get('locale').value = preference.startsWith('pt') ? 'pt-BR' : preference.startsWith('es') ? 'es-MX' : 'en-US';
 get('locale').addEventListener('change', () => { resetReview(); render(); });

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-US">
+<html lang="en-US" data-nav-theme="page">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -137,21 +137,38 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
   button[aria-selected="true"] { border: 2px solid Highlight; text-decoration: underline; }
 }
 </style>
+<link rel="stylesheet" href="nav-shell.css">
 </head>
 <body>
-<main>
-  <div class="locale-bar">
-    <div class="preference"><label for="locale" data-t="language">Language</label>
-      <select id="locale"><option value="en-US">English (US)</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="es-MX" lang="es-MX">Español (México)</option></select>
+<header class="nav-shell">
+  <a class="nav-shell-brand" href="index.html">AI Job Radar</a>
+  <button class="nav-shell-toggle" type="button" aria-expanded="false" aria-controls="primary-navigation" hidden>Menu</button>
+  <nav id="primary-navigation" aria-label="Primary">
+    <a href="index.html" aria-current="page">Setup Guide</a>
+    <a href="profile.html">Profile Builder</a>
+    <a href="jobs.html">Jobs &amp; Audit</a>
+    <a href="ats-optimizer.html">ATS Optimizer</a>
+  </nav>
+  <div class="nav-shell-preferences">
+    <div>
+      <label for="locale">Language</label>
+      <select id="locale">
+        <option value="en-US" lang="en-US">English (US)</option>
+        <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+        <option value="es-MX" lang="es-MX">Español (México)</option>
+      </select>
     </div>
-    <div class="preference" id="theme-control" hidden><label for="theme" data-t="theme">Theme</label>
+    <div id="theme-control">
+      <label for="theme">Theme</label>
       <select id="theme">
-        <option value="auto" data-t="themeAuto">Auto (system)</option>
-        <option value="light" data-t="themeLight">Light</option>
-        <option value="dark" data-t="themeDark">Dark</option>
+        <option value="auto">Auto</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
       </select>
     </div>
   </div>
+</header>
+<main>
   <header class="hero">
     <div>
       <h1 data-t="title">Set up AI Job Radar</h1>
@@ -423,5 +440,6 @@ byId('copy').addEventListener('click', async () => {
 });
 render();
 </script>
+<script type="module" src="nav-shell.mjs"></script>
 </body>
 </html>
