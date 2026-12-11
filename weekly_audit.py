@@ -25,9 +25,13 @@ from career_pages_registry import (
     new_page, record_outcome, safe_career_url, save_career_pages, weekly_scan_due,
 )
 from core_setup import enforce_private_actions_guard, sanitize_untrusted_text
+from glassdoor_registry import (
+    is_exact_company_glassdoor_url, normalize_company_name, record_verified_glassdoor_urls, resolve_glassdoor_url,
+)
 from i18n import CAREER_DISCOVERY_LABELS
 from matches_export import (
-    AUDIT_PATH, DetailMode, DiscoverySummary, SkillRow, SourceRow, SourceStatus, export_enabled, skill_row, write_audit,
+    AUDIT_PATH, MATCHES_PATH, DetailMode, DiscoverySummary, SkillRow, SourceRow, SourceStatus,
+    export_enabled, read_snapshot, skill_row, write_audit,
 )
 from outbound_https import USER_AGENT, DirectHTTPSClient, OutboundPolicyError, https_target
 from resume_optimizer import (
@@ -271,6 +275,102 @@ def _domain_matches_company(host: str, company: str) -> bool:
     return labels[:-boundary] in ([], ["careers"], ["jobs"]) and (
         company_key(labels[-boundary]) == company_key(company)
     )
+
+
+_GLASSDOOR_SEARCH = DirectHTTPSClient({"www.bing.com"}.__contains__)
+_WEBSITE_FIELD = re.compile(r"\b(?:website|site oficial)\s*:\s*([^\s,;|]+)", re.I)
+_EMPLOYER_ID = re.compile(r"-EI_IE([0-9]+)\.")
+_SHARED_JOB_HOSTS = ("greenhouse.io", "lever.co", "ashbyhq.com", "smartrecruiters.com",
+                     "myworkdayjobs.com", "gupy.io", "linkedin.com", "glassdoor.com", "glassdoor.com.br")
+
+
+def discover_glassdoor_urls(companies: Mapping[str, set[str]]) -> dict[str, str]:
+    """Accept one unambiguous Glassdoor employer ID corroborated by an explicit website field."""
+    verified: dict[str, str] = {}
+    candidates = (
+        (company, next(iter(domains))) for company, domains in companies.items()
+        if len(domains) == 1 and _company_name(company) and resolve_glassdoor_url(company) is None
+    )
+    for company, domain in islice(candidates, 10):
+        query = f'site:glassdoor.com OR site:glassdoor.com.br "{company}" "{domain}" overview website'
+        url = "https://www.bing.com/search?" + urlencode({"format": "rss", "q": query, "count": 10})
+        try:
+            response = _GLASSDOOR_SEARCH.get(url, timeout=4, allow_redirects=False)
+        except (RequestException, OutboundPolicyError):
+            continue
+        if response.status_code != 200:
+            continue
+        ids: set[str] = set()
+        described: dict[str, set[str]] = {}
+        for item in islice(_BING_ITEM.finditer(response.text[:128_000]), 10):
+            link = _BING_FIELDS["link"].search(item[1])
+            if link is None:
+                continue
+            overview = unescape(link[1]).strip()
+            if overview.startswith("https://www.glassdoor."):
+                overview = "https://" + overview.removeprefix("https://www.")
+            if not is_exact_company_glassdoor_url(company, overview):
+                continue
+            identity = _EMPLOYER_ID.search(overview)
+            if identity is not None:
+                ids.add(identity[1])
+            description = re.search(r"<description>(.*?)</description>", item[1], re.I | re.S)
+            if description:
+                snippet = BeautifulSoup(unescape(description[1]), "html.parser").get_text()
+                for website in _WEBSITE_FIELD.findall(snippet):
+                    website = website.rstrip(".")
+                    try:
+                        _, host, _ = https_target(website if "://" in website else "https://" + website)
+                    except OutboundPolicyError:
+                        continue
+                    described.setdefault(overview, set()).add(host.removeprefix("www."))
+        if len(ids) == 1 and {host for hosts in described.values() for host in hosts} == {domain}:
+            verified[company] = min(link for link, hosts in described.items() if hosts)
+    return verified
+
+
+def _update_glassdoor_registry(jobs: Iterable[Mapping[str, object]], now: datetime) -> None:
+    companies: dict[str, set[str]] = defaultdict(set)
+
+    def observe(company: object, url: object) -> None:
+        name = _company_name(company)
+        if name is None or not isinstance(url, str) or len(url) > 2048:
+            return
+        try:
+            _, host, _ = https_target(url)
+        except OutboundPolicyError:
+            return
+        if not _domain_matches_company(host, name) or any(
+            host == shared or host.endswith("." + shared) for shared in _SHARED_JOB_HOSTS
+        ):
+            return
+        domain = host.removeprefix("www.").removeprefix("careers.").removeprefix("jobs.")
+        companies[normalize_company_name(name)].add(domain)
+
+    boards = _known_ats_boards()
+    for job in jobs:
+        source, board = job.get("source"), job.get("posting_board")
+        if isinstance(source, str) and isinstance(board, str) and board in boards.get(source.lower(), ()):
+            observe(job.get("company"), job.get("url"))
+    for page in load_career_pages():
+        if not is_paused(page, now):
+            observe(page["company"], page["careers_url"])
+    for configured in cfg.DIRECT_CAREER_URLS:
+        observe(configured.get("company"), configured.get("url"))
+
+    try:
+        recent = read_snapshot(MATCHES_PATH, "matches")["matches"]
+    except (OSError, ValueError):
+        recent = []
+    keys = dict.fromkeys([*(normalize_company_name(match["company"]) for match in recent), *sorted(companies)])
+    try:
+        added = record_verified_glassdoor_urls(
+            discover_glassdoor_urls({name: companies[name] for name in keys if name in companies}),
+        )
+    except (OSError, ValueError):
+        logger.warning("Glassdoor registry update unavailable")
+    else:
+        logger.info("Glassdoor registry entries added: %d", added)
 
 
 def _find_career_page(company: str) -> str | None:
@@ -1097,6 +1197,7 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     )
     if export_enabled(export_local):
         _export_audit(health, sources, skill_candidates, now=run_time, discovery=discovery)
+    _update_glassdoor_registry(raw_jobs, run_time)
     auto_added = discovery["ats"]
     md_lines[health_start:health_end] = _source_health_table(health)
     language = profile.get("language")

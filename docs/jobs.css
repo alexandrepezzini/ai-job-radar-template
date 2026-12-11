@@ -53,5 +53,13 @@ fieldset { margin: 0; padding: .75rem; border: 1px solid var(--border); border-r
 .results { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
 .results > li { padding: .75rem; border: 1px solid var(--border); border-radius: .45rem; }
 .results p { margin-block: .25rem; }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: .75rem; }
+.card-actions > a {
+  display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 24px; max-width: 100%;
+  padding: .35rem .65rem; border: 1px solid var(--border); border-radius: .45rem;
+}
+.card-actions > a:first-child {
+  color: var(--surface); background: var(--accent); border-color: var(--accent); font-weight: 700;
+}
 #audit-results > section + section { margin-block-start: 1rem; }
 [id$='-status']:empty, .results:empty { margin: 0; }

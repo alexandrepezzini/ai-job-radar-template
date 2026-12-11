@@ -370,7 +370,13 @@ def read_snapshot(path: Path, kind: MatchKind) -> MatchesSnapshot | AuditSnapsho
         ids: set[str] = set()
         for row in _objects(data["matches"], MAX_MATCHES):
             match = _match(row, when)
-            if match is None or match["id"] in ids or row != match:
+            if match is None or match["id"] in ids:
+                raise ValueError("Invalid match row")
+            # An audit can add a review link after this row was written.
+            expected = dict(match)
+            if "glassdoor_url" not in row:
+                expected.pop("glassdoor_url", None)
+            if row != expected:
                 raise ValueError("Invalid match row")
             ids.add(match["id"])
             matches.append(match)

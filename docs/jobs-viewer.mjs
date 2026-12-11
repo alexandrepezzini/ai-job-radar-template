@@ -7,7 +7,7 @@ const DAY = 86_400_000;
 // UI strings only. Source names, diagnostics and job descriptions are artifact data.
 const strings = {
   'en-US': {
-    atsOptimizer: 'ATS Résumé Optimizer', tailorAts: 'Tailor résumé for ATS',
+    atsOptimizer: 'ATS Résumé Optimizer', tailorAts: 'Tailor résumé for ATS', apply: 'Apply / View job',
     title: 'AI Job Radar: Private viewer', setupBack: 'Back to the setup guide',
     partialResults: 'Some private results could not be loaded. See the Jobs and Audit tabs for details.', partialSources: 'Some sources returned partial results or were unavailable.',
     language: 'Language', theme: 'Appearance', auto: 'Auto', light: 'Light', dark: 'Dark',
@@ -43,7 +43,7 @@ const strings = {
     skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', glassdoor: 'Company reviews (Glassdoor)', connections: 'LinkedIn connections',
   },
   'pt-BR': {
-    atsOptimizer: 'Otimizador de Currículo ATS', tailorAts: 'Adaptar currículo para ATS',
+    atsOptimizer: 'Otimizador de Currículo ATS', tailorAts: 'Adaptar currículo para ATS', apply: 'Candidatar-se / Ver vaga',
     title: 'AI Job Radar: Visualizador privado', setupBack: 'Voltar ao guia de instalação',
     partialResults: 'Não foi possível carregar todos os resultados privados. Veja os detalhes nas abas Vagas e Auditoria.', partialSources: 'Algumas fontes retornaram resultados parciais ou estavam indisponíveis.',
     language: 'Idioma', theme: 'Aparência', auto: 'Automático', light: 'Claro', dark: 'Escuro',
@@ -79,7 +79,7 @@ const strings = {
     skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', glassdoor: 'Avaliações da empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
   },
   'es-MX': {
-    atsOptimizer: 'Optimizador de Currículum ATS', tailorAts: 'Adaptar currículum para ATS',
+    atsOptimizer: 'Optimizador de Currículum ATS', tailorAts: 'Adaptar currículum para ATS', apply: 'Postularse / Ver vacante',
     title: 'AI Job Radar: Visor privado', setupBack: 'Volver a la guía de instalación',
     partialResults: 'No se pudieron cargar todos los resultados privados. Consulta las pestañas Vacantes y Auditoría para ver los detalles.', partialSources: 'Algunas fuentes devolvieron resultados parciales o no estaban disponibles.',
     language: 'Idioma', theme: 'Apariencia', auto: 'Automático', light: 'Claro', dark: 'Oscuro',
@@ -190,12 +190,15 @@ const glassdoorEmployers = new Map(Object.entries({
 }));
 function glassdoorURL(value, company) {
   if (typeof value !== 'string' || value.length > 512) return null;
-  const path = /^https:\/\/glassdoor\.(?:com|com\.br)\/(?:Overview\/Working-at|Vis%C3%A3o-geral\/Trabalhar-na)-[A-Za-z0-9-]+-EI_IE([1-9][0-9]*)\.[0-9]+,[0-9]+\.htm/u;
+  const path = /^https:\/\/glassdoor\.(?:com|com\.br)\/(?:Overview\/Working-at|Vis%C3%A3o-geral\/Trabalhar-na)-([A-Za-z0-9-]+)-EI_IE([1-9][0-9]*)\.[0-9]+,[0-9]+\.htm/u;
   const match = path.exec(value);
-  const name = company.toLowerCase().trim().replace(/\s+/gu, ' ');
-  const id = glassdoorEmployers.get(name) ??
-    glassdoorEmployers.get(name.replace(/,? (?:inc\.?|llc|ltd\.?|corp\.?|s\.?a\.?|ltda\.?)$/u, ''));
-  return match?.[0] === value && match[1] === id ? value : null;
+  if (match?.[0] !== value) return null;
+  const normalized = name => name.toLowerCase().replace(/-+/gu, ' ').trim().replace(/\s+/gu, ' ')
+    .replace(/,? (?:inc\.?|llc|ltd\.?|corp\.?|s\.?a\.?|ltda\.?)$/u, '');
+  const name = normalized(company);
+  const id = glassdoorEmployers.get(name);
+  // Unknown employers come from the private snapshot; also check their canonical slug here.
+  return name && name === normalized(match[1]) && (!id || match[2] === id) ? value : null;
 }
 
 function count(value) {
@@ -449,11 +452,9 @@ function renderJobs() {
       referrals.textContent = `${t('connections')} (${number.format(job.connectionCount)}): ${job.connectionNames.join(', ')}`;
       card.append(referrals);
     }
-    if (job.glassdoor) {
-      const reviews = make('p');
-      appendLink(reviews, t('glassdoor'), job.glassdoor);
-      card.append(reviews);
-    }
+    const actions = make('div');
+    actions.className = 'card-actions';
+    appendLink(actions, t('apply'), job.url);
     const tailor = make('button', t('tailorAts'));
     tailor.type = 'button';
     tailor.addEventListener('click', () => {
@@ -465,7 +466,9 @@ function renderJobs() {
       }
       window.location.assign('ats-optimizer.html');
     });
-    card.append(tailor);
+    actions.append(tailor);
+    if (job.glassdoor) appendLink(actions, t('glassdoor'), job.glassdoor);
+    card.append(actions);
     fragment.append(card);
   }
   result.append(fragment);

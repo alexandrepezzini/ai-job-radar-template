@@ -171,6 +171,38 @@ class JobsViewerBrowserTests(unittest.TestCase):
             expect(links).to_have_attribute('rel', 'noopener noreferrer')
             expect(links).to_have_attribute('target', '_blank')
 
+    def test_card_actions_use_discovered_reviews_and_localized_apply(self) -> None:
+        from playwright.sync_api import expect
+
+        now = datetime.now(UTC)
+        review = 'https://glassdoor.com/Overview/Working-at-BeyondTrust-EI_IE1234.11,22.htm'
+        self.jobs['matches'] = [
+            {**self.job('Role', 'BeyondTrust', 80, now), 'glassdoor_url': review},
+            {**self.job('Other role', 'BeyondTrust Consulting', 80, now), 'glassdoor_url': review},
+        ]
+        self.load()
+        self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text())
+        for locale, label in (('en-US', 'Apply / View job'), ('pt-BR', 'Candidatar-se / Ver vaga'),
+                              ('es-MX', 'Postularse / Ver vacante')):
+            self.page.locator('#language').select_option(locale)
+            for theme in ('light', 'dark'):
+                with self.subTest(locale=locale, theme=theme):
+                    self.page.locator('#theme').select_option(theme)
+                    actions = self.page.locator('.card-actions')
+                    expect(actions).to_have_count(2)
+                    expect(actions.first.locator(':scope > *')).to_have_count(3)
+                    expect(actions.last.locator(':scope > *')).to_have_count(2)
+                    apply = actions.first.get_by_role('link', name=label)
+                    expect(apply).to_have_attribute('href', 'https://jobs.example.invalid/role')
+                    expect(apply).to_have_attribute('target', '_blank')
+                    expect(apply).to_have_attribute('rel', 'noopener noreferrer')
+                    self.assertEqual(actions.first.evaluate("node => getComputedStyle(node).gap"), '8px')
+                    for control in actions.first.locator(':scope > *').all():
+                        self.assertTrue(control.evaluate("node => Math.min(node.offsetWidth, node.offsetHeight) >= 24"))
+                    self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+                    self.assertEqual(actions.first.evaluate("""async node => (await axe.run(node)).violations
+                        .map(item => item.id)"""), [])
+
     def test_handoff_prefills_repository_without_loading_or_retaining_token(self) -> None:
         from playwright.sync_api import expect
 
