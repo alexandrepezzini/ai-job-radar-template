@@ -2,7 +2,22 @@
 
 ## Unreleased
 
-## v3.1.0 (pending publication)
+## v3.2.0 (planned for 2026-12-11 UTC, pending publication)
+
+### Added
+
+- [#72](https://github.com/alexandrepezzini/ai-job-radar-template/pull/72) adds opt-in local private mode in `scripts/configure_private_mode.py`. Unredacted résumés carry a local-only marker that blocks Gemini use until they are redacted again. Named LinkedIn connections are optional in local alerts and private job cards.
+- [#73](https://github.com/alexandrepezzini/ai-job-radar-template/pull/73) adds evidence-grounded ATS tailoring through the browser optimizer, private job cards, the local wizard, and `resume_optimizer.py`. Keyword gaps stay separate from résumé evidence.
+- [#74](https://github.com/alexandrepezzini/ai-job-radar-template/pull/74) adds in-memory scan diagnostics for the posting funnel, mandatory rejections, demanded skills, and skill gaps. The monitor publishes aggregate counts and labels in the private snapshot and Actions step summary.
+- [#77](https://github.com/alexandrepezzini/ai-job-radar-template/pull/77) adds **Apply / View job** to private job cards and bounded Glassdoor discovery to the weekly audit. A candidate review URL requires an exact employer slug and matching website evidence before it can appear in alerts or the viewer.
+
+### Changed
+
+- [#74](https://github.com/alexandrepezzini/ai-job-radar-template/pull/74) schedules the enabled Sunday audit at 11:30 UTC, 47 minutes before the monitor. First scan dispatches the monitor directly.
+- [#75](https://github.com/alexandrepezzini/ai-job-radar-template/pull/75) passes the active setup token to the private viewer through a one-time same-tab handoff. The viewer deletes the storage entry on startup and waits for the user to select **Load**.
+- [#76](https://github.com/alexandrepezzini/ai-job-radar-template/pull/76) unifies résumé drafting and ATS checks in the browser’s Step 2 studio with one Gemini key. The browser and local wizard suggest adjacent titles offline, and the browser can request Gemini suggestions after explicit consent. The setup guide groups the ATS optimizer with the other online tools.
+
+## v3.1.0 (published 2026-12-11 UTC)
 
 - Expanded the LinkedIn Connections export instructions and added optional Glassdoor company review links in alerts and the private reader. Links are limited to verified employer entries; unmatched companies show no link.
 
