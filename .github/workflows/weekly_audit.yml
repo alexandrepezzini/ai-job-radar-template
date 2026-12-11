@@ -49,4 +49,4 @@ jobs:
         run: |
           scripts/commit_state.sh 'docs: update weekly funnel audit results' \
             weekly_audit_report.md state/ats_registry.json state/discovered_career_pages.json \
-            state/pending_roles.json data/latest_audit.json
+            state/pending_roles.json state/glassdoor_registry.json data/latest_audit.json
