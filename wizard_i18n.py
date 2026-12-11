@@ -19,6 +19,8 @@ SCHEDULE_FREQUENCY_NAMES = {
 
 # Keep each row together so that additions cannot omit one of the supported locales.
 _COPY = {
+    "suggest_titles": ("Suggest more job titles", "Sugerir mais cargos", "Sugerir más puestos"),
+    "add_role_title": ("Add", "Adicionar", "Añadir"),
     "review_uploads": (
         "Review redacted uploads", "Revisar arquivos com dados removidos", "Revisar archivos con datos ocultos",
     ),

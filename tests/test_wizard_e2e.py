@@ -33,6 +33,7 @@ CSV = (
 class WizardEndToEndTests(NotificationBrowserFixture):
     def setUp(self) -> None:
         self.gemini_bodies: list[str] = []
+        self.gemini_answer = DRAFT
         super().setUp()
 
     def route(self, route: "Route") -> None:
@@ -56,11 +57,57 @@ class WizardEndToEndTests(NotificationBrowserFixture):
             if request.method == "POST" and url.path == f"/v1beta/models/{MODEL}:generateContent" and not url.query:
                 self.gemini_bodies.append(request.post_data or "")
                 route.fulfill(headers=headers, json={
-                    "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": DRAFT}]}}],
+                    "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": self.gemini_answer}]}}],
                 })
                 return
         self.unexpected.append((request.method, url.path))
         route.abort()
+
+    def test_step_two_studio_and_suggestions_share_review_and_key(self) -> None:
+        from playwright.sync_api import expect
+
+        page = self.page
+        self.extract_resume()
+        titles = page.locator("#titles")
+        titles.fill("DevOps Engineer")
+        page.locator("#skills").fill("kubernetes=2\nperson@example.invalid=0")
+        page.locator("#review").fill("Experience\n2022–2024\n- Used SQL\n- Used Python")
+        page.locator("#suggest-titles").click()
+        expect(titles).to_have_value("DevOps Engineer")
+        page.get_by_role("button", name="Add Site Reliability Engineer").click()
+        expect(titles).to_have_value("DevOps Engineer, Site Reliability Engineer")
+        expect(page.get_by_role("button", name="Add Site Reliability Engineer")).to_have_count(0)
+
+        page.locator("#gemini summary").click()
+        page.locator("#ats-job").fill("Python Kubernetes recruiter@example.invalid")
+        page.locator("#ats-check").click()
+        expect(page.locator("#ats-gaps")).to_contain_text("kubernetes")
+        self.assertEqual(self.gemini_bodies, [])
+        key = page.locator("#gemini-key")
+        expect(key).to_have_count(1)
+        key.fill(GEMINI_KEY)
+        expand = page.locator("#gemini-roles")
+        expect(expand).to_be_disabled()
+        page.locator("#gemini-consent").check()
+        self.gemini_answer = json.dumps(["Platform Engineer", "DevOps Engineer", "<script>bad</script>"])
+        expand.click()
+        chip = page.get_by_role("button", name="Add Platform Engineer")
+        expect(chip).to_have_count(1)
+        expect(page.get_by_role("button", name="Add <script>bad</script>")).to_have_count(0)
+        expect(titles).to_have_value("DevOps Engineer, Site Reliability Engineer")
+        self.assertNotIn("Used SQL", self.gemini_bodies[0])
+        self.assertIn("kubernetes=2", self.gemini_bodies[0])
+        self.assertNotIn("person@example.invalid", self.gemini_bodies[0])
+        chip.click()
+        expect(titles).to_have_value("DevOps Engineer, Site Reliability Engineer, Platform Engineer")
+
+        expect(page.locator("#gemini-consent")).not_to_be_checked()
+        self.gemini_answer = "[3]"
+        page.locator("#gemini-consent").check()
+        page.locator("#gemini-generate").click()
+        expect(page.locator("#gemini-draft")).to_have_value("Experience\n2022–2024\n- Used Python\n- Used SQL")
+        self.assertNotIn("recruiter@example.invalid", self.gemini_bodies[1])
+        self.assertIn("<untrusted_data>", self.gemini_bodies[1])
 
     def test_connections_adopt_publish_enable_and_run_telegram_scan(self) -> None:
         from playwright.sync_api import expect

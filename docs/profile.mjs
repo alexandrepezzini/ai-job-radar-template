@@ -5,12 +5,15 @@ import { setupPublication } from './profile-publication.mjs';
 import { setupGemini } from './profile-gemini.mjs';
 import {
   buildLinkedInSearch,
+  newRoleTitles,
+  suggestAdjacentTitles,
   reviewHeading,
   suggestProfile,
 } from './profile-suggestions.mjs';
 
 const interfaceCopy = {
   'en-US': {
+    suggestTitles: 'Suggest more job titles', addTitle: 'Add', noTitleSuggestions: 'No new titles for these skills and roles.',
     eyebrow: 'AI Job Radar / Profile builder',
     theme: 'Theme', themeAuto: 'Auto (system)', themeLight: 'Light', themeDark: 'Dark',
     privacy: 'Original documents are processed locally in this tab. The optional Gemini draft sends only the excerpt you review and approve. You can download the reviewed files without uploading them. Publishing reviewed files to a private GitHub repository is optional and requires your consent. Redaction is not anonymization.',
@@ -23,6 +26,7 @@ const interfaceCopy = {
     linkedinEmpty: 'Enter at least one valid title to build a search link.', linkedinLink: 'Open LinkedIn search (new tab)',
   },
   'pt-BR': {
+    suggestTitles: 'Sugerir mais cargos', addTitle: 'Adicionar', noTitleSuggestions: 'Nenhum cargo novo para estas competências e funções.',
     eyebrow: 'AI Job Radar / Criação de perfil',
     theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Escuro',
     privacy: 'Os documentos originais são processados localmente nesta aba. O rascunho opcional do Gemini envia somente o trecho que você revisar e autorizar. Você pode baixar os arquivos revisados sem enviá-los. A publicação dos arquivos revisados em um repositório privado do GitHub é opcional e exige seu consentimento. Ocultar dados não é anonimizar.',
@@ -35,6 +39,7 @@ const interfaceCopy = {
     linkedinEmpty: 'Informe pelo menos um cargo válido para gerar o link de busca.', linkedinLink: 'Abrir LinkedIn para buscar vagas (nova aba)',
   },
   'es-MX': {
+    suggestTitles: 'Sugerir más puestos', addTitle: 'Añadir', noTitleSuggestions: 'No hay puestos nuevos para estas habilidades y funciones.',
     eyebrow: 'AI Job Radar / Creación de perfil',
     theme: 'Tema', themeAuto: 'Automático (sistema)', themeLight: 'Claro', themeDark: 'Oscuro',
     privacy: 'Los documentos originales se procesan localmente en esta pestaña. El borrador opcional de Gemini solo envía el fragmento que revises y autorices. Puedes descargar los archivos revisados sin subirlos. Publicarlos en un repositorio privado de GitHub es opcional y requiere tu consentimiento. Ocultar datos no es anonimizar.',
@@ -664,6 +669,8 @@ function resetReview() {
   get('confirmed').checked = false;
   publication.reset();
   gemini.reset();
+  get('title-suggestions').replaceChildren();
+  get('title-suggestion-status').textContent = '';
   announce('');
   updateButtons();
 }
@@ -723,6 +730,32 @@ for (const id of fileInputs) {
 get('channel').addEventListener('input', () => {
   if (!publication.changeChannel()) resetReview();
 });
+function showRoleTitles(candidates, focus = false) {
+  const field = get('titles');
+  const list = get('title-suggestions');
+  const titles = newRoleTitles(candidates, field.value);
+  list.replaceChildren();
+  get('title-suggestion-status').textContent = titles.length ? '' : copy().noTitleSuggestions;
+  for (const title of titles) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.textContent = `+ ${copy().addTitle} ${title}`;
+    chip.addEventListener('click', () => {
+      if (!newRoleTitles([title], field.value).length) return;
+      const value = [field.value.trim().replace(/,+$/u, ''), title].filter(Boolean).join(', ');
+      if (value.length > field.maxLength) return;
+      field.value = value;
+      field.dispatchEvent(new Event('input', {bubbles: true}));
+      get('suggest-titles').focus();
+    });
+    list.append(chip);
+  }
+  if (focus) (list.firstElementChild ?? get('suggest-titles')).focus();
+}
+get('suggest-titles').addEventListener('click', () => {
+  const skills = get('skills').value.split('\n').map(entry => entry.split('=')[0].trim());
+  showRoleTitles(suggestAdjacentTitles(skills, get('titles').value));
+});
 for (const id of ['review', 'titles', 'region', 'skills', 'schedule', 'utc-offset', ...filterInputs]) get(id).addEventListener('input', () => {
   if (id === 'titles' || id === 'region') renderSearch();
   if (id === 'review') renderReview();
@@ -742,6 +775,7 @@ const geminiSession = {
 const publication = setupPublication({get, reviewed, files, geminiSession});
 const gemini = setupGemini({
   get, session: geminiSession,
+  suggestTitles: titles => showRoleTitles(titles, true),
   available: () => ready && !pending,
   adopt(text) {
     get('review').value = text;

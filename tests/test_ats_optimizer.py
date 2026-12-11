@@ -5,6 +5,27 @@ import resume_optimizer as optimizer
 
 
 class ATSOptimizerTests(unittest.TestCase):
+    def test_online_actions_and_single_studio_key(self) -> None:
+        from bs4 import BeautifulSoup
+
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        guide = BeautifulSoup((docs / "index.html").read_text(), "html.parser")
+        actions = guide.select('section.mode-card a.action')
+        self.assertEqual([link["href"] for link in actions], ["profile.html", "jobs.html", "ats-optimizer.html"])
+        profile = BeautifulSoup((docs / "profile.html").read_text(), "html.parser")
+        self.assertEqual(len(profile.select("#profile-step input#gemini-key")), 1)
+        for selector in ("#suggest-titles", "#gemini-roles", "#ats-check", "#ats-job"):
+            self.assertIsNotNone(profile.select_one(f"#profile-step {selector}"))
+
+    def test_offline_adjacent_roles_use_evidence_and_exclude_selected_titles(self) -> None:
+        from core_setup import suggest_adjacent_titles
+
+        self.assertEqual(suggest_adjacent_titles({"kubernetes"}, ["  DevOps   Engineer  "]),
+                         ["Site Reliability Engineer", "Platform Engineer"])
+        self.assertEqual(suggest_adjacent_titles(set(), ["Technical Support Engineer"]),
+                         ["IT Support Specialist", "Application Support Analyst"])
+        self.assertEqual(suggest_adjacent_titles({"unknown"}, ["Unrelated"]), [])
+
     def test_contact_is_local_and_gaps_are_separate(self) -> None:
         resume = "Sample Person\nsample@example.com\nLocation: Fixture City\n\nExperience\n- Used Python in 2024\n"
         result = optimizer.analyze_ats(resume, "Python Kubernetes")
