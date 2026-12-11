@@ -49,15 +49,11 @@ class OnboardingPageTests(unittest.TestCase):
         if cta is None or terminal is None:
             self.fail('Missing browser CTA or terminal alternative')
         self.assertEqual(cta.get('href'), 'profile.html')
+        self.assertEqual([link.get('href') for link in page.select('.modes a')], ['profile.html'])
         self.assertEqual(
-            [link.get('href') for link in page.select('.modes a')],
-            ['profile.html', 'jobs.html', 'ats-optimizer.html'],
+            [link.get('href') for link in page.select('body > .nav-shell nav a')],
+            ['index.html', 'profile.html', 'jobs.html', 'ats-optimizer.html'],
         )
-        viewer = page.select_one('a#jobs-viewer')
-        self.assertIsNotNone(viewer)
-        if viewer is not None:
-            self.assertEqual(viewer.get('href'), 'jobs.html')
-            self.assertIsNone(viewer.find_parent('details'))
         self.assertIsNone(cta.find_parent('details'))
         self.assertNotIn('open', terminal.attrs)
         self.assertEqual(len(terminal.select('.stepper > li')), 3)
@@ -68,7 +64,11 @@ class OnboardingPageTests(unittest.TestCase):
         text = PAGE.read_text(encoding="utf-8")
         page = BeautifulSoup(text, "html.parser")
         self.assertTrue(text.startswith("<!doctype html>"))
-        self.assertEqual(len(page.select("main")), 1)
+        self.assertEqual(re.findall(r"</?main\b[^>]*>", text), ["<main>", "</main>"])
+        self.assertEqual(len(page.select("body > header.nav-shell + main")), 1)
+        children = page.select("main > *")
+        self.assertEqual([child.name for child in children], ["header", "noscript", "section", "details"])
+        self.assertTrue(all(child.get_text(strip=True) for child in children))
         ids = [node.get("id") for node in page.select("[id]")]
         self.assertEqual(len(ids), len(set(ids)))
         for attribute in ("for", "aria-controls", "aria-labelledby", "aria-describedby"):
