@@ -55,10 +55,45 @@ class SkillRow(TypedDict, total=False):
     url: str
 
 
+class ScanFunnel(TypedDict):
+    fetched: int
+    unique: int
+    passed_age: int
+    passed_mandatory: int
+    met_threshold: int
+
+
+class DiagnosticRow(TypedDict):
+    label: str
+    count: int
+
+
+class ScanDiagnostics(TypedDict):
+    funnel: ScanFunnel
+    top_rejections: list[DiagnosticRow]
+    top_demanded_skills: list[DiagnosticRow]
+    top_skill_gaps: list[DiagnosticRow]
+
+
+REJECTION_LABELS = {
+    "role_scope", "excluded_title", "technical_anchors", "blocked_location", "visa",
+    "hybrid", "remote_indicator", "remote_region", "availability", "other",
+}
+
+
+def is_diagnostic_skill(value: object) -> bool:
+    return (
+        isinstance(value, str) and 0 < len(value) <= 80 and value == value.strip()
+        and any(char.isalnum() for char in value)
+        and all(char.isalnum() or char in " +#.-" for char in value)
+    )
+
+
 class MatchesSnapshot(TypedDict):
     schema_version: Literal[1]
     generated_at: str
     matches: list[Match]
+    diagnostics: NotRequired[ScanDiagnostics]
 
 
 class DiscoverySummary(TypedDict):
@@ -262,6 +297,52 @@ def _discovery_summary(value: object) -> DiscoverySummary:
     return DiscoverySummary(ats=ats, json_ld=direct, paused=_company_rows(value["paused"], 150))
 
 
+def _diagnostic_count(value: object) -> int:
+    if type(value) is not int or not 0 <= value <= 2**53 - 1:
+        raise ValueError("Invalid diagnostic count")
+    return value
+
+
+def _diagnostic_rows(value: object, *, rejections: bool = False) -> list[DiagnosticRow]:
+    result: list[DiagnosticRow] = []
+    labels: set[str] = set()
+    for row in _objects(value, 5):
+        label = row.get("label")
+        if set(row) != {"label", "count"} or not isinstance(label, str) or label in labels:
+            raise ValueError("Invalid diagnostic row")
+        if not (label in REJECTION_LABELS if rejections else is_diagnostic_skill(label)):
+            raise ValueError("Invalid diagnostic label")
+        labels.add(label)
+        result.append({"label": label, "count": _diagnostic_count(row["count"])})
+    return result
+
+
+def _scan_diagnostics(data: object) -> ScanDiagnostics:
+    if not isinstance(data, dict) or set(data) != {
+        "funnel", "top_rejections", "top_demanded_skills", "top_skill_gaps",
+    }:
+        raise ValueError("Invalid scan diagnostics")
+    raw = data["funnel"]
+    if not isinstance(raw, dict) or set(raw) != set(ScanFunnel.__required_keys__):
+        raise ValueError("Invalid scan funnel")
+    funnel: ScanFunnel = {
+        "fetched": _diagnostic_count(raw["fetched"]),
+        "unique": _diagnostic_count(raw["unique"]),
+        "passed_age": _diagnostic_count(raw["passed_age"]),
+        "passed_mandatory": _diagnostic_count(raw["passed_mandatory"]),
+        "met_threshold": _diagnostic_count(raw["met_threshold"]),
+    }
+    if not (funnel["fetched"] >= funnel["unique"] >= funnel["passed_age"]
+            >= funnel["passed_mandatory"] >= funnel["met_threshold"]):
+        raise ValueError("Invalid scan funnel order")
+    return {
+        "funnel": funnel,
+        "top_rejections": _diagnostic_rows(data["top_rejections"], rejections=True),
+        "top_demanded_skills": _diagnostic_rows(data["top_demanded_skills"]),
+        "top_skill_gaps": _diagnostic_rows(data["top_skill_gaps"]),
+    }
+
+
 @overload
 def read_snapshot(path: Path, kind: Literal["matches"]) -> MatchesSnapshot: ...
 
@@ -283,7 +364,8 @@ def read_snapshot(path: Path, kind: MatchKind) -> MatchesSnapshot | AuditSnapsho
     when = utc_timestamp(data.get("generated_at"))
     if when is None or when != data.get("generated_at"):
         raise ValueError("Invalid snapshot timestamp")
-    if kind == "matches" and set(data) == {"schema_version", "generated_at", "matches"}:
+    match_fields = {"schema_version", "generated_at", "matches"}
+    if kind == "matches" and set(data) in (match_fields, match_fields | {"diagnostics"}):
         matches: list[Match] = []
         ids: set[str] = set()
         for row in _objects(data["matches"], MAX_MATCHES):
@@ -292,7 +374,10 @@ def read_snapshot(path: Path, kind: MatchKind) -> MatchesSnapshot | AuditSnapsho
                 raise ValueError("Invalid match row")
             ids.add(match["id"])
             matches.append(match)
-        return {"schema_version": 1, "generated_at": when, "matches": matches}
+        snapshot: MatchesSnapshot = {"schema_version": 1, "generated_at": when, "matches": matches}
+        if "diagnostics" in data:
+            snapshot["diagnostics"] = _scan_diagnostics(data["diagnostics"])
+        return snapshot
     audit_fields = {"schema_version", "generated_at", "source_health", "skill_candidates"}
     if kind == "audit" and set(data) in (audit_fields, audit_fields | {"discovery"}):
         sources: list[SourceRow] = []
@@ -336,6 +421,7 @@ def _atomic_write(path: Path, snapshot: MatchesSnapshot | AuditSnapshot) -> None
 def write_matches(
     path: Path, candidates: Iterable[Mapping[str, object]], *, now: datetime,
     connection_details: Callable[[str], tuple[int, list[str]]] | None = None,
+    diagnostics: ScanDiagnostics | None = None,
 ) -> None:
     when = _utc(now)
     prior = read_snapshot(path, "matches")["matches"] if _regular_status(path) else []
@@ -359,7 +445,10 @@ def write_matches(
             if names:
                 match["connection_names"] = names
                 match["connection_count"] = names_count
-    _atomic_write(path, {"schema_version": 1, "generated_at": when, "matches": recent})
+    snapshot: MatchesSnapshot = {"schema_version": 1, "generated_at": when, "matches": recent}
+    if diagnostics is not None:
+        snapshot["diagnostics"] = _scan_diagnostics(diagnostics)
+    _atomic_write(path, snapshot)
 
 
 def write_audit(

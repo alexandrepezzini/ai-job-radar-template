@@ -480,7 +480,7 @@ class BrowserNotificationSetupTests(NotificationBrowserFixture):
         scan = self.calls[start:]
         dispatch_index = next(index for index, call in enumerate(scan) if call.path == DISPATCH)
         self.assertIn(GitHubCall("GET", "", ""), scan[:dispatch_index], "must recheck privacy before dispatch")
-        self.assertEqual(self.writes(scan), [("POST", DISPATCH)])
+        self.assertEqual(self.writes(scan), [("POST", DISPATCH)], "first scan dispatches only Job Monitor")
         self.assertEqual(json.loads(scan[dispatch_index].body), {"ref": BRANCH})
 
     def assert_viewer_only_scan(self, *, tracked: bool) -> None:

@@ -25,6 +25,17 @@ const strings = {
     repoMissing: 'Repository not found or inaccessible. Check the name and token access.',
     failed: 'Could not load this data. Check your connection and token access, then try again.',
     invalidData: 'This data uses an unsupported or invalid format.', missing: 'This file has not been published yet or is not accessible.',
+    auditMissing: "The audit file is missing or inaccessible. When enabled, Weekly Funnel Audit & ATS Discovery is scheduled for Sunday at 11:30 UTC. You can also run it manually from Actions on your private repository’s default branch.",
+    diagnostics: "Scan diagnostics & skill gaps",
+    unique: "Unique postings", passed_age: "Passed age limit",
+    passed_mandatory: "Passed mandatory filters", met_threshold: "Met fit threshold",
+    top_rejections: "Top mandatory rejection reasons", top_demanded_skills: "Top demanded skills",
+    top_skill_gaps: "Top skill gaps",
+    role_scope: "Outside target role scope", excluded_title: "Excluded job title",
+    technical_anchors: "Missing domain technical anchors", blocked_location: "Blocked location",
+    visa: "Visa or citizenship restriction", hybrid: "Hybrid or on-site",
+    remote_indicator: "No explicit remote indicator", remote_region: "Outside allowed remote regions",
+    availability: "Outside availability window", other: "Other mandatory filter",
     matchesMissing: 'No matches file yet, or it is not accessible. Run Job Monitor at least once on the default branch of your private repository, then reload.',
     complete: 'Finished loading private results.', noJobs: 'No jobs in the latest snapshot.', noFilter: 'No jobs match these filters.',
     count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
@@ -50,6 +61,17 @@ const strings = {
     repoMissing: 'Repositório não encontrado ou inacessível. Confira o nome e as permissões do token.',
     failed: 'Não foi possível carregar estes dados. Confira a conexão e o acesso do token e tente novamente.',
     invalidData: 'Estes dados estão em um formato inválido ou incompatível.', missing: 'Este arquivo ainda não foi publicado ou não está acessível.',
+    auditMissing: "O arquivo de auditoria ainda não existe ou não está acessível. Quando ativada, a auditoria semanal está agendada para domingo às 11:30 UTC. Você também pode executá-la manualmente em Actions na branch padrão do repositório privado.",
+    diagnostics: "Diagnóstico da busca e lacunas de habilidades",
+    unique: "Vagas únicas", passed_age: "Dentro do limite de idade",
+    passed_mandatory: "Passaram pelos filtros obrigatórios", met_threshold: "Atingiram o mínimo de compatibilidade",
+    top_rejections: "Principais motivos de rejeição", top_demanded_skills: "Habilidades mais solicitadas",
+    top_skill_gaps: "Principais lacunas de habilidades",
+    role_scope: "Fora do escopo de cargos-alvo", excluded_title: "Título da vaga excluído",
+    technical_anchors: "Sem termos técnicos da área", blocked_location: "Localização bloqueada",
+    visa: "Restrição de visto ou cidadania", hybrid: "Híbrido ou presencial",
+    remote_indicator: "Sem indicação explícita de trabalho remoto", remote_region: "Fora das regiões remotas permitidas",
+    availability: "Fora do horário disponível", other: "Outro filtro obrigatório",
     matchesMissing: 'O arquivo de vagas ainda não existe ou não está acessível. Execute Job Monitor pelo menos uma vez na branch padrão do seu repositório privado e recarregue.',
     complete: 'Carregamento dos resultados privados concluído.', noJobs: 'Não há vagas no registro mais recente.', noFilter: 'Nenhuma vaga corresponde aos filtros.',
     count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
@@ -75,6 +97,17 @@ const strings = {
     repoMissing: 'No se encontró el repositorio o no es accesible. Verifica el nombre y el acceso del token.',
     failed: 'No se pudieron cargar estos datos. Verifica la conexión y el acceso del token e inténtalo de nuevo.',
     invalidData: 'Estos datos tienen un formato inválido o incompatible.', missing: 'Este archivo aún no se publica o no es accesible.',
+    auditMissing: "El archivo de auditoría todavía no existe o no está disponible. Cuando está habilitada, la auditoría semanal se programa para el domingo a las 11:30 UTC. También puedes ejecutarla manualmente desde Actions en la rama predeterminada del repositorio privado.",
+    diagnostics: "Diagnóstico de búsqueda y brechas de habilidades",
+    unique: "Vacantes únicas", passed_age: "Dentro del límite de antigüedad",
+    passed_mandatory: "Pasaron los filtros obligatorios", met_threshold: "Alcanzaron el mínimo de compatibilidad",
+    top_rejections: "Principales motivos de rechazo", top_demanded_skills: "Habilidades más solicitadas",
+    top_skill_gaps: "Principales brechas de habilidades",
+    role_scope: "Fuera del alcance de puestos objetivo", excluded_title: "Título de vacante excluido",
+    technical_anchors: "Sin términos técnicos del área", blocked_location: "Ubicación bloqueada",
+    visa: "Restricción de visa o ciudadanía", hybrid: "Híbrido o presencial",
+    remote_indicator: "Sin indicación explícita de trabajo remoto", remote_region: "Fuera de las regiones remotas permitidas",
+    availability: "Fuera del horario disponible", other: "Otro filtro obligatorio",
     matchesMissing: 'El archivo de vacantes no existe todavía o no es accesible. Ejecuta Job Monitor al menos una vez en la rama predeterminada de tu repositorio privado y vuelve a cargar.',
     complete: 'Terminó la carga de los resultados privados.', noJobs: 'No hay vacantes en el registro más reciente.', noFilter: 'Ninguna vacante coincide con los filtros.',
     count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
@@ -170,6 +203,44 @@ function count(value) {
   return value;
 }
 
+const funnelStages = ['fetched', 'unique', 'passed_age', 'passed_mandatory', 'met_threshold'];
+const diagnosticGroups = ['top_rejections', 'top_demanded_skills', 'top_skill_gaps'];
+const rejectionCodes = new Set(['role_scope', 'excluded_title', 'technical_anchors', 'blocked_location',
+  'visa', 'hybrid', 'remote_indicator', 'remote_region', 'availability', 'other']);
+
+function exactFields(value, keys) {
+  const data = fields(value);
+  if (Object.keys(data).length !== keys.length || !keys.every(key => Object.hasOwn(data, key))) {
+    throw new ViewerError('invalidData');
+  }
+  return data;
+}
+
+function parseDiagnostics(value) {
+  const data = exactFields(value, ['funnel', ...diagnosticGroups]);
+  const funnel = exactFields(data.funnel, funnelStages);
+  const stages = funnelStages.map(key => ({label: key, count: count(funnel[key])}));
+  if (stages.some((stage, i) => i > 0 && stage.count > stages[i - 1].count)) {
+    throw new ViewerError('invalidData');
+  }
+  const groups = diagnosticGroups.map(key => {
+    const labels = new Set();
+    const entries = rows(data[key], 5, row => {
+      exactFields(row, ['label', 'count']);
+      const {label} = row;
+      if (typeof label !== 'string' || [...label].length > 80 || labels.has(label) ||
+          (key === 'top_rejections' ? !rejectionCodes.has(label) :
+            label !== label.trim() || !/[\p{L}\p{N}]/u.test(label) || /[^\p{L}\p{N} +#.-]/u.test(label))) {
+        throw new ViewerError('invalidData');
+      }
+      labels.add(label);
+      return {label, count: count(row.count)};
+    });
+    return {key, entries};
+  });
+  return {stages, groups};
+}
+
 function parseSnapshot(input, kind) {
   const data = fields(input);
   if (data.schema_version !== 1) throw new ViewerError('invalidData');
@@ -194,7 +265,8 @@ function parseSnapshot(input, kind) {
         salary: row.salary_info === null ? null : text(row.salary_info, 400, true), found: utc(row.matched_at),
         glassdoor: glassdoorURL(row.glassdoor_url, company), connectionNames, connectionCount};
     });
-    return {generated, matches};
+    const diagnostics = Object.hasOwn(data, 'diagnostics') ? parseDiagnostics(data.diagnostics) : null;
+    return {generated, matches, diagnostics};
   }
   const sources = rows(data.source_health, 100, row => {
     const fetched = count(row.fetched_count);
@@ -302,7 +374,7 @@ function status(id, value, tone = 'info') {
 }
 
 function artifactTone(error) {
-  return error === 'missing' || error === 'matchesMissing' ? 'warning' : error ? 'error' : active ? 'progress' : 'info';
+  return error === 'auditMissing' || error === 'matchesMissing' ? 'warning' : error ? 'error' : active ? 'progress' : 'info';
 }
 
 function appendLink(container, title, url) {
@@ -395,6 +467,33 @@ function renderJobs() {
   result.append(fragment);
 }
 
+function renderDiagnostics() {
+  const snapshot = artifacts.jobs?.data;
+  const previous = element('scan-diagnostics');
+  if (!snapshot?.diagnostics) {
+    previous?.remove();
+    return;
+  }
+  const card = previous || make('details');
+  card.id = 'scan-diagnostics';
+  if (!previous) card.open = snapshot.matches.length === 0;
+  card.replaceChildren(make('summary', t('diagnostics')));
+  const number = new Intl.NumberFormat(locale);
+  const diagnosticList = (entries, translateLabel) => {
+    const list = make('ul');
+    for (const {label, count} of entries) {
+      list.append(make('li', `${translateLabel ? t(label) : label}: ${number.format(count)}`));
+    }
+    return list;
+  };
+  card.append(diagnosticList(snapshot.diagnostics.stages, true));
+  for (const {key, entries} of snapshot.diagnostics.groups) {
+    card.append(make('h2', t(key)),
+      entries.length ? diagnosticList(entries, key === 'top_rejections') : make('p', t('none')));
+  }
+  if (!previous) element('job-results').before(card);
+}
+
 function auditSection(key, items, renderItem) {
   const section = make('section');
   section.append(make('h2', t(key)));
@@ -448,6 +547,7 @@ function render() {
   updateOptions('source', 'anySource', matches.map(job => job.source));
   updateOptions('location', 'anyLocation', matches.map(job => job.location).filter(Boolean));
   renderJobs();
+  renderDiagnostics();
   renderAudit();
 }
 
@@ -466,7 +566,7 @@ async function getArtifact(repo, token, signal, kind, file) {
   try { return {data: parseSnapshot(await github(repo, token, signal, file), kind)}; }
   catch (error) {
     const code = error instanceof ViewerError ? error.message : 'failed';
-    return {error: code === 'missing' && kind === 'jobs' ? 'matchesMissing' : code};
+    return {error: code === 'missing' ? kind === 'jobs' ? 'matchesMissing' : 'auditMissing' : code};
   }
 }
 

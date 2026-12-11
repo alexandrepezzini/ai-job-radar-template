@@ -191,7 +191,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#jobs-status')).to_contain_text('unsupported or invalid')
         expect(self.page.locator('#job-results a')).to_have_count(0)
         self.page.locator('#audit-tab').click()
-        expect(self.page.locator('#audit-status')).to_contain_text('not been published yet')
+        expect(self.page.locator('#audit-status')).to_contain_text('Sunday at 11:30 UTC')
 
     def test_missing_matches_explains_how_to_generate_snapshot(self) -> None:
         from playwright.sync_api import expect
@@ -280,13 +280,34 @@ class JobsViewerBrowserTests(unittest.TestCase):
                 expect(self.page.locator('#audit-results')).to_be_empty()
                 expect(self.page.locator('#token')).to_have_value('')
 
+    def test_rejects_invalid_scan_diagnostics(self) -> None:
+        from playwright.sync_api import expect
+
+        self.jobs['diagnostics'] = {
+            'funnel': dict(fetched=2**53, unique=0, passed_age=0, passed_mandatory=0, met_threshold=0),
+            'top_rejections': [], 'top_demanded_skills': [], 'top_skill_gaps': [],
+        }
+        self.load()
+        expect(self.page.locator('#jobs-status')).to_contain_text('unsupported or invalid')
+
     def test_375px_axe_all_languages_themes_and_tabs(self) -> None:
         from playwright.sync_api import expect
 
+        self.jobs['diagnostics'] = {
+            'funnel': dict(fetched=5, unique=4, passed_age=3, passed_mandatory=2, met_threshold=1),
+            'top_rejections': [{'label': 'blocked_location', 'count': 1}],
+            'top_demanded_skills': [{'label': 'python', 'count': 2}, {'label': 'w' * 80, 'count': 1}],
+            'top_skill_gaps': [{'label': 'sql', 'count': 1}],
+        }
         self.load()
         expect(self.page.locator('#job-results li')).to_have_count(2)
         self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8'))
-        for locale in ('en-US', 'pt-BR', 'es-MX'):
+        headings = {
+            'en-US': 'Scan diagnostics & skill gaps',
+            'pt-BR': 'Diagnóstico da busca e lacunas de habilidades',
+            'es-MX': 'Diagnóstico de búsqueda y brechas de habilidades',
+        }
+        for locale, heading in headings.items():
             self.page.locator('#language').select_option(locale)
             expect(self.page.locator('html')).to_have_attribute('lang', locale)
             for theme in ('light', 'dark', 'auto'):
@@ -294,8 +315,35 @@ class JobsViewerBrowserTests(unittest.TestCase):
                 for tab in ('#jobs-tab', '#audit-tab'):
                     with self.subTest(locale=locale, theme=theme, tab=tab):
                         self.page.locator(tab).click()
+                        if tab == '#jobs-tab':
+                            card = self.page.locator('#scan-diagnostics')
+                            expect(card.locator('summary')).to_have_text(heading)
+                            expect(card).not_to_have_attribute('open', '')
+                            summary = card.locator('summary')
+                            target = summary.bounding_box()
+                            if target is None:
+                                self.fail('The diagnostics disclosure is not visible')
+                            self.assertGreaterEqual(min(target['width'], target['height']), 24)
+                            summary.focus()
+                            expect(summary).to_be_focused()
+                            summary.press('Enter')
+                            expect(card).to_have_attribute('open', '')
+                            expect(card).to_contain_text('python')
+                            expect(card).to_contain_text('sql')
                         self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
                         violations = self.page.evaluate("""async () => (await axe.run({runOnly: {type: 'tag',
                             values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}}))
                             .violations.map(item => item.id)""")
                         self.assertEqual(violations, [])
+                        if tab == '#jobs-tab':
+                            card.locator('summary').click()
+        self.jobs['matches'] = []
+        self.overrides[AUDIT_PATH] = (404, {})
+        self.load()
+        for locale, day in zip(headings, ('Sunday', 'domingo', 'domingo'), strict=True):
+            self.page.locator('#language').select_option(locale)
+            self.page.locator('#jobs-tab').click()
+            expect(self.page.locator('#scan-diagnostics')).to_have_attribute('open', '')
+            self.page.locator('#audit-tab').click()
+            expect(self.page.locator('#audit-status')).to_contain_text(day)
+            expect(self.page.locator('#audit-status')).to_contain_text('11:30 UTC')
