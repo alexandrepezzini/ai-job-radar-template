@@ -514,7 +514,7 @@ class BrowserNotificationSetupTests(NotificationBrowserFixture):
         expect(viewer).to_have_attribute("href", "jobs.html")
         viewer.click()
         expect(self.page).to_have_url(f"{ORIGIN}/jobs.html")
-        expect(self.page.get_by_label("Read-only GitHub token")).to_have_value("")
+        expect(self.page.locator("#token")).to_have_value(self.credential)
         expect(self.page.locator('#repo')).to_have_value(REPO)
         self.assertIsNone(self.page.evaluate('sessionStorage.getItem("ai_job_radar_handoff")'))
         expected = [
