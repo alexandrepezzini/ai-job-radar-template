@@ -697,8 +697,55 @@ function clearAts(){
   byId('ats-prompt').value='';
   byId('ats-review').checked=false;
   byId('ats-result').hidden=true;
-  byId('ats-panel').removeAttribute('aria-busy');
+  byId('ats-prompt').removeAttribute('aria-busy');
   byId('ats-status').textContent='';
+  byId('ats-feedback').dataset.tone='info';
+  byId('ats-feedback').querySelector('[role=status]').textContent='';
+  byId('ats-feedback').querySelector('[role=alert]').textContent='';
+  byId('ats-sheet').replaceChildren();
+}
+function atsFeedback(tone,message){
+  const banner=byId('ats-feedback');
+  banner.dataset.tone=tone;
+  banner.querySelector('[role=status]').textContent=tone==='error'?'':message;
+  banner.querySelector('[role=alert]').textContent=tone==='error'?message:'';
+}
+function renderAtsPreview(markdown,contact){
+  const sheet=byId('ats-sheet');
+  sheet.replaceChildren();
+  const add=(parent,tag,text='')=>{
+    const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+  };
+  const lines=contact.split('\n').map(line=>line.trim()).filter(Boolean);
+  if(lines.length){
+    const header=add(sheet,'header');
+    add(header,'h2',lines[0]);
+    if(lines.length>1)add(header,'p',lines.slice(1).join(' · '));
+  }
+  let section=sheet,list;
+  const content=contact&&markdown.startsWith(contact)?markdown.slice(contact.length):markdown;
+  for(const source of content.split('\n')){
+    const line=source.trim();
+    if(!line){list=undefined;continue;}
+    const heading=line.replace(/^#+\s*/u,'').replace(/:$/u,'');
+    if(/^(summary|skills|experience|education|certifications|resumo|competências|experiência|formação acadêmica|certificações|perfil|habilidades|experiencia|educación|certificaciones)$/iu.test(heading)){
+      section=add(sheet,'section');add(section,'h3',heading);list=undefined;
+    }else if(/^[-*•]\s+/u.test(line)){
+      list??=add(section,'ul');add(list,'li',line.replace(/^[-*•]\s+/u,''));
+    }else{list=undefined;add(section,'p',line);}
+  }
+}
+let atsAutoContact='';
+function updateAtsContact(){
+  const contact=byId('ats-contact');
+  const lines=byId('ats-resume').value.split('\n').slice(0,12);
+  const next=lines.filter((line,index)=>!/^\s*[-*•]\s/u.test(line)&&(
+    /@|linkedin\.com\/in\/|^\s*(name|nome|nombre|phone|teléfono|telefone|location|localização|ubicación)\s*:|^\s*\+?[\d ().-]{10,}$/iu.test(line)||
+    !index&&/^[\p{Lu}][\p{L}'-]+(?: [\p{Lu}][\p{L}'-]+){1,3}$/u.test(line)&&
+      !/^(professional summary|work experience|core skills)$/iu.test(line))).join('\n').slice(0,1500);
+  if(!contact.value||contact.value===atsAutoContact)contact.value=next;
+  atsAutoContact=next;
+  clearAts();
 }
 async function runAts(tailor){
   if(tailor&&(!atsReview||!byId('ats-review').checked||!byId('ats-key').value.trim()))return;
@@ -710,6 +757,7 @@ async function runAts(tailor){
   data.set('lang',langSelect.value);
   data.set('ats_resume',byId('ats-resume').value);
   data.set('ats_job',byId('ats-job').value);
+  data.set('ats_contact',byId('ats-contact').value);
   if(tailor){
     data.set('ats_confirm','1');
     data.set('ats_review',atsReview);
@@ -717,7 +765,8 @@ async function runAts(tailor){
     byId('ats-key').value='';
   }
   byId('ats-review').checked=false;
-  byId('ats-panel').setAttribute('aria-busy','true');
+  byId('ats-prompt').setAttribute('aria-busy','true');
+  if(tailor)atsFeedback('progress',t('ats_progress'));
   try{
     const response=await fetch('/ats-optimize',{method:'POST',headers:{'X-Setup-Token':SETUP_TOKEN},
       mode:'same-origin',redirect:'error',body:data,signal:controller.signal});
@@ -726,6 +775,11 @@ async function runAts(tailor){
     if(revision!==atsRevision)return;
     atsReview=result.review;
     atsMarkdown=result.markdown;
+    renderAtsPreview(atsMarkdown,result.contact);
+    byId('ats-review').disabled=!result.review;
+    byId('ats-tailor').disabled=!result.review;
+    if(!result.review)atsFeedback('error',t('ats_blocked'));
+    else if(tailor)atsFeedback('success',t('ats_success'));
     byId('ats-prompt').value=result.prompt;
     byId('ats-matched').textContent=result.matched.join(', ')||t('ats_none');
     byId('ats-gaps').textContent=result.gaps.join(', ')||t('ats_none');
@@ -733,12 +787,21 @@ async function runAts(tailor){
       (result.hazards?' — '+t('ats_hazard'):'');
     byId('ats-result').hidden=false;
   }catch{
-    if(revision===atsRevision)byId('ats-status').textContent=t('request_failed');
+    if(revision===atsRevision)atsFeedback('error',t('request_failed'));
   }finally{
-    if(revision===atsRevision)byId('ats-panel').removeAttribute('aria-busy');
+    if(revision===atsRevision)byId('ats-prompt').removeAttribute('aria-busy');
   }
 }
-for(const id of ['ats-resume','ats-job'])byId(id).addEventListener('input',clearAts);
+for(const id of ['ats-job','ats-contact'])byId(id).addEventListener('input',clearAts);
+byId('ats-resume').addEventListener('input',updateAtsContact);
+byId('ats-print').addEventListener('click',()=>{
+  document.body.classList.add('ats-printing');
+  const article=byId('ats-sheet').cloneNode(true);
+  article.id='ats-print-sheet';
+  document.body.append(article);
+  window.addEventListener('afterprint',()=>{article.remove();document.body.classList.remove('ats-printing');},{once:true});
+  window.print();
+});
 byId('ats-analyze').addEventListener('click',()=>runAts(false));
 byId('ats-tailor').addEventListener('click',()=>runAts(true));
 byId('ats-download').addEventListener('click',()=>{
@@ -751,7 +814,10 @@ byId('ats-download').addEventListener('click',()=>{
 });
 window.addEventListener('pagehide',()=>{
   clearAts();
-  for(const id of ['ats-resume','ats-job','ats-key'])byId(id).value='';
+  atsAutoContact='';
+  byId('ats-print-sheet')?.remove();
+  document.body.classList.remove('ats-printing');
+  for(const id of ['ats-resume','ats-job','ats-key','ats-contact'])byId(id).value='';
 });
 form.addEventListener('submit',onSaveSubmit);
 setLang(langSelect.value);
@@ -995,6 +1061,15 @@ summary{{min-block-size:36px;padding-block:6px;font-weight:700;color:var(--accen
 @media (max-width:480px){{.grid2{{grid-template-columns:minmax(0,1fr)}}}}
 footer{{margin-block-start:20px;font-size:.825rem;color:var(--muted);text-align:center}}
 footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-items:center}}
+#ats-feedback:has([role=status]:empty):has([role=alert]:empty){{display:none}}
+.ats-sheet h3{{border-bottom:1px solid currentColor;text-transform:uppercase}}
+#ats-print-sheet{{display:none}}
+@media print {{
+  body.ats-printing > :not(#ats-print-sheet){{display:none!important}}
+  body.ats-printing #ats-print-sheet{{display:block;margin:12mm 16mm;color:#111;background:#fff;font:10pt/1.35 Arial,sans-serif}}
+  #ats-print-sheet{{font-variant-ligatures:none}}
+  #ats-print-sheet :is(h2,h3){{break-after:avoid}}
+}}
 </style></head>
 <body><main><header class="hero"><div class="hero-tools">
 <select id="lang-sel" name="lang" form="wiz-form" aria-label="{text('language')}" data-aria-label="language">{lang_options}</select>
@@ -1051,6 +1126,10 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <textarea id="ats-resume" rows="5" maxlength="{RESUME_MAX_CHARS}"></textarea>
 <label for="ats-job" {copy_attrs('ats_job')}></label>
 <textarea id="ats-job" rows="5" maxlength="{RESUME_MAX_CHARS}"></textarea>
+<details><summary {copy_attrs('ats_contact_title')}></summary>
+<p id="ats-contact-help" {copy_attrs('ats_contact_help')}></p>
+<label for="ats-contact" {copy_attrs('ats_contact_title')}></label>
+<textarea id="ats-contact" rows="3" maxlength="1500" aria-describedby="ats-contact-help"></textarea></details>
 <p><button type="button" id="ats-analyze" {copy_attrs('ats_analyze')}></button></p>
 <div id="ats-result" hidden>
 <h2 {copy_attrs('ats_matched')}></h2><p id="ats-matched"></p>
@@ -1061,6 +1140,9 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <label for="ats-key" {copy_attrs('quick_key')}></label>
 <input type="password" id="ats-key" autocomplete="off">
 <p><button type="button" id="ats-tailor" {copy_attrs('ats_tailor')}></button></p>
+<div id="ats-feedback" class="status-banner" data-tone="info"><span role="status"></span><span role="alert"></span></div>
+<article id="ats-sheet" class="ats-sheet"></article>
+<p><button type="button" id="ats-print" {copy_attrs('ats_print')}></button></p>
 <p><button type="button" id="ats-download" {copy_attrs('ats_download')}></button></p>
 </div><p id="ats-status" role="status"></p></details>
 <details><summary {copy_attrs('opt_heading')}</summary>
@@ -1402,11 +1484,11 @@ class SetupHandler(BaseHTTPRequestHandler):
                 self._save(server, fields, files)
 
     def _ats_optimize(self, fields: dict[str, str]) -> None:
-        analysis = analyze_ats(fields.get("ats_resume", ""), fields.get("ats_job", ""))
+        analysis = analyze_ats(fields.get("ats_resume", ""), fields.get("ats_job", ""), fields.get("ats_contact", ""))
         prompt = ats_prompt(analysis)
         if fields.get("ats_confirm") == "1":
             key = fields.get("ats_key", "").strip()
-            if not key or fields.get("ats_review") != hashlib.sha256(prompt.encode()).hexdigest():
+            if not key or not prompt or fields.get("ats_review") != hashlib.sha256(prompt.encode()).hexdigest():
                 self._json_error(400, WIZARD_UI_STRINGS[self.request_locale]["request_failed"])
                 return
             indices = ats_relevance(prompt, key)
@@ -1415,7 +1497,8 @@ class SetupHandler(BaseHTTPRequestHandler):
                 return
             analysis["markdown"] = tailor_ats_markdown(analysis, indices)
         self._json_response(200, {
-            "prompt": prompt, "review": hashlib.sha256(prompt.encode()).hexdigest(),
+            "prompt": prompt, "review": hashlib.sha256(prompt.encode()).hexdigest() if prompt else "",
+            "contact": analysis["contact"],
             "markdown": analysis["markdown"], "gaps": analysis["gaps"], "matched": analysis["matched"],
             "counts": [analysis["headings"], analysis["dated_lines"], analysis["measurable_bullets"]],
             "hazards": analysis["parser_hazards"],

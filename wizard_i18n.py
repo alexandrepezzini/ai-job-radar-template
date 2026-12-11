@@ -548,3 +548,20 @@ _ATS_COPY = {
 }
 for _locale, _copy in _ATS_COPY.items():
     WIZARD_UI_STRINGS[_locale].update(zip(_ATS_KEYS, _copy, strict=True))
+
+for _key, _values in {
+    "ats_contact_title": ("Contact details for local export", "Dados de contato para exportação local",
+                          "Datos de contacto para exportación local"),
+    "ats_contact_help": ("Contact details stay in the local session and are removed from Gemini prompts.",
+                         "Os dados de contato ficam na sessão local e são removidos dos prompts do Gemini.",
+                         "Los datos de contacto quedan en la sesión local y se eliminan de los mensajes de Gemini."),
+    "ats_progress": ("Tailoring résumé with Gemini…", "Adaptando o currículo com o Gemini…",
+                     "Adaptando el currículum con Gemini…"),
+    "ats_success": ("Tailoring complete.", "Adaptação concluída.", "Adaptación completa."),
+    "ats_blocked": ("Contact details could not be safely removed. Gemini is blocked.",
+                    "Não foi possível remover os dados com segurança. O Gemini está bloqueado.",
+                    "No se pudieron eliminar los datos de forma segura. Gemini está bloqueado."),
+    "ats_print": ("Print / Save as PDF", "Imprimir / Salvar como PDF", "Imprimir / Guardar como PDF"),
+}.items():
+    for _locale, _value in zip(LOCALE_OPTIONS, _values, strict=True):
+        WIZARD_UI_STRINGS[_locale][_key] = _value

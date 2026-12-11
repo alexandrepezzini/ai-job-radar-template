@@ -1,0 +1,23 @@
+main textarea, #diagnostic-panel, #results { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
+#diagnostic-panel, #results { overflow-wrap: break-word; }
+#diagnostic-panel:has([role="status"]:empty):has([role="alert"]:empty),
+#tailor-status:has([role="status"]:empty):has([role="alert"]:empty) { display: none; }
+#ats-contact { margin-block: .75rem; }
+.ats-sheet { padding: clamp(.65rem, 2vw, 1.4rem); border: 1px solid var(--edge); border-radius: .5rem; }
+.ats-sheet h2 { font-size: 1.6rem; }
+.ats-sheet header p { margin-block: .25rem; }
+.ats-sheet h3 { border-bottom: 1px solid currentColor; text-transform: uppercase; margin-block: .85em .35em; }
+.ats-sheet h4, .ats-sheet p, .ats-sheet ul { margin-block: .3em; }
+.ats-sheet ul { padding-inline-start: 1.3em; }
+
+@page { margin: 12mm 16mm; }
+@media print {
+  body, main, #results { background: #fff; color: #111; margin: 0; padding: 0; max-width: none; }
+  body > :not(main), main > :not(#results), #results > :not(.ats-sheet) { display: none !important; }
+  .ats-sheet {
+    border: 0; padding: 0; font: 10pt/1.35 Arial, sans-serif;
+    font-variant-ligatures: none; overflow-wrap: anywhere;
+  }
+  .ats-sheet :is(h2, h3, h4) { break-after: avoid; }
+  .ats-sheet li { break-inside: avoid; }
+}

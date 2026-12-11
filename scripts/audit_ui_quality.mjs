@@ -22,7 +22,7 @@ const profilePanels = ['documents', 'profile-step', 'save-step', 'alerts-step', 
 const wizardPanels = ['step-1', 'step-2', 'step-3'];
 const paths = [
   'index.html', 'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
-  'ats-optimizer.html', 'ats-optimizer.mjs', 'favicon.svg',
+  'ats-optimizer.html', 'ats-optimizer.mjs', 'ats-optimizer.css', 'favicon.svg',
   'status-banner.css', 'status-banner.mjs', 'nav-shell.css', 'nav-shell.mjs',
   'profile.mjs', 'profile-data.mjs', 'profile-gemini.mjs', 'profile-publication.mjs', 'profile-suggestions.mjs',
   'github-provisioning.mjs', 'github-publication.mjs', 'github-scan-tracking.mjs', 'seal-secret.mjs',
@@ -118,8 +118,8 @@ function checkLighthouse(lhr, mode, dimensions, problems) {
 
 async function activate(page, state) {
   if (state.atsResults) {
-    await page.type('#resume', 'Fixture Person\nfixture@example.invalid\nExperience\n- Used Python in 2024');
-    await page.type('#job', 'Python and Kubernetes');
+    await page.type('#resume-text', 'Fixture Person\nfixture@example.invalid\nExperience\n- Used Python in 2024');
+    await page.type('#ats-job', 'Python and Kubernetes');
     await page.click('#analyze');
     const verified = await page.$eval('#results', node => !node.hidden &&
       node.querySelector('#gaps').textContent === 'kubernetes');
