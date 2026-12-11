@@ -12,7 +12,7 @@ import urllib.parse
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
-from typing import Literal, NotRequired, TypedDict, TypeGuard
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import html as html_lib
@@ -34,7 +34,8 @@ from core_setup import enforce_private_actions_guard
 from glassdoor_registry import resolve_glassdoor_url
 from outbound_https import USER_AGENT, DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS
-from matches_export import MATCHES_PATH, export_enabled, utc_timestamp, write_matches
+from matches_export import MATCHES_PATH, clean_connection_names, export_enabled, utc_timestamp, write_matches
+from resume_optimizer import UNREDACTED_RESUME_HEADER
 from seen_jobs_state import SOURCE_HEALTH, retain_seen_jobs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -587,7 +588,7 @@ def passes_mandatory_filters(
 
 def get_full_resume_text() -> str:
     """Return the resume loaded by cfg.load_runtime_profile, without rereading it."""
-    return cfg.RESUME_PROFILE_TEXT
+    return cfg.RESUME_PROFILE_TEXT.removeprefix(UNREDACTED_RESUME_HEADER)
 
 
 def compute_lexical_overlap(d1: str, d2: str) -> float:
@@ -1910,20 +1911,53 @@ def referral_count(company: str) -> int:
     ) if name else 0
 
 
+def _matching_connection_names(company: str, value: object) -> list[str]:
+    if not isinstance(value, dict):
+        return []
+    name = _normalized_text(company)
+    if not name:
+        return []
+    contacts: dict[str, None] = {}
+    for company_name, names in value.items():
+        if not isinstance(company_name, str):
+            continue
+        candidate = _normalized_text(company_name)
+        if candidate and (_has_phrase(name, candidate) or _has_phrase(candidate, name)):
+            contacts.update(dict.fromkeys(clean_connection_names(names)))
+            if len(contacts) >= 10:
+                break
+    return list(contacts)[:10]
+
+
+def _referral_label(
+    company: str, locale: str, connection_names: object, *, names_only: bool = False,
+) -> str:
+    names = _matching_connection_names(company, connection_names)
+    count = max(referral_count(company), len(names))
+    if not count or (names_only and not names):
+        return ""
+    labels = JOB_ALERT_LABELS.get(locale, JOB_ALERT_LABELS["en-US"])
+    label = labels["referrals"].format(count=count)
+    return f"{label} ({', '.join(names)})" if names else label
+
+
 def job_rank_key(fit_percent: float, company: str) -> tuple[float, int]:
     """Rank highest fit first, with referrals only breaking exact ties."""
     return fit_percent, referral_count(company)
 
 
-def send_telegram(token, chat_id, job, fit, sal, tz, *, locale: str = "en-US"):
-    c, t, u = job["company"], job["title"], (job.get("url") or "").strip()
+def send_telegram(
+    token: str, chat_id: str, job: Mapping[str, object], fit: Mapping[str, Any], sal: str, tz: object, *,
+    locale: str = "en-US", connection_names: object = None,
+) -> bool:
+    c, t, u = (_source_text(job.get(key)).strip() for key in ("company", "title", "url"))
     if not u.startswith(PROTO):
         return False
     labels = JOB_ALERT_LABELS.get(locale, JOB_ALERT_LABELS["en-US"])
     skills = ", ".join(fit["top_ats"]) or labels["none"]
     gaps = ", ".join(fit["missing"]) or labels["none"]
-    count = referral_count(c)
-    referral_line = f"{html_lib.escape(labels['referrals'].format(count=count))}\n" if count else ""
+    referral = _referral_label(c, locale, connection_names)
+    referral_line = f"{html_lib.escape(referral)}\n" if referral else ""
     heading = html_lib.escape(labels["heading"].format(score=fit["fit_percent"]))
     fields = (
         ("company", c), ("role", t), ("location", f"{job['location']} ({job['source']})"),
@@ -2141,9 +2175,14 @@ def _write_health_summary(health, rates, strings):
     _append_step_summary("\n".join(rows) + "\n")
 
 
-def _job_digest_line(item: tuple[int, str, str, str, dict, dict, str, str], *, locale: str = "en-US") -> str:
+def _job_digest_line(
+    item: tuple[float, str, str, str, dict, dict, str, str], *, locale: str = "en-US",
+    connection_names: object = None,
+) -> str:
     fit_pct, _, company, title, job, _, salary, _ = item
     line = f"[{fit_pct}% FIT] {company} - {title} ({job.get('location', '')}) | Salary: {salary} | Apply: {job['url']}"
+    if referral := _referral_label(company, locale, connection_names, names_only=True):
+        line += f" | {referral}"
     if (reviews := resolve_glassdoor_url(company)) is not None:
         label = JOB_ALERT_LABELS.get(locale, JOB_ALERT_LABELS["en-US"])["glassdoor"]
         line += f" | {label}: {reviews}"
@@ -2165,6 +2204,7 @@ def _persist_telegram_digest(items, strings):
 
 def _export_matches(
     postings: Mapping[str, PostingAssessment], seen: Mapping[str, object], *, now: datetime,
+    connection_names: object = None,
 ) -> None:
     rows: list[dict[str, object]] = []
     for key, posting in postings.items():
@@ -2180,7 +2220,11 @@ def _export_matches(
             "source": posting.job.get("source"), "url": posting.url, "fit_percent": fit["fit_percent"],
             "salary_info": assess_salary(posting.description)[1], "matched_at": first_seen,
         })
-    write_matches(MATCHES_PATH, rows, now=now)
+    def details(company: str) -> tuple[int, list[str]]:
+        names = _matching_connection_names(company, connection_names)
+        return max(referral_count(company), len(names)), names
+
+    write_matches(MATCHES_PATH, rows, now=now, connection_details=details)
 
 
 def run_monitor(*, export_local: bool = False) -> None:
@@ -2202,12 +2246,13 @@ def run_monitor(*, export_local: bool = False) -> None:
     evaluated_jobs, approved_jobs = [], []
     scan_now = datetime.now(UTC)
     exporting = export_enabled(export_local)
+    connection_names = prof.get("network_connection_names")
     postings, _, _ = assess_unique_postings(
         raw_jobs, resume_text=get_full_resume_text(), target_region=prof.get("target_region"), now=scan_now,
         seen=None if exporting else seen,
     )
     if exporting:
-        _export_matches(postings, seen, now=scan_now)
+        _export_matches(postings, seen, now=scan_now, connection_names=connection_names)
         # Preserve alert suppression if any complete copy of an identity was already seen.
         for job in raw_jobs:
             company, title, url = (_source_text(job.get(key)).strip() for key in ("company", "title", "url"))
@@ -2237,7 +2282,9 @@ def run_monitor(*, export_local: bool = False) -> None:
         elif use_email:
             if approved_jobs:
                 subject = f"AI Job Radar: {len(approved_jobs)} new job matches"
-                body = "\n\n".join(_job_digest_line(item, locale=locale) for item in approved_jobs)
+                body = "\n\n".join(
+                    _job_digest_line(item, locale=locale, connection_names=connection_names) for item in approved_jobs
+                )
             else:
                 subject = "AI Job Radar: Scan completed (No new matches)"
                 body = strings["no_matches"].format(count=len(raw_jobs))
@@ -2251,7 +2298,8 @@ def run_monitor(*, export_local: bool = False) -> None:
             undelivered = []
             for item in approved_jobs[:limit]:
                 _, h, c, t, job, fit, salary, schedule = item
-                if send_telegram(tok, cid, job, fit, salary, schedule, locale=locale):
+                referral_options = {"connection_names": connection_names} if connection_names else {}
+                if send_telegram(tok, cid, job, fit, salary, schedule, locale=locale, **referral_options):
                     seen[h] = seen_job_record(c, t)
                     sent += 1
                     time.sleep(0.4)

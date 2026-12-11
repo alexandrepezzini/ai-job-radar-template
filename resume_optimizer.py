@@ -21,6 +21,7 @@ from i18n import RESUME_OPTIMIZER_STRINGS
 logger = logging.getLogger(__name__)
 GEMINI_HOST = "generativelanguage.googleapis.com"
 GEMINI_OPT_IN_FIELD = "gemini_opt_in"
+UNREDACTED_RESUME_HEADER = "<!-- ai-job-radar: unredacted local resume -->\n"
 GEMINI_DISABLED = RESUME_OPTIMIZER_STRINGS["en-US"]["disabled"]
 _MODEL_ID = re.compile(r"gemini-[a-z0-9._-]{1,100}")
 _UNSTABLE = re.compile(r"(?:^|[-_.])(?:preview\w*|exp(?:erimental)?\d*|latest\w*)(?=$|[-_.])")
@@ -103,7 +104,11 @@ def resolve_gemini_models(api_key: str, host: str, *, deadline: float | None = N
 
 def profile_has_gemini_consent(profile: object) -> bool:
     # The legacy gemini_enabled flag was inferred from credentials, not consent.
-    return isinstance(profile, dict) and profile.get(GEMINI_OPT_IN_FIELD) is True
+    return (
+        isinstance(profile, dict)
+        and profile.get("unredacted_resume", False) is False
+        and profile.get(GEMINI_OPT_IN_FIELD) is True
+    )
 
 
 def _saved_profile() -> dict[str, Any]:
@@ -198,7 +203,10 @@ def generate_ats_resume_suggestion(
     on_progress: Callable[[str], None] | None = None,
 ) -> tuple[bool, str, str]:
     enforce_private_actions_guard()
-    strings = optimizer_strings(_saved_profile().get("language") if locale is None else locale)
+    saved = _saved_profile()
+    strings = optimizer_strings(saved.get("language") if locale is None else locale)
+    if saved.get("unredacted_resume", False) is not False:
+        return False, strings["disabled"], ""
     # Only interactive callers providing in-memory profile text can use one-time consent.
     if not (saved_gemini_consent() if profile_text is None else gemini_opt_in is True):
         return False, strings["disabled"], ""
@@ -211,6 +219,8 @@ def generate_ats_resume_suggestion(
                 profile_text = file.read(RESUME_MAX_CHARS)
         except (OSError, UnicodeError):
             return False, strings["missing_resume"], ""
+    if profile_text.startswith(UNREDACTED_RESUME_HEADER):
+        return False, strings["disabled"], ""
     safe_profile = sanitize_untrusted_text(profile_text, max_chars=RESUME_MAX_CHARS)
     if not safe_profile:
         return False, strings["empty_resume"], ""
