@@ -34,6 +34,7 @@ class Match(TypedDict):
     fit_percent: float
     salary_info: str | None
     matched_at: str
+    description_excerpt: NotRequired[str]
     glassdoor_url: NotRequired[str | None]
     connection_names: NotRequired[list[str]]
     connection_count: NotRequired[int]
@@ -130,6 +131,31 @@ def _utc(value: datetime) -> str:
     return value.astimezone(UTC).isoformat(timespec="microseconds").removesuffix("+00:00").removesuffix(".000000") + "Z"
 
 
+_JOB_EXCERPT_TERMS = (
+    "Active Directory", "Ansible", "AWS", "Azure", "Bash", "C#", "C++", "CI/CD", "CSS", "Docker",
+    "Git", "GitHub Actions", "Go", "Google Cloud", "HTML", "ITIL", "Java", "JavaScript", "Jira",
+    "Kubernetes", "Linux", "MySQL", "Node.js", "PostgreSQL", "PowerShell", "Python", "React",
+    "Redis", "Ruby", "Rust", "Salesforce", "Scrum", "ServiceNow", "SQL", "SQL Server",
+    "Terraform", "TypeScript", "Windows Server", "Zendesk",
+)
+_JOB_EXCERPT_LABELS = {term.casefold(): term for term in _JOB_EXCERPT_TERMS}
+_JOB_EXCERPT_RE = re.compile(
+    r"(?<![\w+#])(?:" + "|".join(map(re.escape, sorted(_JOB_EXCERPT_TERMS, key=len, reverse=True))) +
+    r")(?![\w+#])", re.IGNORECASE | re.ASCII,
+)
+
+
+def job_description_excerpt(value: object) -> str:
+    """Keep only fixed vocabulary from a posting, in order of first appearance."""
+    if not isinstance(value, str):
+        return ""
+    matches = dict.fromkeys(
+        _JOB_EXCERPT_LABELS[match.group().casefold()]
+        for match in _JOB_EXCERPT_RE.finditer(value[:60_000])
+    )
+    return ", ".join(list(matches)[:30])
+
+
 def _match(raw: Mapping[str, object], when: str) -> Match | None:
     key, score = raw.get("id"), raw.get("fit_percent")
     url = safe_posting_url(raw.get("url"))
@@ -145,6 +171,9 @@ def _match(raw: Mapping[str, object], when: str) -> Match | None:
         "source": source, "url": url, "fit_percent": score, "salary_info": _text(raw.get("salary_info"), 128) or None,
         "matched_at": utc_timestamp(raw.get("matched_at")) or when,
     }
+    excerpt = job_description_excerpt(raw.get("description_excerpt"))
+    if excerpt:
+        result["description_excerpt"] = excerpt
     names = clean_connection_names(raw.get("connection_names"))
     count = raw.get("connection_count")
     if names and isinstance(count, int) and not isinstance(count, bool) and len(names) <= count <= 2**53 - 1:

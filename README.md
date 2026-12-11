@@ -156,3 +156,9 @@ Deleting `user_profile.json`, `sanitized_resume.md`, or `weekly_audit_report.md`
 The [evaluation kit](matching_evaluation/README.md) compares a frozen production baseline with one lexical scoring variant. It uses fictional profiles and local data, sends no alerts, and does not change the production formula.
 
 See [SECURITY.md](SECURITY.md) for private vulnerability reporting and [CHANGELOG.md](CHANGELOG.md) for migration notes.
+
+### Tailor a résumé for ATS
+
+Open the [ATS Résumé Optimizer](https://hunter.p3zz1n1.com/ats-optimizer.html), use the tailoring action on a private job card, or open the ATS panel in the local setup wizard. The job card pre-fills selected terms from the description. Paste the full job description for a broader comparison. Review structure and missing job terms before exporting Markdown. The browser also supports printing to PDF. Optional Gemini tailoring requires reviewing and approving the exact redacted prompt. Check it for details that automatic redaction may miss.
+
+For text or Markdown input, run `python3 resume_optimizer.py resume.md --job-file job.txt --output-md tailored.md`. You can add `--job-title`, `--company`, or `--gemini`. The last option prompts for approval before contacting Gemini and reads the API key from `GEMINI_API_KEY`.

@@ -22,8 +22,8 @@ def draft_response(text, reason="STOP"):
 class ResumeOptimizerTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(optimizer, "enforce_private_actions_guard"))
-        self.get = self.enterContext(patch.object(optimizer.requests, "get"))
-        self.post = self.enterContext(patch.object(optimizer.requests, "post"))
+        self.get = self.enterContext(patch.object(optimizer._gemini_client, "get"))
+        self.post = self.enterContext(patch.object(optimizer._gemini_client, "post"))
         self.enterContext(patch.object(optimizer, "_saved_profile", return_value={"language": "pt-BR"}))
         self.strings = optimizer.optimizer_strings("pt-BR")
         self.get.return_value = response({"models": [listed("gemini-z"), listed("gemini-a")]})
@@ -56,7 +56,7 @@ class ResumeOptimizerTests(unittest.TestCase):
             response({"models": [listed("gemini-3.5-flash-lite")]}),
         ]
         self.assertEqual(optimizer.resolve_gemini_models("fake-key", optimizer.GEMINI_HOST)[0], "gemini-3.5-flash-lite")
-        self.assertEqual(self.get.call_args.kwargs["params"], {"pageToken": "opaque"})
+        self.assertTrue(self.get.call_args.args[0].endswith("?pageToken=opaque"))
 
     def test_default_preferences_prioritize_current_advertised_models(self):
         self.get.return_value = response({"models": [

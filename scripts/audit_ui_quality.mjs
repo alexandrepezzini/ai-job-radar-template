@@ -22,6 +22,7 @@ const profilePanels = ['documents', 'profile-step', 'save-step', 'alerts-step', 
 const wizardPanels = ['step-1', 'step-2', 'step-3'];
 const paths = [
   'index.html', 'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
+  'ats-optimizer.html', 'ats-optimizer.mjs',
   'status-banner.css', 'status-banner.mjs',
   'profile.mjs', 'profile-data.mjs', 'profile-gemini.mjs', 'profile-publication.mjs', 'profile-suggestions.mjs',
   'github-provisioning.mjs', 'github-publication.mjs', 'github-scan-tracking.mjs', 'seal-secret.mjs',
@@ -115,6 +116,14 @@ function checkLighthouse(lhr, mode, dimensions, problems) {
 }
 
 async function activate(page, state) {
+  if (state.atsResults) {
+    await page.type('#resume', 'Fixture Person\nfixture@example.invalid\nExperience\n- Used Python in 2024');
+    await page.type('#job', 'Python and Kubernetes');
+    await page.click('#analyze');
+    const verified = await page.$eval('#results', node => !node.hidden &&
+      node.querySelector('#gaps').textContent === 'kubernetes');
+    if (!verified) throw new Error('expected optimizer diagnostics for the fixture');
+  }
   if (state.select) await page.click(state.select);
   if (state.wizardStep >= 2) await page.click('#btn-n2');
   if (state.wizardStep === 3) await page.click('#btn-n3');
@@ -168,7 +177,7 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
         problems.push(`HTTP ${response.status()} for ${new URL(response.url()).pathname}`);
       }
     });
-    const mode = state.select || state.wizardStep > 1 ? 'snapshot' : 'navigation';
+    const mode = state.select || state.atsResults || state.wizardStep > 1 ? 'snapshot' : 'navigation';
     const flags = {
       logLevel: 'silent', locale: 'en-US', formFactor: mobile ? 'mobile' : 'desktop',
       screenEmulation: {width, height, mobile, deviceScaleFactor: 1, disabled: false},
@@ -306,6 +315,8 @@ async function main() {
     const cases = [
       {name: 'guide', url: `${origin}/index.html`},
       {name: 'viewer/no-session', url: `${origin}/jobs.html`},
+      {name: 'ats-optimizer', url: `${origin}/ats-optimizer.html`},
+      {name: 'ats-optimizer/results', url: `${origin}/ats-optimizer.html`, atsResults: true},
       ...profilePanels.map((panel, index) => ({
         name: `profile/${index + 1}-${panel}`, url: `${origin}/profile.html`, panel, profileStep: index + 1,
         select: index ? `#setup-stepper [data-step="${index + 1}"]` : null,

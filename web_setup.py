@@ -43,7 +43,8 @@ from core_setup import (
 from setup_wizard import GEMINI_SETUP_STRINGS, test_telegram, test_email
 from resume_optimizer import (
     GEMINI_OPT_IN_FIELD, extract_resume_section, generate_ats_resume_suggestion,
-    optimizer_strings, profile_has_gemini_consent, write_resume_text,
+    analyze_ats, ats_prompt, ats_relevance, optimizer_strings, profile_has_gemini_consent,
+    tailor_ats_markdown, write_resume_text,
 )
 from provisioning_strings import PROVISIONING_STRINGS, provisioning_messages
 from wizard_i18n import HTML_LANG, LOCALE_OPTIONS, WIZARD_UI_STRINGS
@@ -642,6 +643,73 @@ byId('btn-copy').addEventListener('click',async()=>{
 for(const [id,step] of [['btn-n2',2],['btn-p1',1],['btn-n3',3],['btn-p2',2]]){
   byId(id).addEventListener('click',()=>goStep(step));
 }
+let atsReview='';
+let atsMarkdown='';
+let atsRevision=0;
+let atsRequest;
+function clearAts(){
+  atsRevision++;
+  atsRequest?.abort();
+  atsReview=atsMarkdown='';
+  byId('ats-prompt').value='';
+  byId('ats-review').checked=false;
+  byId('ats-result').hidden=true;
+  byId('ats-panel').removeAttribute('aria-busy');
+  byId('ats-status').textContent='';
+}
+async function runAts(tailor){
+  if(tailor&&(!atsReview||!byId('ats-review').checked||!byId('ats-key').value.trim()))return;
+  atsRequest?.abort();
+  const controller=new AbortController();
+  atsRequest=controller;
+  const revision=++atsRevision;
+  const data=new FormData();
+  data.set('lang',langSelect.value);
+  data.set('ats_resume',byId('ats-resume').value);
+  data.set('ats_job',byId('ats-job').value);
+  if(tailor){
+    data.set('ats_confirm','1');
+    data.set('ats_review',atsReview);
+    data.set('ats_key',byId('ats-key').value.trim());
+    byId('ats-key').value='';
+  }
+  byId('ats-review').checked=false;
+  byId('ats-panel').setAttribute('aria-busy','true');
+  try{
+    const response=await fetch('/ats-optimize',{method:'POST',headers:{'X-Setup-Token':SETUP_TOKEN},
+      mode:'same-origin',redirect:'error',body:data,signal:controller.signal});
+    if(!response.ok)throw Error();
+    const result=await response.json();
+    if(revision!==atsRevision)return;
+    atsReview=result.review;
+    atsMarkdown=result.markdown;
+    byId('ats-prompt').value=result.prompt;
+    byId('ats-matched').textContent=result.matched.join(', ')||t('ats_none');
+    byId('ats-gaps').textContent=result.gaps.join(', ')||t('ats_none');
+    byId('ats-status').textContent=t('ats_counts')+' — '+result.counts.join(' / ')+
+      (result.hazards?' — '+t('ats_hazard'):'');
+    byId('ats-result').hidden=false;
+  }catch{
+    if(revision===atsRevision)byId('ats-status').textContent=t('request_failed');
+  }finally{
+    if(revision===atsRevision)byId('ats-panel').removeAttribute('aria-busy');
+  }
+}
+for(const id of ['ats-resume','ats-job'])byId(id).addEventListener('input',clearAts);
+byId('ats-analyze').addEventListener('click',()=>runAts(false));
+byId('ats-tailor').addEventListener('click',()=>runAts(true));
+byId('ats-download').addEventListener('click',()=>{
+  const url=URL.createObjectURL(new Blob([atsMarkdown],{type:'text/markdown'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download='ats-resume.md';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+window.addEventListener('pagehide',()=>{
+  clearAts();
+  for(const id of ['ats-resume','ats-job','ats-key'])byId(id).value='';
+});
 form.addEventListener('submit',onSaveSubmit);
 setLang(langSelect.value);
 </script>"""
@@ -935,6 +1003,23 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 <p id="connections-hint" class="hint" {copy_attrs('connections_intro')}</p>
 <ol class="hint"><li {copy_attrs('connections_step1')}</li><li {copy_attrs('connections_step2')}</li><li {copy_attrs('connections_step3')}</li></ol></details>
 <label for="connections_file" {copy_attrs('connections_label')}</label><input type="file" id="connections_file" name="connections_file" accept=".csv">
+<details id="ats-panel"><summary {copy_attrs('ats_title')}></summary>
+<label for="ats-resume" {copy_attrs('ats_resume')}></label>
+<textarea id="ats-resume" rows="5" maxlength="{RESUME_MAX_CHARS}"></textarea>
+<label for="ats-job" {copy_attrs('ats_job')}></label>
+<textarea id="ats-job" rows="5" maxlength="{RESUME_MAX_CHARS}"></textarea>
+<p><button type="button" id="ats-analyze" {copy_attrs('ats_analyze')}></button></p>
+<div id="ats-result" hidden>
+<h2 {copy_attrs('ats_matched')}></h2><p id="ats-matched"></p>
+<h2 {copy_attrs('ats_gaps')}></h2><p id="ats-gaps"></p>
+<label for="ats-prompt" {copy_attrs('ats_prompt')}></label>
+<textarea id="ats-prompt" rows="6" readonly></textarea>
+<label class="check"><input id="ats-review" type="checkbox"><span {copy_attrs('ats_review')}></span></label>
+<label for="ats-key" {copy_attrs('quick_key')}></label>
+<input type="password" id="ats-key" autocomplete="off">
+<p><button type="button" id="ats-tailor" {copy_attrs('ats_tailor')}></button></p>
+<p><button type="button" id="ats-download" {copy_attrs('ats_download')}></button></p>
+</div><p id="ats-status" role="status"></p></details>
 <details><summary {copy_attrs('opt_heading')}</summary>
 <p class="hint" {copy_attrs('opt_intro')}</p>
 <label class="check" for="preview_gemini_opt_in"><input type="checkbox" id="preview_gemini_opt_in"><span {copy_attrs('preview_consent')}</span></label>
@@ -1174,13 +1259,14 @@ class SetupHandler(BaseHTTPRequestHandler):
     _publication_fields = frozenset({"github_pat", "github_repository", "publish_profile", "publication_repo",
                                      "publication_branch", "run_now"})
 
-    def _post(self):
+    def _post(self) -> None:
         if not _authorized(self):
             self._deny(as_json=True)
             return
         ui = WIZARD_UI_STRINGS[self.request_locale]
         lookup = self.path == "/publication-target"
         if not lookup and self.path not in (
+            "/ats-optimize",
             "/", "/preview-roles", "/discover-roles", "/optimize-resume-only", "/apply-optimized-resume",
         ):
             self._json_error(404, ui["missing_page"])
@@ -1192,7 +1278,8 @@ class SetupHandler(BaseHTTPRequestHandler):
             self._json_error(400, ui["request_failed"])
             return
         digits = header.lstrip("0") or "0"
-        if len(digits) > 8 or int(digits) > (4096 if lookup else 16 * 1024 * 1024):
+        limit = 4096 if lookup else (512 * 1024 if self.path == "/ats-optimize" else 16 * 1024 * 1024)
+        if len(digits) > 8 or int(digits) > limit:
             self._json_error(413, ui["request_failed"] if lookup else f'{ui["upload_failed"]} (16 MB)')
             return
         content_len = int(digits)
@@ -1211,6 +1298,9 @@ class SetupHandler(BaseHTTPRequestHandler):
                 if not isinstance(name, str) or not name:
                     continue
                 if lookup and (fname or name not in ("github_pat", "github_repository", "lang")):
+                    self._json_error(400, ui["request_failed"])
+                    return
+                if self.path == "/ats-optimize" and name.startswith("ats_") and (fname or name in fields):
                     self._json_error(400, ui["request_failed"])
                     return
                 if name in self._publication_fields and (fname or name in fields):
@@ -1242,7 +1332,9 @@ class SetupHandler(BaseHTTPRequestHandler):
             return
         if not self._supported_locale(fields.get("lang")):
             self.request_locale = self._supported_locale(_read_saved_profile().get("language")) or self.request_locale
-        if self.path == "/apply-optimized-resume":
+        if self.path == "/ats-optimize":
+            self._ats_optimize(fields)
+        elif self.path == "/apply-optimized-resume":
             with server.mutation_lock:
                 self._apply_preview(server)
         elif self.path == "/preview-roles":
@@ -1260,6 +1352,26 @@ class SetupHandler(BaseHTTPRequestHandler):
         else:
             with server.mutation_lock:
                 self._save(server, fields, files)
+
+    def _ats_optimize(self, fields: dict[str, str]) -> None:
+        analysis = analyze_ats(fields.get("ats_resume", ""), fields.get("ats_job", ""))
+        prompt = ats_prompt(analysis)
+        if fields.get("ats_confirm") == "1":
+            key = fields.get("ats_key", "").strip()
+            if not key or fields.get("ats_review") != hashlib.sha256(prompt.encode()).hexdigest():
+                self._json_error(400, WIZARD_UI_STRINGS[self.request_locale]["request_failed"])
+                return
+            indices = ats_relevance(prompt, key)
+            if indices is None:
+                self._json_error(502, WIZARD_UI_STRINGS[self.request_locale]["request_failed"])
+                return
+            analysis["markdown"] = tailor_ats_markdown(analysis, indices)
+        self._json_response(200, {
+            "prompt": prompt, "review": hashlib.sha256(prompt.encode()).hexdigest(),
+            "markdown": analysis["markdown"], "gaps": analysis["gaps"], "matched": analysis["matched"],
+            "counts": [analysis["headings"], analysis["dated_lines"], analysis["measurable_bullets"]],
+            "hazards": analysis["parser_hazards"],
+        })
 
     @staticmethod
     def _publication_binding(server: SetupServer, token: str) -> str:

@@ -34,7 +34,9 @@ from core_setup import enforce_private_actions_guard
 from glassdoor_registry import resolve_glassdoor_url
 from outbound_https import USER_AGENT, DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS
-from matches_export import MATCHES_PATH, clean_connection_names, export_enabled, utc_timestamp, write_matches
+from matches_export import (
+    MATCHES_PATH, clean_connection_names, export_enabled, job_description_excerpt, utc_timestamp, write_matches,
+)
 from resume_optimizer import UNREDACTED_RESUME_HEADER
 from seen_jobs_state import SOURCE_HEALTH, retain_seen_jobs
 
@@ -2219,6 +2221,7 @@ def _export_matches(
             "id": key, "title": posting.title, "company": posting.company, "location": posting.location,
             "source": posting.job.get("source"), "url": posting.url, "fit_percent": fit["fit_percent"],
             "salary_info": assess_salary(posting.description)[1], "matched_at": first_seen,
+            "description_excerpt": job_description_excerpt(posting.description),
         })
     def details(company: str) -> tuple[int, list[str]]:
         names = _matching_connection_names(company, connection_names)

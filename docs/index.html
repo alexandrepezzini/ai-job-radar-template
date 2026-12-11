@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-57v22OaOydAxA4MqwPF4gxwIh58AYmi+SeeGyshJa3Q=' 'self'; style-src 'sha256-8wJBuiYlY1cs8WPPmBHfhUlSovlfOe/FAftfxjX0i4U=' 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-iurXakkOt7+d0sh/C1tbLT8IBKS3vxLs6XecQ91r6OM=' 'self'; style-src 'sha256-8wJBuiYlY1cs8WPPmBHfhUlSovlfOe/FAftfxjX0i4U=' 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="status-banner.css">
 <title>Set up AI Job Radar</title>
@@ -181,6 +181,7 @@ details a, .mode-card a:not(.action) { display: inline-block; min-block-size: 1.
     <p data-t="cloudMode">Prepare your profile in the browser. Download your files or publish them to a verified private GitHub copy to run scheduled searches.</p>
     <p><a id="jobs-viewer" class="action" href="jobs.html" data-t="jobsViewer">View matched jobs and weekly audits</a></p>
   </section>
+  <p><a class="action" href="ats-optimizer.html" data-t="atsOptimizer">ATS Résumé Optimizer</a></p>
   <details id="local-setup" class="mode-card">
   <summary data-t="localAlternative">Alternative: Run Wizard Locally via Terminal (Python 3.12)</summary>
   <ol class="stepper" role="list">
@@ -334,6 +335,7 @@ function render() {
       localMode: 'Skip Steps 1 and 2 and run the command in Step 3. No GitHub account or credentials are required for local setup.',
       cloudTitle: 'Run scheduled searches on GitHub',
       cloudMode: 'Create a private copy and enable GitHub Actions. Prepare your files in the browser, then publish to the verified private copy or download them and upload them manually. Configure your notification secrets in the private copy. Never upload personal files to the public template.',
+      atsOptimizer: 'ATS Résumé Optimizer',
       browserProfile: 'Prepare a profile in your browser (no installation)',
     },
     'pt-BR': {
@@ -345,6 +347,7 @@ function render() {
       localMode: 'Pule as etapas 1 e 2 e execute o comando da etapa 3. A configuração local não exige conta no GitHub nem credenciais.',
       cloudTitle: 'Ativar buscas agendadas no GitHub',
       cloudMode: 'Crie uma cópia privada e habilite o GitHub Actions. Prepare os arquivos no navegador e publique-os na cópia privada verificada, ou baixe-os para enviá-los manualmente. Configure os secrets de notificação na cópia privada. Nunca envie arquivos pessoais ao template público.',
+      atsOptimizer: 'Otimizador de Currículo ATS',
       browserProfile: 'Prepare seu perfil no navegador (sem instalação)',
     },
     'es-MX': {
@@ -356,6 +359,7 @@ function render() {
       localMode: 'Omite los pasos 1 y 2 y ejecuta el comando del paso 3. La configuración local no requiere una cuenta de GitHub ni credenciales.',
       cloudTitle: 'Activar búsquedas programadas en GitHub',
       cloudMode: 'Crea una copia privada y habilita GitHub Actions. Prepara los archivos en el navegador y publícalos en la copia privada verificada, o descárgalos para subirlos manualmente. Configura los secretos de notificación en la copia privada. Nunca subas archivos personales a la plantilla pública.',
+      atsOptimizer: 'Optimizador de Currículum ATS',
       browserProfile: 'Prepara tu perfil en el navegador (sin instalación)',
     },
   };
