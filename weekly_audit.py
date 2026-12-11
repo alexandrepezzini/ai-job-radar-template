@@ -30,7 +30,9 @@ from matches_export import (
     AUDIT_PATH, DetailMode, DiscoverySummary, SkillRow, SourceRow, SourceStatus, export_enabled, skill_row, write_audit,
 )
 from outbound_https import USER_AGENT, DirectHTTPSClient, OutboundPolicyError, https_target
-from resume_optimizer import RESUME_MAX_CHARS, resolve_gemini_models, saved_gemini_consent
+from resume_optimizer import (
+    RESUME_MAX_CHARS, UNREDACTED_RESUME_HEADER, resolve_gemini_models, saved_gemini_consent,
+)
 from role_proposals import MAX_PENDING_ROLES, PENDING_ROLES_PATH, PendingRoles, validate_role_suggestions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -577,6 +579,8 @@ def analyze_with_gemini(report_md: str) -> list[str]:
             cv_raw = f.read(RESUME_MAX_CHARS)
     except FileNotFoundError:
         cv_raw = ""
+    if cv_raw.startswith(UNREDACTED_RESUME_HEADER):
+        return []
     safe_cv = sanitize_untrusted_text(cv_raw, max_chars=RESUME_MAX_CHARS)
     safe_rep = sanitize_untrusted_text(report_md, max_chars=5000)
     payload = {

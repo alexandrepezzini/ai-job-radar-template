@@ -54,6 +54,19 @@ If you set up your profile before employment-based inference was added, rerun th
 
 For recognized skills, an explicit duration such as `Python (3 years)` takes precedence. Otherwise, the wizard estimates whole years for skills mentioned under recognizable dated jobs. It counts overlapping job periods only once per skill. A skill mention without a usable duration can remain in the profile with zero years; that records a known skill, not evidence that it meets a posting's minimum. Use clear employment headings and month/year ranges where possible, and treat inferred years as estimates.
 
+### Optional local private mode
+
+Run the helper from the root of your own private GitHub clone. Supply a fine-grained token scoped to that clone with read access to repository metadata as `PRIVATE_MODE_GITHUB_TOKEN`. The helper checks the actual Git origin and verifies its visibility with GitHub before reading uploads. It writes files locally.
+
+```bash
+python -m scripts.configure_private_mode --connections /path/to/Connections.csv
+python -m scripts.configure_private_mode --resume /path/to/resume.pdf --no-redact
+```
+
+Importing connections saves aggregate counts and up to 10 names per company for up to 150 companies. If you later publish that profile to your private default branch, configured Telegram or Gmail alerts and the private match snapshot can include those names. Remove `network_connection_names` from the profile to return to count-only mode. The next export clears names from the current snapshot. Existing messages and Git history retain earlier exports.
+
+With `--no-redact`, PDF, Markdown, and text résumés are saved to `sanitized_resume.md` with their personal information intact and a local-only marker. Keep that file out of commits and uploads. The weekly audit and résumé optimizer refuse Gemini while the profile flag is set. The file marker also blocks use of the saved résumé if the profile flag is missing. Leave the marker in place. Re-run the helper with `--resume` and omit `--no-redact` to replace the local file with the redacted version. The browser wizard keeps its default anonymous counts and redaction.
+
 ### Run a workflow manually
 
 In your private copy, open **Actions**, select a workflow, and choose **Run workflow**. Select the repository's actual default branch, as shown on GitHub. It may be named `main` or something else. The runtime jobs skip non-default refs and check out the default branch. Before dispatching, verify that `user_profile.json`, `sanitized_resume.md`, and any workflow changes you want to use are on that branch, not just in your local checkout or a feature branch.

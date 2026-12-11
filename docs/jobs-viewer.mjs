@@ -28,7 +28,7 @@ const strings = {
     complete: 'Finished loading private results.', noJobs: 'No jobs in the latest snapshot.', noFilter: 'No jobs match these filters.',
     count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
     fit: 'Fit', salary: 'Salary', sources: 'Source health', status: 'Status', details: 'Detail mode', fetched: 'Fetched', matched: 'Matched',
-    skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', glassdoor: 'Company reviews (Glassdoor)',
+    skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', glassdoor: 'Company reviews (Glassdoor)', connections: 'LinkedIn connections',
   },
   'pt-BR': {
     title: 'AI Job Radar: Visualizador privado', setupBack: 'Voltar ao guia de instalação',
@@ -52,7 +52,7 @@ const strings = {
     complete: 'Carregamento dos resultados privados concluído.', noJobs: 'Não há vagas no registro mais recente.', noFilter: 'Nenhuma vaga corresponde aos filtros.',
     count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidade', salary: 'Salário', sources: 'Estado das fontes', status: 'Status', details: 'Nível de detalhes', fetched: 'Coletadas', matched: 'Correspondências',
-    skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', glassdoor: 'Avaliações da empresa (Glassdoor)',
+    skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', glassdoor: 'Avaliações da empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
   },
   'es-MX': {
     title: 'AI Job Radar: Visor privado', setupBack: 'Volver a la guía de instalación',
@@ -76,7 +76,7 @@ const strings = {
     complete: 'Terminó la carga de los resultados privados.', noJobs: 'No hay vacantes en el registro más reciente.', noFilter: 'Ninguna vacante coincide con los filtros.',
     count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidad', salary: 'Sueldo', sources: 'Estado de las fuentes', status: 'Estado', details: 'Nivel de detalle', fetched: 'Recopiladas', matched: 'Coincidencias',
-    skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva', glassdoor: 'Reseñas de la empresa (Glassdoor)',
+    skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva', glassdoor: 'Reseñas de la empresa (Glassdoor)', connections: 'Contactos de LinkedIn',
   },
 };
 
@@ -179,10 +179,15 @@ function parseSnapshot(input, kind) {
           row.fit_percent < 0 || row.fit_percent > 100) throw new ViewerError('invalidData');
       ids.add(id);
       const company = text(row.company, 512);
+      const rawNames = row.connection_names === undefined ? [] : row.connection_names;
+      if (!Array.isArray(rawNames) || rawNames.length > 10) throw new ViewerError('invalidData');
+      const connectionNames = rawNames.map(name => text(name, 192));
+      const connectionCount = row.connection_count === undefined ? 0 : count(row.connection_count);
+      if (connectionNames.length > connectionCount) throw new ViewerError('invalidData');
       return {title: text(row.title, 512), company, location: text(row.location, 512, true),
         source: text(row.source, 512), url: jobURL(row.url), fit: row.fit_percent,
         salary: row.salary_info === null ? null : text(row.salary_info, 400, true), found: utc(row.matched_at),
-        glassdoor: glassdoorURL(row.glassdoor_url, company)};
+        glassdoor: glassdoorURL(row.glassdoor_url, company), connectionNames, connectionCount};
     });
     return {generated, matches};
   }
@@ -358,6 +363,11 @@ function renderJobs() {
     labeled(card, 'fit', percent.format(job.fit / 100));
     labeled(card, 'foundOn', `${displayDate(job.found)} UTC`);
     if (job.salary) labeled(card, 'salary', job.salary);
+    if (job.connectionNames.length) {
+      const referrals = make('p');
+      referrals.textContent = `${t('connections')} (${number.format(job.connectionCount)}): ${job.connectionNames.join(', ')}`;
+      card.append(referrals);
+    }
     if (job.glassdoor) {
       const reviews = make('p');
       appendLink(reviews, t('glassdoor'), job.glassdoor);

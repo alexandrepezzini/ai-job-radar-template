@@ -5,7 +5,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -35,6 +35,8 @@ class Match(TypedDict):
     salary_info: str | None
     matched_at: str
     glassdoor_url: NotRequired[str | None]
+    connection_names: NotRequired[list[str]]
+    connection_count: NotRequired[int]
 
 
 class SourceRow(TypedDict):
@@ -99,6 +101,19 @@ def _text(value: object, limit: int = 256) -> str:
     return " ".join(value.split())[:limit].strip()
 
 
+def clean_connection_name(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    cleaned = "".join(character for character in value if character.isprintable() or character.isspace())
+    return _text(cleaned, 96)
+
+
+def clean_connection_names(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(name for entry in value[:10] if (name := clean_connection_name(entry))))
+
+
 def utc_timestamp(value: object) -> str | None:
     if not isinstance(value, str) or len(value) > 40 or "T" not in value:
         return None
@@ -130,6 +145,11 @@ def _match(raw: Mapping[str, object], when: str) -> Match | None:
         "source": source, "url": url, "fit_percent": score, "salary_info": _text(raw.get("salary_info"), 128) or None,
         "matched_at": utc_timestamp(raw.get("matched_at")) or when,
     }
+    names = clean_connection_names(raw.get("connection_names"))
+    count = raw.get("connection_count")
+    if names and isinstance(count, int) and not isinstance(count, bool) and len(names) <= count <= 2**53 - 1:
+        result["connection_names"] = names
+        result["connection_count"] = count
     # Never trust a review URL supplied by a source or a historical snapshot.
     if (reviews := safe_glassdoor_url(resolve_glassdoor_url(company))) is not None:
         result["glassdoor_url"] = reviews
@@ -284,7 +304,10 @@ def _atomic_write(path: Path, snapshot: MatchesSnapshot | AuditSnapshot) -> None
             tmp.unlink(missing_ok=True)
 
 
-def write_matches(path: Path, candidates: Iterable[Mapping[str, object]], *, now: datetime) -> None:
+def write_matches(
+    path: Path, candidates: Iterable[Mapping[str, object]], *, now: datetime,
+    connection_details: Callable[[str], tuple[int, list[str]]] | None = None,
+) -> None:
     when = _utc(now)
     prior = read_snapshot(path, "matches")["matches"] if _regular_status(path) else []
     merged = {row["id"]: row for row in prior}
@@ -298,7 +321,16 @@ def write_matches(path: Path, candidates: Iterable[Mapping[str, object]], *, now
         merged.values(), key=lambda row: (datetime.fromisoformat(row["matched_at"]), row["fit_percent"], row["id"]),
         reverse=True,
     )
-    _atomic_write(path, {"schema_version": 1, "generated_at": when, "matches": recent[:MAX_MATCHES]})
+    recent = recent[:MAX_MATCHES]
+    if connection_details is not None:
+        for match in recent:
+            names_count, names = connection_details(match["company"])
+            match.pop("connection_names", None)
+            match.pop("connection_count", None)
+            if names:
+                match["connection_names"] = names
+                match["connection_count"] = names_count
+    _atomic_write(path, {"schema_version": 1, "generated_at": when, "matches": recent})
 
 
 def write_audit(
