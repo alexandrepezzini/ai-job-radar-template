@@ -1,6 +1,7 @@
 """Opt-in Chromium and axe-core checks for all wizard steps and locales."""
 
 import hashlib
+import json
 import os
 import re
 import threading
@@ -80,8 +81,6 @@ class NavigationMarkupTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
 class NavigationAccessibilityTests(unittest.TestCase):
     def test_feedback_dialog_posts_only_opt_in_fields_and_restores_focus(self) -> None:
-        import json
-
         from playwright.sync_api import Route, expect, sync_playwright
 
         from test_browser_export import ORIGIN, serve_profile
@@ -276,7 +275,8 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
                         for index, panel_id in enumerate(panels, 1):
                             with self.subTest(scheme=scheme, locale=locale, step=index):
                                 button = nav.locator(f'[data-step="{index}"]')
-                                page.locator("#theme").focus()
+                                page.locator("#theme").press("Tab")
+                                expect(page.locator(".nav-shell-feedback")).to_be_focused()
                                 for _ in range(index):
                                     page.keyboard.press("Tab")
                                 expect(button).to_be_focused()
@@ -336,14 +336,19 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
                            'access-control-allow-headers': 'content-type, x-goog-api-key'}
                 if route.request.method == 'OPTIONS':
                     route.fulfill(status=204, headers=headers)
-                elif route.request.method == 'GET':
-                    route.fulfill(json={'models': [{'name': 'models/gemini-3-flash-preview',
-                                                    'supportedGenerationMethods': ['generateContent']}]},
-                                  headers=headers)
+                elif (route.request.method == 'POST' and
+                      urlsplit(route.request.url).path == '/v1beta/models/gemini-3.8-flash:generateContent'):
+                    payload = route.request.post_data_json
+                    config = payload.get("generationConfig") if isinstance(payload, dict) else None
+                    self.assertIsInstance(config, dict)
+                    if isinstance(config, dict):
+                        self.assertEqual(config.get("responseMimeType"), "application/json")
+                    route.fulfill(json={"candidates": [{
+                        "finishReason": "STOP", "content": {"parts": [{"text": json.dumps("Synthetic draft")}]},
+                    }]}, headers=headers)
                 else:
-                    route.fulfill(json={'candidates': [{'finishReason': 'STOP',
-                                                       'content': {'parts': [{'text': 'Synthetic draft'}]}}]},
-                                  headers=headers)
+                    external.append(route.request.url)
+                    route.abort()
             elif (route.request.url.startswith(f"{origin}/") and path.resolve().is_relative_to(docs.resolve())
                 and path.suffix in kinds and path.is_file()):
                 route.fulfill(path=path, content_type=kinds[path.suffix])
