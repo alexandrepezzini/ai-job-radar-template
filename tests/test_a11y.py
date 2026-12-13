@@ -121,6 +121,14 @@ class NavigationAccessibilityTests(unittest.TestCase):
                 sessionStorage.setItem('token', 'private-token-fixture');
             }""")
             trigger.press("Enter")
+            expect(dialog).to_be_visible()
+            page.evaluate("""() => {
+                document.querySelector('dialog.feedback-dialog').close();
+                document.querySelector('.nav-shell-feedback').click();
+            }""")
+            expect(dialog).to_be_visible()
+            expect(page.locator("dialog.feedback-dialog")).to_have_count(1)
+            expect(dialog.get_by_label("Category")).to_be_focused()
             dialog.get_by_label("Message").fill("Synthetic feedback")
             dialog.get_by_role("button", name="Send feedback").click()
             issue = dialog.get_by_role("link", name="Open GitHub Issue")
@@ -135,6 +143,7 @@ class NavigationAccessibilityTests(unittest.TestCase):
             self.assertNotIn("private-", json.dumps(payload))
             for locale, label in (("pt-BR", "Enviar feedback"), ("es-MX", "Enviar comentarios")):
                 page.keyboard.press("Escape")
+                expect(dialog).to_have_count(0)
                 page.locator("#locale").select_option(locale)
                 trigger.press("Enter")
                 expect(dialog.get_by_role("button", name=label)).to_be_visible()

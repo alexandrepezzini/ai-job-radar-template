@@ -29,7 +29,7 @@ feedback.className = 'nav-shell-feedback';
 feedback.setAttribute('aria-haspopup', 'dialog');
 shell.querySelector('.nav-shell-preferences').append(feedback);
 feedback.addEventListener('click', async () => {
-  if (feedback.getAttribute('aria-busy') === 'true' || document.querySelector('dialog.feedback-dialog')) return;
+  if (feedback.getAttribute('aria-busy') === 'true' || document.querySelector('dialog.feedback-dialog[open]')) return;
   feedback.setAttribute('aria-busy', 'true');
   try {
     const {openFeedback} = await import('./feedback-modal.mjs');

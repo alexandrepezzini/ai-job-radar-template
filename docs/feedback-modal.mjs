@@ -36,6 +36,8 @@ function add(parent, tag, text = '', attributes = {}) {
 }
 
 export function openFeedback(trigger, selectedLocale, activeRoute) {
+  for (const stale of document.querySelectorAll('dialog.feedback-dialog:not([open])')) stale.remove();
+  if (document.querySelector('dialog.feedback-dialog[open]')) return;
   const locale = Object.hasOwn(copy, selectedLocale) ? selectedLocale : 'en-US';
   const page = /^(?:index|profile|jobs|ats-optimizer)\.html$/u.test(activeRoute) ? activeRoute : 'index.html';
   const [heading, categoryLabel, bug, suggestion, praise, messageLabel, emailLabel, privacy, send, close,
@@ -78,7 +80,7 @@ export function openFeedback(trigger, selectedLocale, activeRoute) {
   dialog.addEventListener('close', () => {
     pending.abort();
     dialog.remove();
-    trigger.focus();
+    if (!document.querySelector('dialog.feedback-dialog[open]')) trigger.focus();
   }, {once: true});
   dialog.addEventListener('keydown', event => {
     if (event.key !== 'Tab') return;
