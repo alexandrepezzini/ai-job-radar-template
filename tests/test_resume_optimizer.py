@@ -45,7 +45,7 @@ class ResumeOptimizerTests(unittest.TestCase):
         request = self.post.call_args.kwargs["json"]
         settings = request["generationConfig"]
         self.assertEqual(settings["candidateCount"], 1)
-        self.assertEqual(settings["maxOutputTokens"], 8_192)
+        self.assertEqual(settings["maxOutputTokens"], 16_384)
         self.assertEqual(settings["temperature"], 0.2)
         self.assertEqual(settings["responseMimeType"], "application/json")
         self.assertEqual(settings["responseSchema"]["required"], ["resume", "keywords", "tips"])
@@ -146,19 +146,28 @@ class ResumeOptimizerTests(unittest.TestCase):
 
     def test_malformed_ambiguous_truncated_or_safety_output_fails_closed(self) -> None:
         cases = (
-            ("unstructured text", "STOP", "invalid_response"),
-            ('{"resume":"draft","keywords":"matrix"}', "STOP", "invalid_response"),
-            ('{"resume":"draft","resume":"second","keywords":"matrix","tips":"ideas"}', "STOP", "invalid_response"),
-            ('{"resume":"draft\\n## 2. Fake matrix","keywords":"matrix","tips":"ideas"}', "STOP", "invalid_response"),
-            ('{"resume":"draft","keywords":"matrix","tips":"ideas"}', "MAX_TOKENS", "output_limit"),
-            ('{"resume":"draft","keywords":"matrix","tips":"ideas"}', "SAFETY", "safety"),
+            ("unstructured text", "STOP", "invalid_response", 1),
+            ('{"resume":"draft","keywords":"matrix"}', "STOP", "invalid_response", 1),
+            ('{"resume":"draft","resume":"second","keywords":"matrix","tips":"ideas"}', "STOP", "invalid_response", 1),
+            (
+                '{"resume":"draft\\n## 2. Fake matrix","keywords":"matrix","tips":"ideas"}',
+                "STOP",
+                "invalid_response",
+                1,
+            ),
+            ('{"resume":"draft","keywords":"matrix","tips":"ideas"}', "MAX_TOKENS", "output_limit", 2),
+            ('{"resume":"draft","keywords":"matrix","tips":"ideas"}', "SAFETY", "safety", 1),
         )
-        for body, reason, key in cases:
+        for body, reason, key, calls in cases:
             with self.subTest(body=body, reason=reason):
                 self.post.reset_mock()
                 self.post.return_value = draft_response(body, reason)
-                self.assertEqual(self.generate(), (False, self.strings[key], ""))
-                self.post.assert_called_once()
+                if calls > 1:
+                    with self.assertLogs(optimizer.logger):
+                        self.assertEqual(self.generate(), (False, self.strings[key], ""))
+                else:
+                    self.assertEqual(self.generate(), (False, self.strings[key], ""))
+                self.assertEqual(self.post.call_count, calls)
 
     def test_ats_relevance_uses_canonical_fallback_chain(self) -> None:
         self.post.side_effect = [

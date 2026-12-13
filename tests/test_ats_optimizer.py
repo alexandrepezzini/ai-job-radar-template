@@ -121,8 +121,85 @@ class ATSOptimizerTests(unittest.TestCase):
         self.assertEqual(result["headings"], 2)
         self.assertEqual(result["dated_lines"], 1)
         self.assertEqual(result["measurable_bullets"], 1)
-        self.assertTrue(result["parser_hazards"])
+        self.assertFalse(result["parser_hazards"])
         self.assertEqual(result["matched"], ["python", "sql"])
+
+    def test_multirole_wrapped_bullets_and_inline_pipes_avoid_false_hazards(self) -> None:
+        resume = "\n".join([
+            "Sample Person | sample@example.invalid | linkedin.com/in/sample-person",
+            "Professional Summary",
+            "Staff engineer focused on reliability.",
+            "Technical Skills",
+            "Python | SQL | Kubernetes | AWS | Terraform",
+            "Work Experience",
+            "Staff Engineer | Example Corp | 01/2024 - Present",
+            "• Led global incident automation across enterprise accounts,",
+            "reducing MTTR by 35% and maintaining 99,95% SLA.",
+            "▪\tScaled telemetry pipeline to $2M ARR customers with 3x throughput.",
+            "Senior Engineer | Sample Labs | Jan. 2022 – Dec. 2023",
+            "◦Built zero-downtime migration tooling serving 1,200+ tenants.",
+            "•",
+            "Cut cloud spend by R$150k annually.",
+            "Support Engineer | Fixture Systems | Jan de 2020 a Dez de 2021",
+            "– Resolved 40+ P1 escalations per quarter.",
+            "Education",
+            "B.S. Computer Science | 2016–2019",
+            "Certifications",
+            "CKA | 2023–2026",
+        ])
+        result = optimizer.analyze_ats(resume, "Python Kubernetes AWS")
+        self.assertEqual(result["headings"], 5)
+        self.assertEqual(result["dated_lines"], 5)
+        self.assertEqual(result["measurable_bullets"], 5)
+        self.assertFalse(result["parser_hazards"])
+
+    def test_genuine_tables_columns_and_replacement_glyphs_flag_hazards(self) -> None:
+        cases = (
+            ("markdown_table", "Skills\n| Skill | Years |\n| --- | --- |\n| Python | 5 |\n"),
+            ("pipe_rows", "Skills\n| Python | 5 |\n| SQL | 4 |\n"),
+            ("tab_columns", "Experience\tTop Skills\nEngineer\tPython\n"),
+            ("triple_tab_row", "Role\tCompany\t2021-2024\n"),
+            ("space_columns", "Experience      Top Skills\nEngineer        Python\n2021-2024       Kubernetes\n"),
+            ("replacement_char", "Experience\n- Improved uptime \ufffd by 20%\n"),
+        )
+        for label, text in cases:
+            with self.subTest(case=label):
+                self.assertTrue(optimizer.analyze_ats(text, "Python")["parser_hazards"])
+
+    def test_ats_relevance_uses_schema_handles_fenced_json_and_rejects_truncation(self) -> None:
+        from unittest.mock import Mock, patch
+
+        ok_reply = Mock(
+            status_code=200,
+            content=b"{}",
+            **{"json.return_value": {"candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [
+                    {"thought": True, "text": "internal"},
+                    {"text": '```json\n{"summary":[0],"experience":[2,3]}\n```'},
+                ]},
+            }]}},
+        )
+        with (
+            patch.object(optimizer, "enforce_private_actions_guard"),
+            patch.object(optimizer._gemini_client, "post", return_value=ok_reply) as post,
+        ):
+            indices = optimizer.ats_relevance("Reviewed prompt", "synthetic")
+        self.assertEqual(indices, [0, 2, 3])
+        config = post.call_args.kwargs["json"]["generationConfig"]
+        self.assertEqual(config["maxOutputTokens"], 16_384)
+        self.assertEqual(config["responseSchema"]["required"], list(optimizer._ATS_SECTIONS))
+        for bad_payload in (
+            {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "[0]"}]}}]},
+            {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"missing_gaps":[1]}'}]}}]},
+            {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"unknown":[1]}'}]}}]},
+        ):
+            bad_reply = Mock(status_code=200, content=b"{}", **{"json.return_value": bad_payload})
+            with (
+                patch.object(optimizer, "enforce_private_actions_guard"),
+                patch.object(optimizer._gemini_client, "post", return_value=bad_reply),
+            ):
+                self.assertIsNone(optimizer.ats_relevance("Reviewed prompt", "synthetic"))
 
     def test_cli_exports_contact_and_reports_gaps_offline(self) -> None:
         import contextlib

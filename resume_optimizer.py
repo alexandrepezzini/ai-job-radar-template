@@ -21,10 +21,11 @@ from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, h
 logger = logging.getLogger(__name__)
 GEMINI_HOST = "generativelanguage.googleapis.com"
 GEMINI_FALLBACK_MODELS: tuple[str, ...] = cfg.GEMINI_FALLBACK_MODELS
-GEMINI_DEADLINE_SECONDS = 25.0
-GEMINI_MAX_OUTPUT_TOKENS = 8_192
+GEMINI_DEADLINE_SECONDS = 60.0
+GEMINI_MAX_OUTPUT_TOKENS = 16_384
 GEMINI_MAX_TEXT_CHARS = 32_000
 GEMINI_MAX_RESPONSE_BYTES = 256 * 1024
+GEMINI_MAX_ERROR_RESPONSE_BYTES = 16 * 1024
 GEMINI_DEFAULT_TEMPERATURE = 0.2
 GEMINI_OPT_IN_FIELD = "gemini_opt_in"
 UNREDACTED_RESUME_HEADER = "<!-- ai-job-radar: unredacted local resume -->\n"
@@ -59,6 +60,7 @@ _FALLBACK_REASONS: frozenset[GeminiFailureReason] = frozenset({
     "upstream_unavailable",
     "timeout",
     "model_unavailable",
+    "outputLimit",
 })
 
 
@@ -96,7 +98,26 @@ def _remaining(deadline: float, per_request_limit: float) -> float:
     return min(remaining, per_request_limit)
 
 
-def _http_failure(status: int) -> GeminiRequestError:
+def _http_failure(response: Any) -> GeminiRequestError:
+    status = int(response.status_code)
+    if status == 400:
+        raw_content = getattr(response, "content", None)
+        if isinstance(raw_content, (bytes, bytearray)) and 0 < len(raw_content) <= GEMINI_MAX_ERROR_RESPONSE_BYTES:
+            try:
+                error = json.loads(raw_content).get("error")
+            except (ValueError, AttributeError, RecursionError):
+                error = None
+            if isinstance(error, dict):
+                details = error.get("details")
+                detail_items = details if isinstance(details, list) else []
+                message = error.get("message")
+                if (
+                    any(isinstance(d, dict) and d.get("reason") == "API_KEY_INVALID" for d in detail_items)
+                    or error.get("status") in ("UNAUTHENTICATED", "PERMISSION_DENIED")
+                    or (isinstance(message, str) and "api key not valid" in message.casefold())
+                ):
+                    return GeminiRequestError("invalid_key", status=status)
+        return GeminiRequestError("failed", status=status)
     if status == 404:
         return GeminiRequestError("model_unavailable", status=status)
     if status == 429:
@@ -155,7 +176,7 @@ def request_gemini(
     max_text_chars: int = GEMINI_MAX_TEXT_CHARS,
     deadline_seconds: float = GEMINI_DEADLINE_SECONDS,
     models: Sequence[str] | None = None,
-    allow_json_fence: bool = False,
+    allow_json_fence: bool = True,
     on_progress: Callable[[str], None] | None = None,
 ) -> GeminiResponse:
     """Invoke Gemini generateContent with the canonical fallback chain and shared deadline."""
@@ -211,7 +232,7 @@ def request_gemini(
             status = response.status_code
             if status != 200:
                 logger.warning("Gemini model %s returned HTTP %d", model, status)
-                failure = _http_failure(status)
+                failure = _http_failure(response)
                 if failure.reason not in _FALLBACK_REASONS:
                     raise failure
             else:
@@ -224,19 +245,26 @@ def request_gemini(
                     decoded_body = response.json()
                 except (ValueError, RecursionError) as exc:
                     raise GeminiRequestError("bad_response") from exc
-                text = _extract_gemini_text(decoded_body, api_key=key, max_text_chars=max_text_chars)
-                if response_mime_type == "application/json":
-                    json_text = text
-                    if allow_json_fence:
-                        fence_match = _JSON_FENCE.fullmatch(text)
-                        if fence_match is not None:
-                            json_text = fence_match[1]
-                    try:
-                        parsed = json.loads(json_text, object_pairs_hook=_unique_object)
-                    except (ValueError, RecursionError) as exc:
-                        raise GeminiRequestError("bad_response") from exc
-                    return GeminiResponse(model=model, text=text, data=parsed)
-                return GeminiResponse(model=model, text=text, data=text)
+                try:
+                    text = _extract_gemini_text(decoded_body, api_key=key, max_text_chars=max_text_chars)
+                except GeminiRequestError as exc:
+                    if exc.reason not in _FALLBACK_REASONS:
+                        raise
+                    logger.warning("Gemini model %s returned %s", model, exc.reason)
+                    failure = exc
+                else:
+                    if response_mime_type == "application/json":
+                        json_text = text
+                        if allow_json_fence:
+                            fence_match = _JSON_FENCE.fullmatch(text)
+                            if fence_match is not None:
+                                json_text = fence_match[1]
+                        try:
+                            parsed = json.loads(json_text, object_pairs_hook=_unique_object)
+                        except (ValueError, RecursionError) as exc:
+                            raise GeminiRequestError("bad_response") from exc
+                        return GeminiResponse(model=model, text=text, data=parsed)
+                    return GeminiResponse(model=model, text=text, data=text)
 
         if monotonic() >= deadline:
             raise GeminiRequestError("timeout")
@@ -439,22 +467,97 @@ _CONTACT = {
     "LINKEDIN": r"^.*linkedin\.com/in/.*$",
     "LOCATION": r"^\s*(?:location|localiza[cç][aã]o|ubicaci[oó]n)\s*:.*$",
 }
-_HEADINGS = ("summary", "experience", "education", "skills", "certifications", "languages",
-             "resumo", "experiência", "formação acadêmica", "competências", "certificações", "idiomas",
-             "perfil", "experiencia", "educación", "habilidades", "certificaciones")
+_HEADINGS = frozenset((
+    "summary", "professional summary", "career summary", "profile",
+    "experience", "work experience", "professional experience",
+    "education", "skills", "core skills", "technical skills",
+    "certifications", "licenses & certifications", "licenses and certifications",
+    "languages", "projects", "achievements", "key achievements",
+    "resumo", "resumo profissional", "experiência", "experiência profissional", "experiencia profissional",
+    "formação", "formação acadêmica", "educação", "competências", "competências técnicas", "habilidades técnicas",
+    "certificações", "certificações e cursos", "idiomas", "projetos", "realizações",
+    "perfil", "perfil profesional", "resumen", "resumen profesional",
+    "experiencia", "experiencia profesional", "experiencia laboral",
+    "educación", "formación académica", "habilidades", "certificaciones", "proyectos", "logros",
+))
 _EMPLOYMENT_RANGE = re.compile(
     r"\b(?:19|20)\d{2}\b\s*(?:[-–—]|to\b|a\b|até\b)\s*"
-    r"(?:[^\W\d_]+\s+)?(?:(?:19|20)\d{2}|present|current|atual|presente|actualidad)\b", re.I,
+    r"(?:(?:[^\W\d_]+\.?(?:\s+de)?|\d{1,2}[/.])\s*)?"
+    r"(?:(?:19|20)\d{2}|present|current|atual|presente|actualidad)\b",
+    re.I,
 )
+_BULLET_START = re.compile(r"^\s*(?:[-*–—]\s+|[•▪■▫◦‣⁃∙●○▸►➢➤])")
+_BULLET_PREFIX = re.compile(r"^\s*(?:[-*–—]\s+|[•▪■▫◦‣⁃∙●○▸►➢➤]\s*)")
+_METRIC_NUMBER = re.compile(r"(?<!\w)\d")
+_MARKDOWN_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
+_PIPE_TABLE_ROW = re.compile(r"^\s*\|.+\|\s*$")
+_CONTROL_HAZARD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]")
 _WORD = re.compile(r"[^\W\d_][\w+#.-]+", re.UNICODE)
 _STOP = frozenset("and the with for you are our this that will from have para com por las los una que del con".split())
 
 
 _ATS_SECTIONS = ("summary", "skills", "experience", "education", "certifications", "missing_gaps")
+_ATS_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {section: {"type": "ARRAY", "items": {"type": "INTEGER"}} for section in _ATS_SECTIONS},
+    "required": list(_ATS_SECTIONS),
+}
 _CONTACT_LABEL = re.compile(
     r"^\s*#*\s*(?:name|nome|nombre|e-?mail|phone|tel[eé]fono|telefone|tel|location|localiza[cç][aã]o|ubicaci[oó]n|linkedin)\s*:\s*",
     re.I,
 )
+
+
+def _normalize_heading(line: str) -> str:
+    return " ".join(line.strip().lstrip("#").strip().rstrip(":").split()).casefold()
+
+
+def _count_measurable_bullets(lines: list[str]) -> int:
+    count = 0
+    current: str | None = None
+
+    def flush() -> None:
+        nonlocal count, current
+        if current is not None and _METRIC_NUMBER.search(current):
+            count += 1
+        current = None
+
+    for line in lines:
+        trimmed = line.strip()
+        if not trimmed:
+            flush()
+            continue
+        if _BULLET_START.match(line):
+            flush()
+            current = _BULLET_PREFIX.sub("", line, count=1).strip()
+            continue
+        if current is not None:
+            if _normalize_heading(line) in _HEADINGS or _EMPLOYMENT_RANGE.search(line):
+                flush()
+            else:
+                current = f"{current} {trimmed}" if current else trimmed
+    flush()
+    return count
+
+
+def _has_parser_hazards(lines: list[str]) -> bool:
+    pipe_rows = 0
+    tab_rows = 0
+    wide_gap_rows = 0
+    for line in lines:
+        if _CONTROL_HAZARD.search(line) or _MARKDOWN_TABLE_SEP.match(line):
+            return True
+        if _PIPE_TABLE_ROW.match(line):
+            pipe_rows += 1
+        body = _BULLET_PREFIX.sub("", line, count=1).strip()
+        tabs = body.count("\t")
+        if tabs >= 2:
+            return True
+        if tabs == 1:
+            tab_rows += 1
+        if re.search(r"\S {4,}\S", body):
+            wide_gap_rows += 1
+    return pipe_rows >= 2 or tab_rows >= 2 or wide_gap_rows >= 3
 
 
 def _ats_contact_patterns(header: list[tuple[str, str]]) -> list[re.Pattern[str]]:
@@ -516,7 +619,7 @@ def analyze_ats(resume: str, job: str, edited_contact: str = "") -> ATSAnalysis:
     for index, line in enumerate(lines):
         if split_name and index < 2:
             continue
-        is_header = index < 12 and not line.lstrip().startswith(("- ", "* ", "• "))
+        is_header = index < 12 and not _BULLET_START.match(line)
         keys = [key for key, pattern in _CONTACT.items() if is_header and re.fullmatch(pattern, line, re.I)]
         if index == 0 and not keys and re.fullmatch(r"#?\s*[^\W\d_]+(?:[ -][^\W\d_]+){1,3}", line):
             if "[CANDIDATE_NAME_REMOVED]" in sanitize_pii(line):
@@ -533,7 +636,7 @@ def analyze_ats(resume: str, job: str, edited_contact: str = "") -> ATSAnalysis:
             keys = ["CANDIDATE_NAME"]
         contact_values.extend((key, line) for key in keys)
     patterns = _ats_contact_patterns(contact_values)
-    first = next((line.strip("# :").casefold() for line in lines if line.strip()), "")
+    first = next((_normalize_heading(line) for line in lines if line.strip()), "")
     redacted = _ats_redact("\n".join(draft), patterns, detect_name=first not in _HEADINGS)
     safe_job = _ats_redact(job[:RESUME_MAX_CHARS], patterns, detect_name=False)
     prompt_safe = not any(pattern.search(value) for pattern in patterns for value in (redacted, safe_job))
@@ -550,10 +653,10 @@ def analyze_ats(resume: str, job: str, edited_contact: str = "") -> ATSAnalysis:
         "markdown": markdown + "\n",
         "gaps": sorted(terms - evidence)[:60],
         "matched": sorted(terms & evidence)[:60],
-        "headings": sum(line.strip("# :").casefold() in _HEADINGS for line in lines),
+        "headings": sum(_normalize_heading(line) in _HEADINGS for line in lines),
         "dated_lines": sum(bool(_EMPLOYMENT_RANGE.search(line)) for line in lines),
-        "measurable_bullets": sum(bool(re.search(r"^\s*[-*•]\s.*\b\d", line)) for line in lines),
-        "parser_hazards": any("\t" in line or line.count("|") > 1 or "\ufffd" in line for line in lines),
+        "measurable_bullets": _count_measurable_bullets(lines),
+        "parser_hazards": _has_parser_hazards(lines),
     }
 
 
@@ -581,16 +684,21 @@ def ats_relevance(prompt: str, api_key: str) -> list[int] | None:
         result = request_gemini(
             api_key=api_key,
             contents=[{"role": "user", "parts": [{"text": prompt}]}],
+            response_schema=_ATS_RESPONSE_SCHEMA,
         )
     except GeminiRequestError:
         return None
     decoded = result.data
-    if isinstance(decoded, dict) and set(decoded) == set(_ATS_SECTIONS) and decoded["missing_gaps"] == []:
-        if all(isinstance(values, list) and len(values) <= 200 and
-               all(type(index) is int and index >= 0 for index in values) for values in decoded.values()):
-            return [index for section in _ATS_SECTIONS for index in decoded[section]]
+    if isinstance(decoded, dict) and decoded and set(decoded) <= set(_ATS_SECTIONS):
+        gaps = decoded.get("missing_gaps", [])
+        if gaps == [] and all(
+            isinstance(values, list) and len(values) <= 500
+            and all(type(index) is int and index >= 0 for index in values)
+            for values in decoded.values()
+        ):
+            return [index for section in _ATS_SECTIONS for index in decoded.get(section, [])]
     if isinstance(decoded, list) and all(type(index) is int and index >= 0 for index in decoded):
-        return decoded[:200]
+        return decoded[:500]
     return None
 
 
@@ -602,11 +710,11 @@ def tailor_ats_markdown(analysis: ATSAnalysis, indices: list[int]) -> str:
     lines = analysis["markdown"].splitlines()
     start = 0
     while start < len(lines):
-        if not re.match(r"^\s*[-*•]\s+", lines[start]):
+        if not _BULLET_START.match(lines[start]):
             start += 1
             continue
         end = start + 1
-        while end < len(lines) and re.match(r"^\s*[-*•]\s+", lines[end]):
+        while end < len(lines) and _BULLET_START.match(lines[end]):
             end += 1
         lines[start:end] = sorted(lines[start:end], key=lambda line: line.strip() not in selected)
         start = end

@@ -1,6 +1,7 @@
 import json
 import re
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock, mock_open, patch
 
@@ -68,7 +69,7 @@ class GeminiTransportTests(unittest.TestCase):
         self.assertEqual(url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
         self.assertEqual(kwargs["headers"], {"x-goog-api-key": "example-key"})
         self.assertIs(kwargs["allow_redirects"], False)
-        self.assertEqual(kwargs["timeout"], 12.5)
+        self.assertEqual(kwargs["timeout"], 30.0)
         self.assertEqual(
             kwargs["json"],
             {
@@ -76,7 +77,7 @@ class GeminiTransportTests(unittest.TestCase):
                 "systemInstruction": {"parts": [{"text": "system fixture"}]},
                 "generationConfig": {
                     "candidateCount": 1,
-                    "maxOutputTokens": 8_192,
+                    "maxOutputTokens": 16_384,
                     "temperature": 0.2,
                     "responseMimeType": "application/json",
                 },
@@ -91,13 +92,27 @@ class GeminiTransportTests(unittest.TestCase):
             ("503", _gemini_status(503)),
             ("timeout", requests.Timeout("timed out")),
             ("connection", requests.ConnectionError("reset")),
+            ("max_tokens", _gemini_ok({"ok": True}, finish_reason="MAX_TOKENS")),
         ):
+            clock = [100.0]
+            outcomes: Iterator[Mock | Exception] = iter([first_outcome, _gemini_ok({"ok": True})])
+
+            def fake_post(
+                *args: object,
+                _clock: list[float] = clock,
+                _outcomes: Iterator[Mock | Exception] = outcomes,
+                **kwargs: object,
+            ) -> Mock:
+                _clock[0] += 10.0
+                outcome = next(_outcomes)
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+
             with (
                 self.subTest(first_outcome=label),
-                patch.object(optimizer, "monotonic", side_effect=[100.0, 100.0, 110.0, 110.0, 115.0]),
-                patch.object(
-                    optimizer._gemini_client, "post", side_effect=[first_outcome, _gemini_ok({"ok": True})],
-                ) as post,
+                patch.object(optimizer, "monotonic", side_effect=lambda _clock=clock: _clock[0]),
+                patch.object(optimizer._gemini_client, "post", side_effect=fake_post) as post,
                 self.assertLogs("resume_optimizer", level="WARNING"),
             ):
                 result = optimizer.request_gemini(
@@ -110,8 +125,8 @@ class GeminiTransportTests(unittest.TestCase):
                 [call.args[0].rsplit("/", 1)[-1] for call in post.call_args_list],
                 ["gemini-3.8-flash:generateContent", "gemini-3.5-flash-lite:generateContent"],
             )
-            self.assertEqual(post.call_args_list[0].kwargs["timeout"], 12.5)
-            self.assertEqual(post.call_args_list[1].kwargs["timeout"], 15.0)
+            self.assertEqual(post.call_args_list[0].kwargs["timeout"], 30.0)
+            self.assertEqual(post.call_args_list[1].kwargs["timeout"], 50.0)
 
     def test_request_gemini_maps_status_codes_and_stops_on_fatal_statuses(self) -> None:
         cases = (
@@ -151,8 +166,39 @@ class GeminiTransportTests(unittest.TestCase):
         post.assert_called_once()
 
     def test_request_gemini_rejects_safety_output_limit_key_reflection_and_oversized_response(self) -> None:
+        key_400 = _gemini_status(
+            400,
+            json.dumps({
+                "error": {"status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]},
+            }).encode("utf-8"),
+        )
+        with (
+            patch.object(optimizer._gemini_client, "post", return_value=key_400) as post,
+            self.assertLogs("resume_optimizer", level="WARNING"),
+        ):
+            with self.assertRaises(optimizer.GeminiRequestError) as ctx:
+                optimizer.request_gemini(
+                    api_key="example-key",
+                    contents=[{"role": "user", "parts": [{"text": "fixture"}]}],
+                )
+            self.assertEqual(ctx.exception.reason, "invalid_key")
+            post.assert_called_once()
+
+        with (
+            patch.object(
+                optimizer._gemini_client, "post", return_value=_gemini_ok({"ok": True}, finish_reason="MAX_TOKENS"),
+            ) as post,
+            self.assertLogs("resume_optimizer", level="WARNING"),
+        ):
+            with self.assertRaises(optimizer.GeminiRequestError) as ctx:
+                optimizer.request_gemini(
+                    api_key="example-key",
+                    contents=[{"role": "user", "parts": [{"text": "fixture"}]}],
+                )
+            self.assertEqual(ctx.exception.reason, "outputLimit")
+            self.assertEqual(post.call_count, 2)
+
         cases = (
-            ("output_limit", _gemini_ok({"ok": True}, finish_reason="MAX_TOKENS"), "outputLimit"),
             ("candidate_safety", _gemini_ok({"ok": True}, finish_reason="SAFETY"), "safety"),
             (
                 "prompt_safety",
@@ -209,7 +255,7 @@ class GeminiTransportTests(unittest.TestCase):
 
     def test_expired_budget_prevents_fallback_attempt(self) -> None:
         with (
-            patch.object(optimizer, "monotonic", side_effect=[100.0, 100.0, 125.0]),
+            patch.object(optimizer, "monotonic", side_effect=[100.0, 100.0, 160.0]),
             patch.object(optimizer, "enforce_private_actions_guard"),
             patch.object(optimizer._gemini_client, "post", return_value=_gemini_status(503)) as post,
             self.assertLogs("resume_optimizer", level="WARNING"),

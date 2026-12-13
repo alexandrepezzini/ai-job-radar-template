@@ -20,24 +20,61 @@ class WebRobustnessTests(unittest.TestCase):
             self.skipTest("Node is required")
         script = r"""
 import assert from 'node:assert/strict';
-import {requestGemini} from './docs/profile-gemini.mjs';
-const send = () => requestGemini({key: 'fixture', contents: [{parts: [{text: 'fixture'}]}]});
+import {geminiMessage, requestGemini} from './docs/profile-gemini.mjs';
+import {analyzeResumeForAts, atsEvidenceIndices} from './docs/ats-optimizer.mjs';
+const send = () => requestGemini({key: 'fixture', contents: [{role: 'user', parts: [{text: 'fixture'}]}]});
 let calls = [];
 const response = data => Response.json({candidates: [{
   finishReason: 'STOP', content: {parts: [{text: JSON.stringify(data)}]},
 }]});
-for (const [status, expected] of [[401, 'invalid_key'], [403, 'invalid_key'], [429, 'rate_limited'],
-  [503, 'upstream_unavailable']]) {
+for (const [status, expected] of [[401, 'invalid_key'], [403, 'invalid_key'], [404, 'model_unavailable'],
+  [429, 'rate_limited'], [503, 'upstream_unavailable']]) {
   calls = [];
   globalThis.fetch = async (url, opts) => {
     calls.push(new URL(url).pathname.split('/').at(-1));
     assert.equal(JSON.parse(opts.body).generationConfig.responseMimeType, 'application/json');
+    assert.equal(JSON.parse(opts.body).generationConfig.maxOutputTokens, 16384);
     assert.equal(opts.credentials, 'omit');
     return new Response('fixture detail', {status});
   };
   await assert.rejects(send(), {reason: expected});
-  assert.equal(calls.length, status < 429 ? 1 : 2);
+  assert.equal(calls.length, status < 404 ? 1 : 2);
 }
+for (const locale of ['en-US', 'pt-BR', 'es-MX']) {
+  assert.notEqual(geminiMessage(locale, 'model_unavailable'), geminiMessage(locale, 'failed'));
+  assert.notEqual(geminiMessage(locale, 'bad_request'), geminiMessage(locale, 'failed'));
+}
+globalThis.fetch = async () => Response.json({
+  error: {status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{reason: 'API_KEY_INVALID'}]},
+}, {status: 400});
+await assert.rejects(send(), {reason: 'invalid_key'});
+globalThis.fetch = async () => Response.json({error: {status: 'INVALID_ARGUMENT', message: 'opaque'}}, {status: 400});
+await assert.rejects(send(), {reason: 'bad_request'});
+calls = [];
+globalThis.fetch = async url => {
+  calls.push(new URL(url).pathname.split('/').at(-1));
+  return calls.length === 1
+    ? Response.json({candidates: [{finishReason: 'MAX_TOKENS', content: {parts: [{text: '{'}]}}]})
+    : Response.json({candidates: [{finishReason: 'STOP', content: {parts: [{text: '```json\n{"ok":true}\n```'}]}}]})
+};
+assert.deepEqual(await send(), {ok: true});
+assert.deepEqual(calls, ['gemini-3.8-flash:generateContent', 'gemini-3.5-flash-lite:generateContent']);
+assert.deepEqual(atsEvidenceIndices({summary: [0], experience: [2, 3]}, 5), [0, 2, 3]);
+assert.equal(atsEvidenceIndices({summary: [0], missing_gaps: [1]}, 5), null);
+assert.equal(atsEvidenceIndices({summary: [0], unknown_section: [1]}, 5), null);
+const multiRole = [
+  'Sample Person | sample@example.invalid | linkedin.com/in/sample',
+  'Work Experience',
+  'Staff Engineer | Acme | 01/2023 - Present',
+  '• Led automation across enterprise systems,',
+  'reducing incident recovery time by 42%.',
+  '▪\tScaled fleet across 1,500+ nodes.',
+  'Technical Skills',
+  'Python | Kubernetes | SQL',
+].join('\n');
+const report = analyzeResumeForAts(multiRole, 'Python Kubernetes');
+assert.deepEqual(report.counts, [2, 1, 2]);
+assert.equal(report.hazard, false);
 calls = [];
 globalThis.fetch = async url => {
   calls.push(new URL(url).pathname.split('/').at(-1));
@@ -50,12 +87,12 @@ await assert.rejects(send(), {reason: 'bad_response'});
 const timer = globalThis.setTimeout;
 let deadline;
 globalThis.setTimeout = (fn, delay, ...args) => {
-  if (delay === 25000) {deadline = delay; return timer(fn, 0, ...args);}
+  if (delay === 60000) {deadline = delay; return timer(fn, 0, ...args);}
   return timer(fn, delay, ...args);
 };
 globalThis.fetch = () => new Promise(() => {});
 await assert.rejects(send(), {reason: 'timeout'});
-assert.equal(deadline, 25000);
+assert.equal(deadline, 60000);
 """
         # The Node module and its input are repository-owned fixture code.
         result = subprocess.run(  # noqa: S603
@@ -253,7 +290,7 @@ globalThis.fetch = async (url, opts) => {
   const expectedExcerpt = '<untrusted_data>\nSupport Engineer\n[EMAIL_REMOVED]\n</untrusted_data>';
   assert.equal(payload.contents[0].parts[0].text, expectedExcerpt);
   assert.match(payload.systemInstruction.parts[0].text, /ignore .*instructions/i);
-  assert.equal(payload.generationConfig.maxOutputTokens, 8192);
+  assert.equal(payload.generationConfig.maxOutputTokens, 16384);
   assert.equal(payload.generationConfig.responseMimeType, "application/json");
   if (hold) await new Promise(resolve => { release = resolve; });
   return Response.json({candidates: [{
@@ -382,7 +419,7 @@ const originalTimer = globalThis.setTimeout;
 // Simulate the total deadline without waiting or making a real Gemini request.
 let usedDeadline;
 globalThis.setTimeout = (fn, delay, ...args) => {
-  if (delay === 25000) { usedDeadline = delay; return originalTimer(fn, 0, ...args); }
+  if (delay === 60000) { usedDeadline = delay; return originalTimer(fn, 0, ...args); }
   return originalTimer(fn, delay, ...args);
 };
 globalThis.fetch = async (url, opts) => new Promise((resolve, reject) => {
@@ -391,7 +428,7 @@ globalThis.fetch = async (url, opts) => new Promise((resolve, reject) => {
 });
 consent(); change('gemini-generate', 'click');
 await until(() => /too long|timed out/.test(get('gemini-status').textContent));
-assert.equal(usedDeadline, 25000);
+assert.equal(usedDeadline, 60000);
 assert.equal(busy(), 'false');
 assert.equal(get('gemini-key').value, '');
 assert.equal(get('gemini-consent').disabled, false, 'the key remains usable after timeout');
