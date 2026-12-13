@@ -38,7 +38,7 @@ class WeeklyAuditGeminiTests(unittest.TestCase):
         self.assertEqual(body.count("</untrusted_data>"), 1)
         self.assertEqual(payload["generationConfig"]["temperature"], 0.2)
         self.assertEqual(payload["generationConfig"]["candidateCount"], 1)
-        self.assertEqual(payload["generationConfig"]["maxOutputTokens"], 8_192)
+        self.assertEqual(payload["generationConfig"]["maxOutputTokens"], 16_384)
         self.assertEqual(result, ["New Example Inc"])
 
     def test_peers_fall_back_to_flash_lite_after_503(self) -> None:

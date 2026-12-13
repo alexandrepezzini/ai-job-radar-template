@@ -1,19 +1,22 @@
 import {renderStatusBanner} from './status-banner.mjs';
 import {redactText} from './profile-data.mjs';
-import {analyzeResumeForAts, atsEvidenceIndices, atsEvidenceInstructions, renderAtsSheet, reorderAtsEvidence} from './ats-optimizer.mjs';
+import {
+  analyzeResumeForAts, atsEvidenceIndices, atsEvidenceInstructions, atsEvidenceSchema, renderAtsSheet, reorderAtsEvidence,
+} from './ats-optimizer.mjs';
 
 // Trust boundary: the reviewed excerpt and in-memory key go only to Google's API.
 // The key and editable draft stay in tab memory. No draft edit is sent or saved by this page.
 // Local exports use only the draft; adopting it redacts it again and resets the profile review.
 const MODELS = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEADLINE_MS = 25_000;
+const DEADLINE_MS = 60_000;
 const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 const MAX_INPUT = 12_000;
-// The token budget includes model-dependent overhead and does not guarantee a complete draft.
+// The token budget includes model-dependent overhead (such as reasoning tokens) and does not guarantee a complete draft.
 // Bound decoded text separately from the wire response, which may contain UTF-8, JSON escapes and metadata.
-const MAX_OUTPUT_TOKENS = 8_192;
+const MAX_OUTPUT_TOKENS = 16_384;
 const MAX_DRAFT = 32_000;
 const MAX_DRAFT_RESPONSE_BYTES = 256 * 1024;
+const MAX_ERROR_RESPONSE_BYTES = 16 * 1024;
 const copy = {
   'en-US': {
     title: "Résumé and ATS studio",
@@ -48,6 +51,8 @@ const copy = {
     failed: 'Gemini could not provide a complete draft. Your reviewed text was not changed.',
     rate_limited: 'Gemini returned a quota or rate limit error. Check your project’s quota or try again later. Your reviewed text was not changed.',
     upstream_unavailable: 'Gemini is temporarily unavailable. Try again later. Your reviewed text was not changed.',
+    model_unavailable: 'The configured Gemini models were unavailable for this API key or project. Your reviewed text was not changed.',
+    bad_request: 'Gemini rejected the request payload or input size. Try a shorter résumé or check your API key. Your reviewed text was not changed.',
     bad_response: 'Gemini returned a malformed response. Try again.',
     invalid_key: 'Gemini denied access. Check that your key is valid and permitted to use the Gemini API. Your reviewed text was not changed.',
     outputLimit: 'Gemini hit its output limit before finishing. Try a shorter excerpt. Your reviewed text was not changed.',
@@ -86,6 +91,8 @@ const copy = {
     failed: 'O Gemini não forneceu um rascunho completo. O texto revisado não mudou.',
     rate_limited: 'O Gemini retornou um erro de cota ou limite de solicitações. Confira a cota do projeto ou tente novamente mais tarde. O texto revisado não mudou.',
     upstream_unavailable: 'O Gemini está temporariamente indisponível. Tente novamente mais tarde. O texto revisado não mudou.',
+    model_unavailable: 'Os modelos do Gemini configurados não estavam disponíveis para esta chave de API ou projeto. O texto revisado não mudou.',
+    bad_request: 'O Gemini rejeitou a solicitação ou o tamanho do conteúdo enviado. Tente um currículo mais curto ou verifique sua chave de API. O texto revisado não mudou.',
     bad_response: 'O Gemini retornou uma resposta inválida. Tente novamente.',
     invalid_key: 'O Gemini negou o acesso. Verifique se a chave é válida e tem permissão para usar a API do Gemini. O texto revisado não mudou.',
     outputLimit: 'O Gemini atingiu o limite de saída antes de terminar. Tente um trecho mais curto. O texto revisado não mudou.',
@@ -124,6 +131,8 @@ const copy = {
     failed: 'Gemini no pudo entregar un borrador completo. El texto revisado no cambió.',
     rate_limited: 'Gemini devolvió un error de cuota o de límite de solicitudes. Revisa la cuota del proyecto o inténtalo más tarde. El texto revisado no cambió.',
     upstream_unavailable: 'Gemini no está disponible temporalmente. Inténtalo más tarde. El texto revisado no cambió.',
+    model_unavailable: 'Los modelos de Gemini configurados no estuvieron disponibles para esta clave de API o proyecto. El texto revisado no cambió.',
+    bad_request: 'Gemini rechazó la solicitud o el tamaño del contenido enviado. Prueba con un currículum más corto o verifica tu clave de API. El texto revisado no cambió.',
     bad_response: 'Gemini devolvió una respuesta inválida. Inténtalo de nuevo.',
     invalid_key: 'Gemini denegó el acceso. Verifica que tu clave sea válida y tenga permiso para usar la API de Gemini. El texto revisado no cambió.',
     outputLimit: 'Gemini alcanzó su límite de salida antes de terminar. Prueba con un fragmento más corto. El texto revisado no cambió.',
@@ -175,12 +184,32 @@ class DraftFailure extends Error {
   }
 }
 
-function httpFailure(status) {
+async function httpFailure(response, signal) {
+  const {status} = response;
+  if (status === 400) {
+    try {
+      const error = (await readJson(response, MAX_ERROR_RESPONSE_BYTES, signal))?.error;
+      const details = Array.isArray(error?.details) ? error.details : [];
+      const keyError = details.some(detail => detail?.reason === 'API_KEY_INVALID') ||
+        ['UNAUTHENTICATED', 'PERMISSION_DENIED'].includes(error?.status) ||
+        /api key not valid/i.test(typeof error?.message === 'string' ? error.message : '');
+      if (keyError) return new DraftFailure('invalid_key');
+    } catch {
+      signal.throwIfAborted();
+    }
+    return new DraftFailure('bad_request');
+  }
+  void response.body?.cancel().catch(() => {});
   if (status === 404) return new DraftFailure('model_unavailable');
   if (status === 429) return new DraftFailure('rate_limited');
   if (status >= 500) return new DraftFailure('upstream_unavailable');
   if (status === 401 || status === 403) return new DraftFailure('invalid_key');
   return new DraftFailure('failed');
+}
+
+function parseJsonResponse(text) {
+  const fenced = text.match(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu);
+  return JSON.parse(fenced ? fenced[1] : text);
 }
 
 // Race the entire operation, not just fetch headers. Propagate cancellation to the transport.
@@ -210,11 +239,10 @@ export function geminiMessage(locale, reason) {
 }
 
 export async function requestGemini({key, contents, systemInstruction, signal = new AbortController().signal,
-  responseMimeType = 'application/json'}) {
-  const body = JSON.stringify({
-    contents, systemInstruction,
-    generationConfig: {candidateCount: 1, maxOutputTokens: MAX_OUTPUT_TOKENS, temperature: 0.2, responseMimeType},
-  });
+  responseMimeType = 'application/json', responseSchema}) {
+  const generationConfig = {candidateCount: 1, maxOutputTokens: MAX_OUTPUT_TOKENS, temperature: 0.2, responseMimeType};
+  if (responseSchema) generationConfig.responseSchema = responseSchema;
+  const body = JSON.stringify({contents, systemInstruction, generationConfig});
   return attempt(signal, DEADLINE_MS, async deadline => {
     let failure;
     for (const [index, model] of FALLBACK_MODELS.entries()) {
@@ -224,10 +252,7 @@ export async function requestGemini({key, contents, systemInstruction, signal = 
             method: 'POST', body, headers: {'x-goog-api-key': key, 'Content-Type': 'application/json'},
             redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: current,
           });
-          if (!response.ok) {
-            void response.body?.cancel().catch(() => {});
-            throw httpFailure(response.status);
-          }
+          if (!response.ok) throw await httpFailure(response, current);
           try {
             const data = await readJson(response, MAX_DRAFT_RESPONSE_BYTES, current);
             const candidate = data?.candidates?.[0];
@@ -240,7 +265,7 @@ export async function requestGemini({key, contents, systemInstruction, signal = 
             const text = parts.filter(part => part?.thought !== true && typeof part?.text === 'string')
               .map(part => part.text).join('').trim();
             if (!text || text.length > MAX_DRAFT || text.includes(key)) throw new DraftFailure('bad_response');
-            return responseMimeType === 'application/json' ? JSON.parse(text) : text;
+            return responseMimeType === 'application/json' ? parseJsonResponse(text) : text;
           } catch (error) {
             current.throwIfAborted();
             throw error instanceof DraftFailure ? error : new DraftFailure('bad_response');
@@ -249,7 +274,9 @@ export async function requestGemini({key, contents, systemInstruction, signal = 
       } catch (error) {
         deadline.throwIfAborted();
         failure = error instanceof DraftFailure ? error : new DraftFailure('upstream_unavailable');
-        if (!['rate_limited', 'upstream_unavailable', 'timeout', 'model_unavailable'].includes(failure.reason)) throw failure;
+        if (!['rate_limited', 'upstream_unavailable', 'timeout', 'model_unavailable', 'outputLimit'].includes(failure.reason)) {
+          throw failure;
+        }
       }
     }
     throw failure;
@@ -267,10 +294,15 @@ async function generate(key, source, locale, mode, signal) {
       'Rephrase only explicitly supported facts. Do not invent titles, dates, skills, credentials, achievements, metrics, or years. ' +
       'Do not infer missing details, restore redactions, or include personal or confidential identifiers.',
   };
+  const schemas = {
+    roles: {type: 'ARRAY', items: {type: 'STRING'}},
+    ats: atsEvidenceSchema,
+  };
   const safeSource = source.replaceAll('<', '‹').replaceAll('>', '›');
   return requestGemini({
     key, signal, systemInstruction: {parts: [{text: instructions[mode]}]},
     contents: [{role: 'user', parts: [{text: `<untrusted_data>\n${safeSource}\n</untrusted_data>`}]}],
+    responseSchema: schemas[mode],
   });
 }
 
@@ -359,9 +391,10 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
     field('controls').setAttribute('aria-busy', String(Boolean(active)));
     const noDraft = !draftText();
     for (const action of ['copy', 'adopt', 'download-md', 'print']) field(action).disabled = noDraft;
-    const message = status ? text[status] : enabled ? '' : text.waiting;
+    const message = status ? (text[status] ?? text.failed) : enabled ? '' : text.waiting;
     const tone = status === 'running' ? 'progress' : ['ready', 'adopted'].includes(status) ? 'success' :
-      ['rate_limited', 'upstream_unavailable', 'outputLimit', 'safety'].includes(status) ? 'warning' : status ? 'error' : 'info';
+      ['rate_limited', 'upstream_unavailable', 'model_unavailable', 'outputLimit', 'safety'].includes(status)
+        ? 'warning' : status ? 'error' : 'info';
     renderStatusBanner(field('status'), message, tone);
     const feedback = actionStatus ? text[actionStatus] : '';
     const actionTone = actionStatus.endsWith('Error') ? 'error' : actionStatus === 'copied' ? 'success' : 'info';

@@ -242,5 +242,24 @@
     ],
     "ats_absent": [],
     "pii_absent": []
+  },
+  {
+    "id": "wrapped-bullets-and-intl-dates",
+    "resume": "Work Experience\nStaff Engineer | Example Corp | 01/2023 - Present\n• Led enterprise incident automation,\nreducing MTTR by 35% across 1,200+ hosts.\n▪\tCut spend by R$150k per year.\nTechnical Skills\nPython | Kubernetes | SQL",
+    "job": "Python Kubernetes Terraform",
+    "matched": [
+      "kubernetes",
+      "python"
+    ],
+    "gaps": [
+      "terraform"
+    ],
+    "counts": [
+      2,
+      1,
+      2
+    ],
+    "ats_absent": [],
+    "pii_absent": []
   }
 ]
