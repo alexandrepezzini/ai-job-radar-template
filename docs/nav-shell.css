@@ -50,3 +50,23 @@
   .nav-shell nav, .nav-shell-preferences { flex-basis: 100%; }
   .nav-shell nav { flex-direction: column; align-items: stretch; }
 }
+
+.nav-shell-feedback { align-self: end; }
+.feedback-dialog {
+  width: min(30rem, calc(100% - 2rem)); max-height: calc(100% - 2rem);
+  padding: 1rem; border: 1px solid light-dark(#677e95, #829db5); border-radius: .65rem;
+  background: light-dark(#fff, #152539); color: light-dark(#132338, #eef6ff);
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+.feedback-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.feedback-dialog h2 { margin: 0 0 .75rem; }
+.feedback-dialog label { display: block; margin-block: .65rem .2rem; }
+.feedback-dialog :is(select, input:not([hidden]), textarea) {
+  display: block; box-sizing: border-box; width: 100%; min-height: 32px; font: inherit;
+}
+.feedback-dialog textarea { resize: vertical; }
+.feedback-dialog p { margin-block: .65rem; }
+.feedback-dialog p:empty { display: none; }
+.feedback-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.feedback-actions > a:not([hidden]) { display: inline-flex; align-items: center; min-height: 32px; }
+.feedback-dialog :focus-visible { outline: 3px solid light-dark(#7235ac, #e0b5ff); outline-offset: 2px; }

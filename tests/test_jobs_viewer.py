@@ -21,14 +21,15 @@ TOKEN = '-'.join(('synthetic', 'read-only', 'fixture'))
 
 
 class JobsViewerMarkupTests(unittest.TestCase):
-    def test_only_local_assets_and_github_api_connections(self) -> None:
+    def test_only_local_assets_and_approved_api_connections(self) -> None:
         from bs4 import BeautifulSoup
 
         page = BeautifulSoup((ROOT / 'docs/jobs.html').read_text(encoding='utf-8'), 'html.parser')
         csp = page.select_one('meta[http-equiv="Content-Security-Policy"]')
         if csp is None:
             self.fail('Missing Content Security Policy')
-        self.assertIn('connect-src https://api.github.com;', str(csp.get('content')))
+        directives = dict(item.strip().split(maxsplit=1) for item in str(csp["content"]).split(";"))
+        self.assertEqual(directives["connect-src"].split(), ["https://api.github.com", "https://api.web3forms.com"])
         self.assertEqual([tag.get('src') for tag in page.select('script')], ['jobs-viewer.mjs', 'nav-shell.mjs'])
         self.assertIsNotNone(page.select_one('#token[type=password][autocomplete=off]'))
 

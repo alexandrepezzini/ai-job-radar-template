@@ -1,9 +1,18 @@
-main textarea, #diagnostic-panel, #results { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
-#diagnostic-panel, #results { overflow-wrap: break-word; }
+main textarea, #results { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
+#results { overflow-wrap: break-word; }
+main .status-banner, main .status-banner :is([role="status"], [role="alert"]) {
+  display: block; width: 100%; min-width: 0; box-sizing: border-box;
+  white-space: normal; overflow-wrap: break-word;
+}
 #diagnostic-panel:has([role="status"]:empty):has([role="alert"]:empty),
 #tailor-status:has([role="status"]:empty):has([role="alert"]:empty) { display: none; }
 #ats-contact { margin-block: .75rem; }
-.ats-sheet { padding: clamp(.65rem, 2vw, 1.4rem); border: 1px solid var(--edge); border-radius: .5rem; }
+.ats-sheet {
+  width: 100%; max-width: 210mm; margin-inline: auto;
+  padding: clamp(.8rem, 4vw, 16mm); border: 1px solid #aaa; border-radius: .25rem;
+  background: #fff; color: #111; box-shadow: 0 .2rem .75rem #0002;
+  font: 10pt/1.35 Arial, sans-serif; font-variant-ligatures: none; overflow-wrap: anywhere;
+}
 .ats-sheet h2 { font-size: 1.6rem; }
 .ats-sheet header p { margin-block: .25rem; }
 .ats-sheet h3 { border-bottom: 1px solid currentColor; text-transform: uppercase; margin-block: .85em .35em; }
@@ -14,10 +23,7 @@ main textarea, #diagnostic-panel, #results { display: block; width: 100%; min-wi
 @media print {
   body, main, #results { background: #fff; color: #111; margin: 0; padding: 0; max-width: none; }
   body > :not(main), main > :not(#results), #results > :not(.ats-sheet) { display: none !important; }
-  .ats-sheet {
-    border: 0; padding: 0; font: 10pt/1.35 Arial, sans-serif;
-    font-variant-ligatures: none; overflow-wrap: anywhere;
-  }
+  .ats-sheet { border: 0; padding: 0; box-shadow: none; }
   .ats-sheet :is(h2, h3, h4) { break-after: avoid; }
   .ats-sheet li { break-inside: avoid; }
 }

@@ -108,9 +108,20 @@ class NotificationBrowserFixture(unittest.TestCase):
                 route.fulfill(path=asset, content_type=types[asset.suffix])
                 return
         elif origin == 'https://generativelanguage.googleapis.com':
-            headers = {'access-control-allow-origin': ORIGIN, 'access-control-allow-headers': 'x-goog-api-key'}
+            headers = {
+                'access-control-allow-origin': ORIGIN,
+                'access-control-allow-methods': 'GET, POST, OPTIONS',
+                'access-control-allow-headers': 'content-type, x-goog-api-key',
+            }
             if request.method == 'OPTIONS':
                 route.fulfill(status=204, headers=headers)
+            elif (
+                request.method == 'POST'
+                and url.path.startswith('/v1beta/models/')
+                and url.path.endswith(':generateContent')
+                and request.headers.get('x-goog-api-key') == 'synthetic-gemini-key'
+            ):
+                route.fulfill(status=503, headers=headers)
             elif request.method == 'GET' and request.headers.get('x-goog-api-key') == 'synthetic-gemini-key':
                 route.fulfill(status=503, headers=headers)
             else:

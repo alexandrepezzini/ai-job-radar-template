@@ -1,5 +1,6 @@
 import {extractPdf} from './pdf-extract.mjs';
 import {redactText} from './profile-data.mjs';
+import {geminiMessage, requestGemini} from './profile-gemini.mjs';
 
 const standalone = typeof document !== 'undefined' && Boolean(document.getElementById('analyze'));
 const get = id => standalone ? document.getElementById(id) : null;
@@ -39,6 +40,7 @@ const extra = {
 };
 const t = key => extra[get('locale').value][extraKeys.indexOf(key)] ?? messages[get('locale').value][keys.indexOf(key)];
 const maxChars = 60000;
+const sidebarLabel = /^(?:contact|top skills|\(linkedin\))$/iu;
 const headings = /^(summary|experience|education|skills|certifications|languages|resumo|experiência|formação acadêmica|competências|certificações|idiomas|perfil|experiencia|educación|habilidades|certificaciones)$/iu;
 const employmentRange = /\b(?:19|20)\d{2}\b\s*(?:[-–—]|(?:to|até|a)(?=\s))\s*(?:\p{L}+\s+)?(?:(?:19|20)\d{2}|present|current|atual|presente|actualidad)\b/iu;
 const contactPatterns = [
@@ -204,6 +206,7 @@ export function renderAtsSheet(article, contact, lines, locale) {
   for (const source of lines) {
     const line = source.trim();
     if (!line) { list = undefined; continue; }
+    if (heading === 0 && sidebarLabel.test(line.replace(/^#+\s*|:$/gu, ''))) continue;
     const index = headingVariants.findIndex(pattern => pattern.test(line.replace(/^#+\s*|:$/gu, '')));
     if (index >= 0) {
       heading = index;
@@ -233,11 +236,15 @@ function splitContact(resume) {
     singleName.test(line.trim()) && !headings.test(line.trim())) &&
     contactPatterns.slice(1, 4).some(([, pattern]) => pattern.test(lines[2]));
   if (splitName) contact.push(lines.slice(0, 2).map(line => line.trim()).join(' '));
+  const nameIndex = splitName ? -1 : lines.slice(0, 12).findIndex(line => {
+    const label = line.trim().replace(/^#+\s*|:$/gu, '');
+    return label && !sidebarLabel.test(label) && !contactPatterns.some(([, pattern]) => pattern.test(line));
+  });
   const safe = lines.map((line, index) => {
     if (splitName && index < 2) return '[CANDIDATE_NAME_REMOVED]';
     if (index >= 12 || /^\s*[-*•]\s/u.test(line)) return line;
     const markers = contactPatterns.filter(([, pattern]) => pattern.test(line)).map(([name]) => name);
-    if (!index && !markers.length && redactText(line).includes('[CANDIDATE_NAME_REMOVED]')) markers.push('CANDIDATE_NAME');
+    if (index === nameIndex && !markers.length && redactText(line).includes('[CANDIDATE_NAME_REMOVED]')) markers.push('CANDIDATE_NAME');
     if (!markers.length) return line;
     contact.push(line);
     return markers.map(name => `[${name}_REMOVED]`).join(' ');
@@ -361,12 +368,11 @@ get('upload')?.addEventListener('change', async () => {
 get('tailor')?.addEventListener('click', async () => {
   const key = get('key').value.trim();
   const reviewed = get('gemini-prompt-preview').value;
-  if (!get('review').checked || !key || !prompt || reviewed !== prompt || approvedPrompt !== prompt ||
+  if (!get('review').checked || !key || key.length > 512 || /\s/u.test(key) || reviewed.includes(key) || !prompt || reviewed !== prompt || approvedPrompt !== prompt ||
       containsContact(reviewed) || request && !request.signal.aborted) return;
   request = new AbortController();
   const controller = request;
   const current = revision;
-  const timer = setTimeout(() => controller.abort(), 30000);
   get('tailor').disabled = true;
   get('review').disabled = true;
   get('gemini-prompt-preview').setAttribute('aria-busy', 'true');
@@ -374,33 +380,17 @@ get('tailor')?.addEventListener('click', async () => {
   get('review').checked = false;
   get('key').value = '';
   try {
-    const base = 'https://generativelanguage.googleapis.com/v1beta/models';
-    const options = {headers: {'x-goog-api-key': key}, redirect: 'error', signal: controller.signal};
-    const listing = await fetch(base, options);
-    if (!listing.ok) throw Error();
-    const models = (await listing.json()).models;
-    const model = models.find(item => /^models\/gemini-[a-z0-9.-]+$/.test(item.name) &&
-      !/preview|experimental|latest/.test(item.name) && item.supportedGenerationMethods?.includes('generateContent'));
-    if (current !== revision || containsContact(reviewed) || get('gemini-prompt-preview').value !== reviewed) return;
-    if (!model) throw Error();
-    const response = await fetch(`${base}/${model.name.slice(7)}:generateContent`, {
-      ...options, method: 'POST', headers: {...options.headers, 'Content-Type': 'application/json'},
-      body: JSON.stringify({contents: [{parts: [{text: reviewed}]}],
-        generationConfig: {responseMimeType: 'application/json'}}),
-    });
-    if (!response.ok) throw Error();
-    const value = JSON.parse((await response.json()).candidates[0].content.parts[0].text);
+    const value = await requestGemini({key, signal: controller.signal, contents: [{parts: [{text: reviewed}]}]});
     const indices = atsEvidenceIndices(value, evidenceLines.length);
-    if (!indices) throw Error();
+    if (!indices) throw Object.assign(new Error('Invalid ATS response'), {reason: 'bad_response'});
     if (current === revision) {
       body = reorderAtsEvidence(body, evidenceLines, indices);
       preview();
       statusBanner('tailor-status', t('success'), 'success');
     }
-  } catch {
-    if (current === revision) statusBanner('tailor-status', t('error'), 'error');
+  } catch (error) {
+    if (current === revision) statusBanner('tailor-status', geminiMessage(get('locale').value, error.reason), 'error');
   } finally {
-    clearTimeout(timer);
     if (request === controller) request = undefined;
     if (current === revision) {
       get('gemini-prompt-preview').removeAttribute('aria-busy');

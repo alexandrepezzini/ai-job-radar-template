@@ -92,7 +92,7 @@ class OnboardingPageTests(unittest.TestCase):
         for asset in page.select("style, script:not([src])"):
             digest = b64encode(hashlib.sha256(asset.get_text().encode()).digest()).decode()
             self.assertEqual(directives[f"{asset.name}-src"], f"'sha256-{digest}' 'self'")
-        self.assertEqual(directives["connect-src"], "'none'")
+        self.assertEqual(directives["connect-src"], "https://api.web3forms.com")
 
     def test_local_destination_never_falls_back_when_explicit_value_is_invalid(self) -> None:
         for value, expected in (
@@ -190,7 +190,7 @@ class OnboardingPageTests(unittest.TestCase):
                         }})).violations.map(item => [item.id, item.nodes.map(node => node.target)])"""), [])
                 for width in (375, 1280):
                     page.set_viewport_size({"width": width, "height": 812})
-                    page.locator("#theme").press("Tab")
+                    page.locator(".nav-shell-feedback").press("Tab")
                     cta = page.locator("#browser-wizard")
                     expect(cta).to_be_focused()
                     expect(cta).to_have_css("outline-style", "solid")

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 GEMINI_ORIGIN = "https://generativelanguage.googleapis.com"
 GEMINI_KEY = "synthetic-gemini-key"
-MODEL = "gemini-3-flash-preview"
+MODEL = "gemini-3.8-flash"
 DRAFT = "Support Engineer\nJira (3 years)"
 CSV = (
     b"First Name,Last Name,Email Address,Company,Position\n"
@@ -33,7 +33,7 @@ CSV = (
 class WizardEndToEndTests(NotificationBrowserFixture):
     def setUp(self) -> None:
         self.gemini_bodies: list[str] = []
-        self.gemini_answer = DRAFT
+        self.gemini_answer = json.dumps(DRAFT)
         super().setUp()
 
     def route(self, route: "Route") -> None:
@@ -49,11 +49,6 @@ class WizardEndToEndTests(NotificationBrowserFixture):
             route.fulfill(status=204, headers=headers)
             return
         if request.headers.get("x-goog-api-key") == GEMINI_KEY:
-            if request.method == "GET" and url.path == "/v1beta/models" and url.query == "pageSize=100":
-                route.fulfill(headers=headers, json={
-                    "models": [{"name": f"models/{MODEL}", "supportedGenerationMethods": ["generateContent"]}],
-                })
-                return
             if request.method == "POST" and url.path == f"/v1beta/models/{MODEL}:generateContent" and not url.query:
                 self.gemini_bodies.append(request.post_data or "")
                 route.fulfill(headers=headers, json={
