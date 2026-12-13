@@ -6,6 +6,7 @@ from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import resume_optimizer as optimizer
 import weekly_audit as audit
 
 
@@ -20,19 +21,19 @@ class PendingRoleTests(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(workspace.name)
         self.enterContext(patch.dict(os.environ, {"GEMINI_API_KEY": "mock-key"}, clear=True))
-        self.resolve_models = self.enterContext(
-            patch.object(audit, "resolve_gemini_models", return_value=["mock-model"])
-        )
-        self.post = self.enterContext(patch.object(audit.mv.SESSION, "post"))
+        self.post = self.enterContext(patch.object(optimizer._gemini_client, "post"))
+        self.telegram_post = self.enterContext(patch.object(audit.mv.SESSION, "post"))
         titles = ["Support Engineer", "Développeur Réseau", *[f"Existing Role {i}" for i in range(12)]]
         fixture = {"target_titles": titles, "gemini_opt_in": True}
         PROFILE_PATH.write_bytes(json.dumps(fixture, indent=4).encode() + b"\n")
         self.profile_before = PROFILE_PATH.read_bytes()
 
     def reply(self, text):
+        payload = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]}
         self.post.return_value = Mock(
             status_code=200,
-            **{"json.return_value": {"candidates": [{"content": {"parts": [{"text": text}]}}]}},
+            content=json.dumps(payload).encode("utf-8"),
+            **{"json.return_value": payload},
         )
         return audit.analyze_with_gemini("Test weekly report")
 
@@ -73,8 +74,8 @@ class PendingRoleTests(unittest.TestCase):
         self.assertEqual(self.reply(advice), expected)
         self.assertEqual(self.proposals(), {"suggested_roles": expected})
         self.assertEqual(PROFILE_PATH.read_bytes(), self.profile_before)
-        self.resolve_models.assert_called_once()
         self.post.assert_called_once()
+        self.telegram_post.assert_not_called()
 
     def test_no_proposals_preserve_pending_batch_and_later_batch_replaces_it(self):
         self.reply('{"suggested_roles": ["Platform Engineer"]}')
@@ -134,12 +135,15 @@ class PendingRoleTests(unittest.TestCase):
             "diagnosis": "Sample diagnosis with https://example.invalid and @sample",
             "suggested_roles": ["Release & Build Engineer", "Cloud Engineer", "Platform Engineer"],
         })
+        model_payload = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": output}]}}]}
         model_response = Mock(
             status_code=200,
-            **{"json.return_value": {"candidates": [{"content": {"parts": [{"text": output}]}}]}},
+            content=json.dumps(model_payload).encode("utf-8"),
+            **{"json.return_value": model_payload},
         )
         accepted = Mock(status_code=200, **{"json.return_value": {"ok": True}})
-        self.post.side_effect = [model_response, accepted, accepted]
+        self.post.return_value = model_response
+        self.telegram_post.side_effect = [accepted, accepted]
         with (
             patch.dict(os.environ, {"TELEGRAM_TOKEN": "mock-token", "TELEGRAM_CHAT_ID": "1"}),
             patch.object(audit.cfg, "load_runtime_profile", return_value=profile),
@@ -150,7 +154,7 @@ class PendingRoleTests(unittest.TestCase):
             complete.set_result([])
             executor.return_value.__enter__.return_value.submit.return_value = complete
             audit.run_weekly_audit()
-        telegram = self.post.call_args.kwargs["json"]
+        telegram = self.telegram_post.call_args.kwargs["json"]
         self.assertNotIn("parse_mode", telegram)
         proposal_text = telegram["text"]
         self.assertIn("Sugestões de cargos geradas por IA", proposal_text)
@@ -166,7 +170,6 @@ class PendingRoleTests(unittest.TestCase):
     def test_failed_replace_preserves_previous_batch_and_removes_temporary_file(self):
         self.reply('{"suggested_roles": ["Platform Engineer"]}')
         before = audit.PENDING_ROLES_PATH.read_bytes()
-        self.resolve_models.return_value = ["mock-model", "unused-model"]
         self.post.reset_mock()
         with patch.object(audit.os, "replace", side_effect=OSError("failed write")):
             with self.assertRaises(OSError):
@@ -175,3 +178,26 @@ class PendingRoleTests(unittest.TestCase):
         self.assertEqual(audit.PENDING_ROLES_PATH.read_bytes(), before)
         self.assertEqual(list(audit.PENDING_ROLES_PATH.parent.iterdir()), [audit.PENDING_ROLES_PATH])
         self.assertEqual(PROFILE_PATH.read_bytes(), self.profile_before)
+
+    def test_analysis_falls_back_to_flash_lite_and_stops_on_invalid_key(self):
+        ok_payload = {
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": '{"suggested_roles": ["Cloud Engineer"]}'}]},
+            }],
+        }
+        overloaded = Mock(status_code=429, content=b"", **{"json.return_value": {}})
+        ok = Mock(status_code=200, content=json.dumps(ok_payload).encode("utf-8"), **{"json.return_value": ok_payload})
+        self.post.side_effect = [overloaded, ok]
+        with self.assertLogs("resume_optimizer", level="WARNING"):
+            self.assertEqual(audit.analyze_with_gemini("Test weekly report"), ["cloud engineer"])
+        self.assertEqual(
+            [call.args[0].rsplit("/", 1)[-1] for call in self.post.call_args_list],
+            ["gemini-3.8-flash:generateContent", "gemini-3.5-flash-lite:generateContent"],
+        )
+        self.post.reset_mock()
+        self.post.side_effect = None
+        self.post.return_value = Mock(status_code=401, content=b"", **{"json.return_value": {}})
+        with self.assertLogs("weekly_audit", level="WARNING"):
+            self.assertEqual(audit.analyze_with_gemini("Test weekly report"), [])
+        self.post.assert_called_once()

@@ -69,28 +69,29 @@ class GeminiConsentTests(unittest.TestCase):
         self.post.assert_not_called()
 
     def _mock_optimizer_draft(self, resume_text):
-        self.get.return_value.status_code = 200
-        self.get.return_value.json.return_value = {
-            "models": [{"name": "models/gemini-fixture", "supportedGenerationMethods": ["generateContent"]}]
-        }
         self.post.return_value.status_code = 200
-        self.post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps({
-            "resume": resume_text, "keywords": "Terraform", "tips": "Study Kubernetes",
-        })}]}}]}
+        self.post.return_value.content = b"{}"
+        self.post.return_value.json.return_value = {"candidates": [{
+            "finishReason": "STOP",
+            "content": {"parts": [{"text": json.dumps({
+                "resume": resume_text, "keywords": "Terraform", "tips": "Study Kubernetes",
+            })}]},
+        }]}
 
     def test_explicit_saved_opt_in_uses_60k_budget_for_optimizer_and_audit(self):
         PROFILE.write_text('{"gemini_opt_in":true}', encoding="utf-8")
         RESUME.write_text("x" * 59_970 + " GROWTH-LATE-MARKER " + "x" * 10 + " TAIL-MARKER", encoding="utf-8")
         self._mock_optimizer_draft("Draft")
-        self.audit_post.return_value.status_code = 200
-        self.audit_post.return_value.json.return_value = {
-            "candidates": [{"content": {"parts": [{"text": '{"suggested_roles": []}'}]}}]
-        }
         self.assertTrue(optimizer.generate_ats_resume_suggestion()[0])
         self.assertTrue(DRAFT.is_file())
+        optimizer_prompt = self.post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+        self.post.return_value.json.return_value = {
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"suggested_roles": []}'}]}}]
+        }
         weekly_audit.analyze_with_gemini("Test report")
-        for post in (self.post, self.audit_post):
-            prompt = post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+        audit_prompt = self.post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+        self.audit_post.assert_not_called()
+        for prompt in (optimizer_prompt, audit_prompt):
             self.assertIn("GROWTH-LATE-MARKER", prompt)
             self.assertNotIn("TAIL-MARKER", prompt)
 

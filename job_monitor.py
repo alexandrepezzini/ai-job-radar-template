@@ -62,7 +62,7 @@ WORKDAY_HOSTS = frozenset({
     "kyndryl.wd5.myworkdayjobs.com",
     "paloaltonetworks.wd5.myworkdayjobs.com",
 })
-_SERVICE_HOSTS = WORKDAY_HOSTS | {"api.telegram.org", "generativelanguage.googleapis.com"}
+_SERVICE_HOSTS = WORKDAY_HOSTS | {"api.telegram.org"}
 # Separate content fetching from the exact policy for application POSTs.
 _PUBLIC_CLIENT = DirectHTTPSClient()
 SESSION = DirectHTTPSClient(_SERVICE_HOSTS.__contains__)

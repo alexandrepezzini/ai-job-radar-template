@@ -20,11 +20,9 @@ ALLOWED_START_HOUR = 6
 ALLOWED_END_HOUR = 22
 SEEN_JOBS_PATH = "seen_jobs.json"
 
-# Prefer these IDs only when Gemini lists them as stable generateContent models.
-# Prefer current, stable models that support structured résumé output.
-GEMINI_RESUME_MODEL_PREFERENCES = (
-    "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash",
-)
+# Canonical Gemini fallback chain, synchronized with docs/profile-gemini.mjs.
+GEMINI_FALLBACK_MODELS: tuple[str, ...] = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
+GEMINI_RESUME_MODEL_PREFERENCES = GEMINI_FALLBACK_MODELS
 
 RESUME_PROFILE_TEXT = ""
 USER_EXPERIENCE_YEARS: dict[str, int] = {}
