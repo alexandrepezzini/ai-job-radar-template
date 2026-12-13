@@ -64,8 +64,8 @@ class PrivateExtensionTests(TestCase):
             profile = Path("user_profile.json")
             profile.write_text('{"gemini_opt_in":true,"unredacted_resume":true}')
             with (
-                patch.object(weekly_audit, "resolve_gemini_models") as weekly_models,
-                patch.object(resume_optimizer, "resolve_gemini_models") as optimizer_models,
+                patch.object(weekly_audit, "request_gemini") as weekly_gemini,
+                patch.object(resume_optimizer, "request_gemini") as optimizer_gemini,
             ):
                 self.assertEqual(weekly_audit.analyze_with_gemini("Synthetic report"), [])
                 optimized = resume_optimizer.generate_ats_resume_suggestion(
@@ -78,8 +78,8 @@ class PrivateExtensionTests(TestCase):
                 )
                 self.assertEqual(weekly_audit.analyze_with_gemini("Synthetic report"), [])
                 self.assertFalse(resume_optimizer.generate_ats_resume_suggestion()[0])
-                weekly_models.assert_not_called()
-                optimizer_models.assert_not_called()
+                weekly_gemini.assert_not_called()
+                optimizer_gemini.assert_not_called()
 
     def test_alert_and_snapshot_names(self) -> None:
         row = {"company": "Example Works Inc", "title": "Engineer", "url": "https://example.test/jobs/1",

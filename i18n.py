@@ -16,6 +16,18 @@ RESUME_OPTIMIZER_STRINGS = {
         "request_failed": "The Gemini request failed. No draft was generated.",
         "request_status": "The Gemini request failed (HTTP {status}). No draft was generated.",
         "models_unavailable": "The Gemini models tried were unavailable (HTTP 404). No draft was generated.",
+        "timeout": "The Gemini request timed out. No draft was generated.",
+        "rate_limited": (
+            "Gemini returned a quota or rate limit error. Check your project’s quota or try again later. "
+            "No draft was generated."
+        ),
+        "upstream_unavailable": "Gemini is temporarily unavailable. Try again later. No draft was generated.",
+        "invalid_key": (
+            "Gemini denied access. Check that your key is valid and permitted to use the Gemini API. "
+            "No draft was generated."
+        ),
+        "output_limit": "Gemini hit its output limit before finishing. Try a shorter résumé. No draft was generated.",
+        "safety": "Gemini blocked the request or draft under its safety policy. No draft was generated.",
         "invalid_response": "Gemini did not return a valid three-section draft.",
         "write_failed": "Could not save your résumé draft.",
         "generated": "Résumé draft generated with {model}. Review it before adopting it.",
@@ -41,6 +53,25 @@ RESUME_OPTIMIZER_STRINGS = {
         "models_unavailable": (
             "Os modelos do Gemini consultados estavam indisponíveis (HTTP 404). Nenhum rascunho foi gerado."
         ),
+        "timeout": "O tempo da solicitação ao Gemini se esgotou. Nenhum rascunho foi gerado.",
+        "rate_limited": (
+            "O Gemini retornou um erro de cota ou limite de solicitações. Confira a cota do projeto ou tente "
+            "novamente mais tarde. Nenhum rascunho foi gerado."
+        ),
+        "upstream_unavailable": (
+            "O Gemini está temporariamente indisponível. Tente novamente mais tarde. Nenhum rascunho foi gerado."
+        ),
+        "invalid_key": (
+            "O Gemini negou o acesso. Verifique se a chave é válida e tem permissão para usar a API do Gemini. "
+            "Nenhum rascunho foi gerado."
+        ),
+        "output_limit": (
+            "O Gemini atingiu o limite de saída antes de terminar. Tente um currículo mais curto. "
+            "Nenhum rascunho foi gerado."
+        ),
+        "safety": (
+            "O Gemini bloqueou a solicitação ou o rascunho por sua política de segurança. Nenhum rascunho foi gerado."
+        ),
         "invalid_response": "O Gemini não retornou um rascunho válido com três seções.",
         "write_failed": "Não foi possível salvar o rascunho do currículo.",
         "generated": "Rascunho de currículo gerado com {model}. Revise-o antes de adotá-lo.",
@@ -65,6 +96,25 @@ RESUME_OPTIMIZER_STRINGS = {
         "request_status": "La solicitud a Gemini falló (HTTP {status}). No se generó ningún borrador.",
         "models_unavailable": (
             "Los modelos de Gemini que se probaron no estaban disponibles (HTTP 404). No se generó ningún borrador."
+        ),
+        "timeout": "Se agotó el tiempo de la solicitud a Gemini. No se generó ningún borrador.",
+        "rate_limited": (
+            "Gemini devolvió un error de cuota o de límite de solicitudes. Revisa la cuota del proyecto o inténtalo "
+            "más tarde. No se generó ningún borrador."
+        ),
+        "upstream_unavailable": (
+            "Gemini no está disponible temporalmente. Inténtalo más tarde. No se generó ningún borrador."
+        ),
+        "invalid_key": (
+            "Gemini denegó el acceso. Verifica que tu clave sea válida y tenga permiso para usar la API de Gemini. "
+            "No se generó ningún borrador."
+        ),
+        "output_limit": (
+            "Gemini alcanzó su límite de salida antes de terminar. Prueba con un currículum más corto. "
+            "No se generó ningún borrador."
+        ),
+        "safety": (
+            "Gemini bloqueó la solicitud o el borrador por su política de seguridad. No se generó ningún borrador."
         ),
         "invalid_response": "Gemini no devolvió un borrador válido con tres secciones.",
         "write_failed": "No se pudo guardar el borrador del currículum.",
