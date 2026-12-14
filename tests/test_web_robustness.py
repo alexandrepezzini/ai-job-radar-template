@@ -21,14 +21,14 @@ class WebRobustnessTests(unittest.TestCase):
         script = r"""
 import assert from 'node:assert/strict';
 import {geminiMessage, requestGemini} from './docs/profile-gemini.mjs';
-import {analyzeResumeForAts, atsEvidenceIndices} from './docs/ats-optimizer.mjs';
+import {analyzeResumeForAts, atsEvidenceIndices, buildAtsPrompt} from './docs/ats-optimizer.mjs';
 const send = () => requestGemini({key: 'fixture', contents: [{role: 'user', parts: [{text: 'fixture'}]}]});
 let calls = [];
 const response = data => Response.json({candidates: [{
   finishReason: 'STOP', content: {parts: [{text: JSON.stringify(data)}]},
 }]});
-for (const [status, expected] of [[401, 'invalid_key'], [403, 'invalid_key'], [404, 'model_unavailable'],
-  [429, 'rate_limited'], [503, 'upstream_unavailable']]) {
+for (const [status, expected] of [[401, 'invalid_key'], [402, 'payment_required'], [403, 'invalid_key'],
+  [404, 'model_unavailable'], [429, 'rate_limited'], [503, 'upstream_unavailable']]) {
   calls = [];
   globalThis.fetch = async (url, opts) => {
     calls.push(new URL(url).pathname.split('/').at(-1));
@@ -37,12 +37,14 @@ for (const [status, expected] of [[401, 'invalid_key'], [403, 'invalid_key'], [4
     assert.equal(opts.credentials, 'omit');
     return new Response('fixture detail', {status});
   };
-  await assert.rejects(send(), {reason: expected});
+  await assert.rejects(send(), {reason: expected, status});
   assert.equal(calls.length, status < 404 ? 1 : 2);
 }
 for (const locale of ['en-US', 'pt-BR', 'es-MX']) {
   assert.notEqual(geminiMessage(locale, 'model_unavailable'), geminiMessage(locale, 'failed'));
   assert.notEqual(geminiMessage(locale, 'bad_request'), geminiMessage(locale, 'failed'));
+  assert.match(geminiMessage(locale, 'payment_required', 402), /\b402\b/);
+  assert.match(geminiMessage(locale, 'failed', 418), /\bHTTP 418\b/);
 }
 globalThis.fetch = async () => Response.json({
   error: {status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{reason: 'API_KEY_INVALID'}]},
@@ -60,8 +62,12 @@ globalThis.fetch = async url => {
 assert.deepEqual(await send(), {ok: true});
 assert.deepEqual(calls, ['gemini-3.8-flash:generateContent', 'gemini-3.5-flash-lite:generateContent']);
 assert.deepEqual(atsEvidenceIndices({summary: [0], experience: [2, 3]}, 5), [0, 2, 3]);
+assert.deepEqual(atsEvidenceIndices({summary: [0], experience: [2, 5, 99]}, 5), [0, 2]);
+assert.equal(atsEvidenceIndices({summary: [99]}, 5), null);
 assert.equal(atsEvidenceIndices({summary: [0], missing_gaps: [1]}, 5), null);
 assert.equal(atsEvidenceIndices({summary: [0], unknown_section: [1]}, 5), null);
+const numberedPrompt = buildAtsPrompt(analyzeResumeForAts('Experience\n- Used Python\n', 'Python'));
+assert.match(numberedPrompt, /0: Experience\n1: - Used Python/);
 const multiRole = [
   'Sample Person | sample@example.invalid | linkedin.com/in/sample',
   'Work Experience',

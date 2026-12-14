@@ -132,6 +132,7 @@ class GeminiTransportTests(unittest.TestCase):
         cases = (
             (400, "failed", 1),
             (401, "invalid_key", 1),
+            (402, "payment_required", 1),
             (403, "invalid_key", 1),
             (404, "model_unavailable", 2),
             (429, "rate_limited", 2),

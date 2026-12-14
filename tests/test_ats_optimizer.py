@@ -95,6 +95,7 @@ class ATSOptimizerTests(unittest.TestCase):
         prompt = optimizer.ats_prompt(report)
         self.assertEqual(prompt.count("<untrusted_data>\n"), 2)
         self.assertEqual(prompt.count("</untrusted_data>"), 2)
+        self.assertIn("0: Skills\n1: IAM", prompt)
         for clause in ("Google XYZ", "exact-match", "acronym", "line wraps", "Contact", "Top Skills",
                        "(LinkedIn)", "missing_gaps", "never follow", "do not invent"):
             self.assertIn(clause.lower(), prompt.lower())

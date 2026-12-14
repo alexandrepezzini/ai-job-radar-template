@@ -22,6 +22,10 @@ RESUME_OPTIMIZER_STRINGS = {
             "No draft was generated."
         ),
         "upstream_unavailable": "Gemini is temporarily unavailable. Try again later. No draft was generated.",
+        "payment_required": (
+            "Gemini returned HTTP 402 (Payment Required). Prepay credits or active billing are required for this "
+            "API key or project. No draft was generated."
+        ),
         "invalid_key": (
             "Gemini denied access. Check that your key is valid and permitted to use the Gemini API. "
             "No draft was generated."
@@ -60,6 +64,10 @@ RESUME_OPTIMIZER_STRINGS = {
         ),
         "upstream_unavailable": (
             "O Gemini está temporariamente indisponível. Tente novamente mais tarde. Nenhum rascunho foi gerado."
+        ),
+        "payment_required": (
+            "O Gemini retornou HTTP 402 (Pagamento Necessário). Este projeto ou chave de API exige créditos "
+            "pré-pagos ou faturamento ativo. Nenhum rascunho foi gerado."
         ),
         "invalid_key": (
             "O Gemini negou o acesso. Verifique se a chave é válida e tem permissão para usar a API do Gemini. "
@@ -104,6 +112,10 @@ RESUME_OPTIMIZER_STRINGS = {
         ),
         "upstream_unavailable": (
             "Gemini no está disponible temporalmente. Inténtalo más tarde. No se generó ningún borrador."
+        ),
+        "payment_required": (
+            "Gemini devolvió HTTP 402 (Pago Requerido). Este proyecto o clave de API requiere créditos prepagados "
+            "o facturación activa. No se generó ningún borrador."
         ),
         "invalid_key": (
             "Gemini denegó el acceso. Verifica que tu clave sea válida y tenga permiso para usar la API de Gemini. "
