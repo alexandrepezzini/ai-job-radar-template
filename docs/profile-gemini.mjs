@@ -347,10 +347,11 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
   function checkAts() {
     const report = analyzeResumeForAts(get('review').value, job.value);
     const text = copy[locale()];
-    const banner = get('ats-status');
-    banner.dataset.tone = report.hazard ? 'warning' : 'info';
-    banner.querySelector('[role="status"]').textContent = `${text.diagnostics} — ${report.counts.join(' / ')}` +
-      (report.hazard ? ` — ${text.hazard}` : '');
+    renderStatusBanner(
+      get('ats-status'),
+      `${text.diagnostics} — ${report.counts.join(' / ')}` + (report.hazard ? ` — ${text.hazard}` : ''),
+      report.hazard ? 'warning' : 'info',
+    );
     get('ats-gaps').textContent = report.gaps.join(', ') || text.none;
     get('ats-results').hidden = false;
   }
@@ -413,7 +414,10 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
     key.value = '';
     clearConsent();
     clearPrint();
-    if (!keepAnalysis) get('ats-results').hidden = true;
+    if (!keepAnalysis) {
+      get('ats-results').hidden = true;
+      renderStatusBanner(get('ats-status'), '');
+    }
     draft.value = '';
     result.hidden = true;
     status = '';

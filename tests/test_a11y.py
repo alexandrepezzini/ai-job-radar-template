@@ -1006,9 +1006,18 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             page.locator("#tailor").click()
             self.assertEqual(page.evaluate("globalThis.geminiRequests.length"), 0)
             prompt_preview.evaluate("(node, text) => { node.value = text; }", exact_prompt)
+            expect(page.locator("#diagnostic-panel")).to_have_attribute("data-tone", "info")
+            self.assertGreaterEqual(
+                page.locator("#diagnostic-panel [role=status]").evaluate("node => node.getBoundingClientRect().width"),
+                200,
+            )
             page.locator("#tailor").click()
             expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "progress")
             self.assertGreaterEqual(page.locator("#tailor-status").evaluate("node => node.offsetWidth"), 260)
+            self.assertGreaterEqual(
+                page.locator("#tailor-status [role=status]").evaluate("node => node.getBoundingClientRect().width"),
+                200,
+            )
             expect(page.locator("html")).to_have_attribute("data-fixture-tailoring", "waiting")
             page.evaluate("globalThis.finishTailor()")
             expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "success")
@@ -1037,6 +1046,10 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             page.locator("#tailor").click()
             expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "error")
             expect(page.locator("#tailor-status [role=alert]")).not_to_be_empty()
+            self.assertGreaterEqual(
+                page.locator("#tailor-status [role=alert]").evaluate("node => node.getBoundingClientRect().width"),
+                200,
+            )
             page.evaluate(AXE_PATH.read_text())
             for locale in ("en-US", "pt-BR", "es-MX"):
                 page.locator("#locale").select_option(locale)

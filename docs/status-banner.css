@@ -24,7 +24,7 @@
 }
 .status-banner[data-tone]:not([data-tone='']) {
   display: grid;
-  grid-template-columns: 1.25rem minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: .55rem;
   margin-block: .75rem;
@@ -37,6 +37,9 @@
   background: var(--banner-bg);
   color: var(--banner-ink);
   overflow-wrap: anywhere;
+}
+.status-banner[data-tone]:not([data-tone='']):has(> svg) {
+  grid-template-columns: 1.25rem minmax(0, 1fr);
 }
 .status-banner > svg {
   inline-size: 1.25rem;

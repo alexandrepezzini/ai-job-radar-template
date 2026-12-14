@@ -1,11 +1,5 @@
 main textarea, #results { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
 #results { overflow-wrap: break-word; }
-main .status-banner, main .status-banner :is([role="status"], [role="alert"]) {
-  display: block; width: 100%; min-width: 0; box-sizing: border-box;
-  white-space: normal; overflow-wrap: break-word;
-}
-#diagnostic-panel:has([role="status"]:empty):has([role="alert"]:empty),
-#tailor-status:has([role="status"]:empty):has([role="alert"]:empty) { display: none; }
 #ats-contact { margin-block: .75rem; }
 .ats-sheet {
   width: 100%; max-width: 210mm; margin-inline: auto;
