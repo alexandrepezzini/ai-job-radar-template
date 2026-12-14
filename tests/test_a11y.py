@@ -962,8 +962,16 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             self.assertIsNone(page.evaluate("sessionStorage.getItem('ats-job-context')"))
             page.locator("#upload").set_input_files({
                 "name": "fixture.txt", "mimeType": "text/plain",
-                "buffer": b"Contact\nFixture Candidate\nfixture@example.invalid\n(LinkedIn)\nTop Skills\n"
-                          b"Summary\nSupport specialist\nExperience\n- Used Python\n",
+                "buffer": (
+                    b"Contact\nFixture Candidate\nfixture@example.invalid\n(LinkedIn)\nTop Skills\n"
+                    b"Summary\nSenior engineer with 11+ years of hands-\n"
+                    b"on experience specializing in high-severity incident management,\n"
+                    b"cloud troubleshooting, observability, and cyber defense. Throughout\n"
+                    b"a career in enterprise cloud reliability, delivered measurable uptime.\n"
+                    b"Certifications\nSpring Boot 3: best practices\nand REST API security\n"
+                    b"CCNA: Introduction to Networks\nBlockchain Advanced\n"
+                    b"Experience\n- Used Python\n"
+                ),
             })
             expect(page.locator("#contact")).to_have_value("Fixture Candidate\nfixture@example.invalid")
             page.locator("#analyze").click()
@@ -971,6 +979,26 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             expect(sheet.get_by_role("heading", name="Fixture Candidate")).to_be_visible()
             for artifact in ("Contact", "(LinkedIn)", "Top Skills"):
                 expect(sheet).not_to_contain_text(artifact)
+            summary_paragraphs = sheet.locator("section:has(h3:text-is('Summary')) p")
+            expect(summary_paragraphs).to_have_count(1)
+            expect(summary_paragraphs.first).to_contain_text("hands-on experience")
+            expect(summary_paragraphs.first).to_contain_text("delivered measurable uptime.")
+            cert_paragraphs = sheet.locator("section:has(h3:text-is('Certifications')) p")
+            expect(cert_paragraphs).to_have_count(3)
+            expect(cert_paragraphs.nth(0)).to_have_text("Spring Boot 3: best practices and REST API security")
+            expect(cert_paragraphs.nth(1)).to_have_text("CCNA: Introduction to Networks")
+            expect(cert_paragraphs.nth(2)).to_have_text("Blockchain Advanced")
+            page.set_viewport_size({"width": 1280, "height": 812})
+            summary_fill = sheet.evaluate("""node => {
+                const p = node.querySelector(':scope > section p');
+                const range = document.createRange();
+                range.selectNodeContents(p);
+                const style = getComputedStyle(node);
+                const inner = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                return range.getBoundingClientRect().width / inner;
+            }""")
+            self.assertGreaterEqual(summary_fill, 0.85)
+            page.set_viewport_size({"width": 375, "height": 812})
             page.locator("#resume-text").fill(
                 "Sample Person\nsample@example.com\nExperience\n- Used SQL\n- Used Python\n"
                 "- SAMPLE\nPERSON supported a fixture.\n"

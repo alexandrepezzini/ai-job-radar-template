@@ -125,6 +125,7 @@ class ResumeOptimizerTests(unittest.TestCase):
         cases = (
             (400, self.strings["request_status"].format(status=400)),
             (401, self.strings["invalid_key"]),
+            (402, self.strings["payment_required"]),
             (403, self.strings["invalid_key"]),
         )
         for status, expected in cases:
@@ -133,6 +134,8 @@ class ResumeOptimizerTests(unittest.TestCase):
                 self.post.return_value = response(status=status)
                 self.assertEqual(self.generate(), (False, expected, ""))
                 self.post.assert_called_once()
+        for locale in ("en-US", "pt-BR", "es-MX"):
+            self.assertIn("402", optimizer.optimizer_strings(locale)["payment_required"])
 
     def test_timeout_exhaustion_returns_localized_timeout_across_locales(self) -> None:
         self.post.side_effect = requests.Timeout("secret transport data")

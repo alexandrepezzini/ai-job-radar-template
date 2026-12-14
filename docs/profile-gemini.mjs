@@ -54,6 +54,7 @@ const copy = {
     model_unavailable: 'The configured Gemini models were unavailable for this API key or project. Your reviewed text was not changed.',
     bad_request: 'Gemini rejected the request payload or input size. Try a shorter résumé or check your API key. Your reviewed text was not changed.',
     bad_response: 'Gemini returned a malformed response. Try again.',
+    payment_required: 'Gemini returned HTTP 402 (Payment Required). Prepay credits or active billing are required for this API key or project. Your reviewed text was not changed.',
     invalid_key: 'Gemini denied access. Check that your key is valid and permitted to use the Gemini API. Your reviewed text was not changed.',
     outputLimit: 'Gemini hit its output limit before finishing. Try a shorter excerpt. Your reviewed text was not changed.',
     safety: 'Gemini blocked the request or draft under its safety policy. You can continue without Gemini. Your reviewed text was not changed.',
@@ -94,6 +95,7 @@ const copy = {
     model_unavailable: 'Os modelos do Gemini configurados não estavam disponíveis para esta chave de API ou projeto. O texto revisado não mudou.',
     bad_request: 'O Gemini rejeitou a solicitação ou o tamanho do conteúdo enviado. Tente um currículo mais curto ou verifique sua chave de API. O texto revisado não mudou.',
     bad_response: 'O Gemini retornou uma resposta inválida. Tente novamente.',
+    payment_required: 'O Gemini retornou HTTP 402 (Pagamento Necessário). Este projeto ou chave de API exige créditos pré-pagos ou faturamento ativo. O texto revisado não mudou.',
     invalid_key: 'O Gemini negou o acesso. Verifique se a chave é válida e tem permissão para usar a API do Gemini. O texto revisado não mudou.',
     outputLimit: 'O Gemini atingiu o limite de saída antes de terminar. Tente um trecho mais curto. O texto revisado não mudou.',
     safety: 'O Gemini bloqueou a solicitação ou o rascunho por sua política de segurança. Você pode continuar sem o Gemini. O texto revisado não mudou.',
@@ -134,6 +136,7 @@ const copy = {
     model_unavailable: 'Los modelos de Gemini configurados no estuvieron disponibles para esta clave de API o proyecto. El texto revisado no cambió.',
     bad_request: 'Gemini rechazó la solicitud o el tamaño del contenido enviado. Prueba con un currículum más corto o verifica tu clave de API. El texto revisado no cambió.',
     bad_response: 'Gemini devolvió una respuesta inválida. Inténtalo de nuevo.',
+    payment_required: 'Gemini devolvió HTTP 402 (Pago Requerido). Este proyecto o clave de API requiere créditos prepagados o facturación activa. El texto revisado no cambió.',
     invalid_key: 'Gemini denegó el acceso. Verifica que tu clave sea válida y tenga permiso para usar la API de Gemini. El texto revisado no cambió.',
     outputLimit: 'Gemini alcanzó su límite de salida antes de terminar. Prueba con un fragmento más corto. El texto revisado no cambió.',
     safety: 'Gemini bloqueó la solicitud o el borrador por su política de seguridad. Puedes continuar sin Gemini. El texto revisado no cambió.',
@@ -176,11 +179,12 @@ async function readJson(response, maxBytes, signal) {
   }
 }
 
-// Pass only fixed reason codes to the UI, never response bodies or credentials.
+// Pass only fixed reason codes and numeric HTTP status codes to the UI, never response bodies or credentials.
 class DraftFailure extends Error {
-  constructor(reason) {
+  constructor(reason, status) {
     super('Gemini draft unavailable');
     this.reason = reason;
+    if (Number.isInteger(status)) this.status = status;
   }
 }
 
@@ -193,18 +197,19 @@ async function httpFailure(response, signal) {
       const keyError = details.some(detail => detail?.reason === 'API_KEY_INVALID') ||
         ['UNAUTHENTICATED', 'PERMISSION_DENIED'].includes(error?.status) ||
         /api key not valid/i.test(typeof error?.message === 'string' ? error.message : '');
-      if (keyError) return new DraftFailure('invalid_key');
+      if (keyError) return new DraftFailure('invalid_key', status);
     } catch {
       signal.throwIfAborted();
     }
-    return new DraftFailure('bad_request');
+    return new DraftFailure('bad_request', status);
   }
   void response.body?.cancel().catch(() => {});
-  if (status === 404) return new DraftFailure('model_unavailable');
-  if (status === 429) return new DraftFailure('rate_limited');
-  if (status >= 500) return new DraftFailure('upstream_unavailable');
-  if (status === 401 || status === 403) return new DraftFailure('invalid_key');
-  return new DraftFailure('failed');
+  if (status === 402) return new DraftFailure('payment_required', status);
+  if (status === 404) return new DraftFailure('model_unavailable', status);
+  if (status === 429) return new DraftFailure('rate_limited', status);
+  if (status >= 500) return new DraftFailure('upstream_unavailable', status);
+  if (status === 401 || status === 403) return new DraftFailure('invalid_key', status);
+  return new DraftFailure('failed', status);
 }
 
 function parseJsonResponse(text) {
@@ -233,9 +238,11 @@ async function attempt(parent, budget, run) {
   }
 }
 
-export function geminiMessage(locale, reason) {
+export function geminiMessage(locale, reason, status) {
   const messages = copy[locale] ?? copy['en-US'];
-  return messages[reason] ?? messages.failed;
+  if (reason && reason !== 'failed' && Object.hasOwn(messages, reason)) return messages[reason];
+  const base = messages.failed;
+  return Number.isInteger(status) && status >= 400 && status < 600 ? `${base} (HTTP ${status})` : base;
 }
 
 export async function requestGemini({key, contents, systemInstruction, signal = new AbortController().signal,
@@ -323,6 +330,7 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
   let active;
   let revision = 0;
   let status = '';
+  let statusCode;
   let actionStatus = '';
   let approved;
   let printing = false;
@@ -337,7 +345,8 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
     if (mode !== 'ats') return {mode, draft: excerpt(review), roles};
     const report = analyzeResumeForAts(review, job.value);
     const resume = excerpt(report.redacted, 4000, true);
-    const candidate = resume ? JSON.stringify({resume, job: excerpt(report.job, 1200, true)}, null, 2) : '';
+    const numbered = resume ? resume.split('\n').map((line, index) => `${index}: ${line}`).join('\n') : '';
+    const candidate = numbered ? JSON.stringify({resume: numbered, job: excerpt(report.job, 1200, true)}, null, 2) : '';
     const draft = report.containsContact(report.redacted) || report.containsContact(report.job) ||
       report.containsContact(candidate) ? '' : candidate;
     return {mode, draft, roles};
@@ -392,7 +401,7 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
     field('controls').setAttribute('aria-busy', String(Boolean(active)));
     const noDraft = !draftText();
     for (const action of ['copy', 'adopt', 'download-md', 'print']) field(action).disabled = noDraft;
-    const message = status ? (text[status] ?? text.failed) : enabled ? '' : text.waiting;
+    const message = status ? geminiMessage(locale(), status, statusCode) : enabled ? '' : text.waiting;
     const tone = status === 'running' ? 'progress' : ['ready', 'adopted'].includes(status) ? 'success' :
       ['rate_limited', 'upstream_unavailable', 'model_unavailable', 'outputLimit', 'safety'].includes(status)
         ? 'warning' : status ? 'error' : 'info';
@@ -421,6 +430,7 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
     draft.value = '';
     result.hidden = true;
     status = '';
+    statusCode = undefined;
     actionStatus = '';
     render();
   }
@@ -431,7 +441,7 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
     approved = !consent.disabled && consent.checked ? displayed() : undefined;
     render();
   });
-  draft.addEventListener('input', () => { revision++; clearPrint(); status = ''; finishAction(''); });
+  draft.addEventListener('input', () => { revision++; clearPrint(); status = ''; statusCode = undefined; finishAction(''); });
   get('ats-check').addEventListener('click', checkAts);
   job.addEventListener('input', reset);
   field('generate').addEventListener('click', () => run('generate'));
@@ -459,6 +469,7 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
       return active === request && JSON.stringify([next.draft, next.roles]) === review && language === locale();
     };
     status = 'running';
+    statusCode = undefined;
     render();
     try {
       const answer = await generate(secret, text, language, mode, request.signal);
@@ -472,7 +483,7 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
         return;
       }
       if (mode === 'ats') {
-        const evidence = JSON.parse(text).resume.split('\n');
+        const evidence = JSON.parse(text).resume.split('\n').map(line => line.replace(/^\d+:\s/, ''));
         const indices = atsEvidenceIndices(answer, evidence.length);
         if (!indices) throw new DraftFailure('bad_response');
         const resume = excerpt(get('review').value, MAX_DRAFT + 1);
@@ -490,6 +501,7 @@ export function setupGemini({get, available, adopt, session, suggestTitles}) {
       if (current()) {
         status = request.signal.reason?.name === 'TimeoutError' ? 'timeout' :
           error instanceof DraftFailure ? error.reason : 'failed';
+        statusCode = error instanceof DraftFailure ? error.status : undefined;
       }
     } finally {
       if (active === request) {
