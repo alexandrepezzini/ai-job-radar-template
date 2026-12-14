@@ -19,11 +19,11 @@ export function renderStatusBanner(banner, message, tone = 'info') {
   if (banner.dataset.tone !== state) banner.dataset.tone = state;
   if (state) {
     const icon = banner.querySelector('svg path');
-    if (icon.getAttribute('d') !== icons[tone]) icon.setAttribute('d', icons[tone]);
+    if (icon && icon.getAttribute('d') !== icons[tone]) icon.setAttribute('d', icons[tone]);
   }
   for (const role of ['status', 'alert']) {
     const region = banner.querySelector(`[role="${role}"]`);
     const next = role === (tone === 'error' ? 'alert' : 'status') ? text : '';
-    if (region.textContent !== next) region.textContent = next;
+    if (region && region.textContent !== next) region.textContent = next;
   }
 }

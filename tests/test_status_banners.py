@@ -1,6 +1,7 @@
-"""Semantic banner contracts for the three GitHub Pages entry points."""
+"""Semantic banner contracts for all GitHub Pages entry points."""
 
 import os
+import re
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,17 +17,22 @@ BANNERS = {
     'index.html': {'status', 'repo-preview', 'input-error'},
     'jobs.html': {'session-status', 'jobs-status', 'audit-status'},
     'profile.html': {'status', 'publication-status', 'gemini-status', 'gemini-action-status',
-                     'gemini-session-status', 'token-copy-status', 'parsed-repository',
+                     'gemini-session-status', 'ats-status', 'token-copy-status', 'parsed-repository',
                      'verified-destination', 'session-token-status', 'scan-progress'},
+    'ats-optimizer.html': {'diagnostic-panel', 'tailor-status'},
 }
 
 
 class StatusBannerMarkupTests(unittest.TestCase):
     def test_pages_use_shared_styles_and_semantic_markup(self) -> None:
+        html_pages = sorted(path.name for path in DOCS.glob('*.html'))
+        self.assertEqual(set(html_pages), set(BANNERS))
         for path, ids in BANNERS.items():
             with self.subTest(page=path):
                 page = BeautifulSoup((DOCS / path).read_text(encoding='utf-8'), 'html.parser')
                 self.assertIsNotNone(page.select_one('link[rel=stylesheet][href="status-banner.css"]'))
+                found_ids = {tag.get('id') for tag in page.select('.status-banner')}
+                self.assertEqual(found_ids, ids)
                 for banner_id in ids:
                     with self.subTest(banner=banner_id):
                         banner = page.select_one(f'#{banner_id}.status-banner')
@@ -36,6 +42,24 @@ class StatusBannerMarkupTests(unittest.TestCase):
                         self.assertIsNotNone(banner.select_one('[role=status]'))
                         self.assertIsNotNone(banner.select_one('[role=alert]'))
                         self.assertNotIn('hidden', banner.attrs)
+
+    def test_status_banner_css_scopes_icon_column_to_svg_present(self) -> None:
+        css = (DOCS / 'status-banner.css').read_text(encoding='utf-8')
+        base_match = re.search(
+            r"\.status-banner\[data-tone\]:not\(\[data-tone=''\]\)\s*\{([^}]*)\}",
+            css,
+        )
+        self.assertIsNotNone(base_match)
+        if base_match is not None:
+            self.assertIn('grid-template-columns: minmax(0, 1fr);', base_match.group(1))
+            self.assertNotIn('1.25rem', base_match.group(1))
+        svg_match = re.search(
+            r"\.status-banner\[data-tone\]:not\(\[data-tone=''\]\):has\(>\s*svg\)\s*\{([^}]*)\}",
+            css,
+        )
+        self.assertIsNotNone(svg_match)
+        if svg_match is not None:
+            self.assertIn('grid-template-columns: 1.25rem minmax(0, 1fr);', svg_match.group(1))
 
 
 @unittest.skipUnless(os.environ.get('RUN_A11Y') == '1', 'requires opt-in Chromium')
@@ -85,7 +109,7 @@ class StatusBannerBrowserTests(unittest.TestCase):
             # Exercise the shared renderer against every real page, including tones that need a network fixture.
             axe = (DOCS.parent / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8')
             for path, target in (('index.html', '#status'), ('jobs.html', '#session-status'),
-                                 ('profile.html', '#status')):
+                                 ('profile.html', '#status'), ('ats-optimizer.html', '#diagnostic-panel')):
                 with self.subTest(page=path):
                     page.goto(f'{origin}{path}')
                     if path == 'index.html':
@@ -108,10 +132,32 @@ class StatusBannerBrowserTests(unittest.TestCase):
                                 )
                                 expect(region).to_have_text(payload)
                                 expect(banner.locator('em')).to_have_count(0)
+                                self.assertGreaterEqual(
+                                    region.evaluate('node => node.getBoundingClientRect().width'),
+                                    160,
+                                )
                                 animations = banner.locator('svg').evaluate('node => node.getAnimations().length')
                                 self.assertEqual(animations, 0)
                                 self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
                                 self.assertEqual(page.evaluate('''async selector => (await axe.run(selector, {
                                     runOnly: ['color-contrast'],
                                 })).violations.map(item => item.id)''', target), [])
+                    # Even an iconless .status-banner must never collapse its text into a 1.25rem icon column.
+                    iconless_width = page.evaluate('''async () => {
+                        const div = document.createElement('div');
+                        div.className = 'status-banner';
+                        div.dataset.tone = '';
+                        const s = document.createElement('span');
+                        s.setAttribute('role', 'status');
+                        const a = document.createElement('span');
+                        a.setAttribute('role', 'alert');
+                        div.append(s, a);
+                        document.querySelector('main').append(div);
+                        const {renderStatusBanner} = await import('./status-banner.mjs');
+                        renderStatusBanner(div, 'Gemini could not provide a complete draft.', 'error');
+                        const width = a.getBoundingClientRect().width;
+                        div.remove();
+                        return width;
+                    }''')
+                    self.assertGreaterEqual(iconless_width, 160)
                     self.assertEqual(page.evaluate('window.cspViolations'), [])

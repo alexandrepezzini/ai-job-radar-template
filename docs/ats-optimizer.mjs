@@ -1,6 +1,7 @@
 import {extractPdf} from './pdf-extract.mjs';
 import {redactText} from './profile-data.mjs';
 import {geminiMessage, requestGemini} from './profile-gemini.mjs';
+import {renderStatusBanner} from './status-banner.mjs';
 
 const standalone = typeof document !== 'undefined' && Boolean(document.getElementById('analyze'));
 const get = id => standalone ? document.getElementById(id) : null;
@@ -196,10 +197,7 @@ let request;
 let revision = 0;
 
 function statusBanner(id, message = '', tone = 'info') {
-  const banner = get(id);
-  banner.dataset.tone = tone;
-  banner.querySelector('[role="status"]').textContent = tone === 'error' ? '' : message;
-  banner.querySelector('[role="alert"]').textContent = tone === 'error' ? message : '';
+  renderStatusBanner(get(id), message, tone);
 }
 
 function clear() {
