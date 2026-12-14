@@ -252,6 +252,16 @@ const headingVariants = [
   /^(certifications|licenses (&|and) certifications|certificações|certificações e cursos|certificaciones)$/iu,
 ];
 
+const isWrappedContinuation = (prevRaw, next) => {
+  if (!prevRaw || !next || bulletStart.test(next) || employmentRange.test(next)) return false;
+  if (/[\p{L}]-$/u.test(prevRaw) || /[,;:(/&+]$/u.test(prevRaw)) return true;
+  if (/^(?:\p{Ll}|\()/u.test(next)) return true;
+  if (prevRaw.length >= 45 && !/[.!?]$/u.test(prevRaw)) return true;
+  return prevRaw.length >= 45 && next.length >= 45;
+};
+const joinWrappedLine = (current, prevRaw, next) =>
+  (/[\p{L}]-$/u.test(prevRaw) && /^\p{Ll}/u.test(next) ? `${current}${next}` : `${current} ${next}`);
+
 export function renderAtsSheet(article, contact, lines, locale) {
   const add = (parent, tag, text) => {
     const node = document.createElement(tag);
@@ -270,16 +280,18 @@ export function renderAtsSheet(article, contact, lines, locale) {
     if (details) add(header, 'p', details);
   }
   const labels = sheetLabels[locale] ?? sheetLabels['en-US'];
-  let section, list, heading = 0;
+  let section, list, lastNode, lastRaw = '', heading = 0;
   for (const source of lines) {
     const line = source.trim();
-    if (!line) { list = undefined; continue; }
+    if (!line) { list = undefined; lastNode = undefined; lastRaw = ''; continue; }
     if (heading === 0 && sidebarLabel.test(line.replace(/^#+\s*|:$/gu, ''))) continue;
     const index = headingVariants.findIndex(pattern => pattern.test(line.replace(/^#+\s*|:$/gu, '')));
     if (index >= 0) {
       heading = index;
       section = undefined;
       list = undefined;
+      lastNode = undefined;
+      lastRaw = '';
       continue;
     }
     if (!section) {
@@ -288,10 +300,18 @@ export function renderAtsSheet(article, contact, lines, locale) {
     }
     if (bulletStart.test(line)) {
       list ??= add(section, 'ul');
-      add(list, 'li', line.replace(bulletPrefix, ''));
+      const itemText = line.replace(bulletPrefix, '');
+      lastNode = add(list, 'li', itemText);
+      lastRaw = itemText;
+    } else if (lastNode && isWrappedContinuation(lastRaw, line)) {
+      lastNode.textContent = joinWrappedLine(lastNode.textContent, lastRaw, line);
+      lastRaw = line;
     } else {
       list = undefined;
-      add(section, heading === 2 && !/^(?:19|20)\d{2}\b/u.test(line) ? 'h4' : 'p', line);
+      const isRoleHeading = heading === 2 && !/^(?:19|20)\d{2}\b/u.test(line) && !employmentRange.test(line) &&
+        !/[.!?]$/u.test(line) && (line.length < 55 || line.includes('|'));
+      lastNode = add(section, isRoleHeading ? 'h4' : 'p', line);
+      lastRaw = line;
     }
   }
 }

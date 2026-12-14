@@ -10,7 +10,8 @@ main textarea, #results { display: block; width: 100%; min-width: 0; box-sizing:
 .ats-sheet h2 { font-size: 1.6rem; }
 .ats-sheet header p { margin-block: .25rem; }
 .ats-sheet h3 { border-bottom: 1px solid currentColor; text-transform: uppercase; margin-block: .85em .35em; }
-.ats-sheet h4, .ats-sheet p, .ats-sheet ul { margin-block: .3em; }
+.ats-sheet h4, .ats-sheet p, .ats-sheet ul { margin-block: .3em; max-width: none; }
+.ats-sheet p, .ats-sheet li { overflow-wrap: break-word; }
 .ats-sheet ul { padding-inline-start: 1.3em; }
 
 @page { margin: 12mm 16mm; }
