@@ -110,32 +110,47 @@ class ResumeOptimizerTests(unittest.TestCase):
     def test_exhausted_fallback_chain_returns_localized_error(self) -> None:
         cases = (
             (404, "models_unavailable"),
+            (408, "timeout"),
             (429, "rate_limited"),
+            (500, "upstream_unavailable"),
             (503, "upstream_unavailable"),
+            (504, "timeout"),
         )
         for status, key in cases:
             with self.subTest(status=status), self.assertLogs(optimizer.logger):
                 self.post.reset_mock()
                 self.post.side_effect = None
                 self.post.return_value = response(status=status)
-                self.assertEqual(self.generate(), (False, self.strings[key], ""))
+                ok, detail, draft = self.generate()
+                self.assertFalse(ok)
+                self.assertEqual(draft, "")
+                self.assertTrue(detail.startswith(self.strings[key]))
+                self.assertIn(str(status), detail)
                 self.assertEqual(self.post.call_count, 2)
 
     def test_fatal_statuses_do_not_trigger_fallback(self) -> None:
         cases = (
-            (400, self.strings["request_status"].format(status=400)),
-            (401, self.strings["invalid_key"]),
-            (402, self.strings["payment_required"]),
-            (403, self.strings["invalid_key"]),
+            (400, "bad_request"),
+            (401, "invalid_key"),
+            (402, "payment_required"),
+            (403, "invalid_key"),
+            (409, "conflict"),
+            (413, "bad_request"),
+            (501, "unsupported"),
         )
-        for status, expected in cases:
+        for status, key in cases:
             with self.subTest(status=status), self.assertLogs(optimizer.logger):
                 self.post.reset_mock()
                 self.post.return_value = response(status=status)
-                self.assertEqual(self.generate(), (False, expected, ""))
+                ok, detail, draft = self.generate()
+                self.assertFalse(ok)
+                self.assertEqual(draft, "")
+                self.assertTrue(detail.startswith(self.strings[key]))
+                self.assertIn(str(status), detail)
                 self.post.assert_called_once()
         for locale in ("en-US", "pt-BR", "es-MX"):
-            self.assertIn("402", optimizer.optimizer_strings(locale)["payment_required"])
+            for key in ("bad_request", "failed_precondition", "payment_required", "conflict", "unsupported"):
+                self.assertTrue(optimizer.optimizer_strings(locale)[key])
 
     def test_timeout_exhaustion_returns_localized_timeout_across_locales(self) -> None:
         self.post.side_effect = requests.Timeout("secret transport data")

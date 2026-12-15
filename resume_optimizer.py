@@ -48,6 +48,10 @@ GeminiFailureReason = Literal[
     "rate_limited",
     "upstream_unavailable",
     "payment_required",
+    "bad_request",
+    "failed_precondition",
+    "conflict",
+    "unsupported",
     "invalid_key",
     "timeout",
     "outputLimit",
@@ -62,6 +66,16 @@ _FALLBACK_REASONS: frozenset[GeminiFailureReason] = frozenset({
     "timeout",
     "model_unavailable",
     "outputLimit",
+})
+
+_BLOCK_REASONS: frozenset[str] = frozenset({
+    "SAFETY",
+    "RECITATION",
+    "PROHIBITED_CONTENT",
+    "SPII",
+    "BLOCKLIST",
+    "LANGUAGE",
+    "IMAGE_SAFETY",
 })
 
 
@@ -118,13 +132,23 @@ def _http_failure(response: Any) -> GeminiRequestError:
                     or (isinstance(message, str) and "api key not valid" in message.casefold())
                 ):
                     return GeminiRequestError("invalid_key", status=status)
-        return GeminiRequestError("failed", status=status)
+                if error.get("status") == "FAILED_PRECONDITION":
+                    return GeminiRequestError("failed_precondition", status=status)
+        return GeminiRequestError("bad_request", status=status)
     if status == 402:
         return GeminiRequestError("payment_required", status=status)
     if status == 404:
         return GeminiRequestError("model_unavailable", status=status)
+    if status in (408, 499, 504):
+        return GeminiRequestError("timeout", status=status)
+    if status == 409:
+        return GeminiRequestError("conflict", status=status)
+    if status in (413, 416):
+        return GeminiRequestError("bad_request", status=status)
     if status == 429:
         return GeminiRequestError("rate_limited", status=status)
+    if status == 501:
+        return GeminiRequestError("unsupported", status=status)
     if status >= 500:
         return GeminiRequestError("upstream_unavailable", status=status)
     if status in (401, 403):
@@ -136,7 +160,7 @@ def _extract_gemini_text(payload: Any, *, api_key: str, max_text_chars: int) -> 
     if not isinstance(payload, dict):
         raise GeminiRequestError("bad_response")
     prompt_feedback = payload.get("promptFeedback")
-    if isinstance(prompt_feedback, dict) and prompt_feedback.get("blockReason") == "SAFETY":
+    if isinstance(prompt_feedback, dict) and prompt_feedback.get("blockReason") in _BLOCK_REASONS:
         raise GeminiRequestError("safety")
     candidates = payload.get("candidates")
     if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
@@ -145,7 +169,7 @@ def _extract_gemini_text(payload: Any, *, api_key: str, max_text_chars: int) -> 
     finish_reason = candidate.get("finishReason")
     if finish_reason == "MAX_TOKENS":
         raise GeminiRequestError("outputLimit")
-    if finish_reason == "SAFETY":
+    if finish_reason in _BLOCK_REASONS:
         raise GeminiRequestError("safety")
     content = candidate.get("content")
     parts = content.get("parts") if isinstance(content, dict) else None
@@ -236,7 +260,7 @@ def request_gemini(
             if status != 200:
                 logger.warning("Gemini model %s returned HTTP %d", model, status)
                 failure = _http_failure(response)
-                if failure.reason not in _FALLBACK_REASONS:
+                if failure.status == 499 or failure.reason not in _FALLBACK_REASONS:
                     raise failure
             else:
                 if monotonic() >= deadline:
@@ -337,16 +361,31 @@ def _parse_sections(data: Any) -> dict[str, str]:
 
 def _gemini_error_message(error: GeminiRequestError, strings: dict[str, str]) -> str:
     if error.reason == "model_unavailable":
-        return strings["models_unavailable"]
-    if error.reason == "bad_response":
-        return strings["invalid_response"]
-    if error.reason == "outputLimit":
-        return strings["output_limit"]
-    if error.reason in ("timeout", "rate_limited", "upstream_unavailable", "payment_required", "invalid_key", "safety"):
-        return strings[error.reason]
-    if error.status is not None:
+        message = strings["models_unavailable"]
+    elif error.reason == "bad_response":
+        message = strings["invalid_response"]
+    elif error.reason == "outputLimit":
+        message = strings["output_limit"]
+    elif error.reason in (
+        "timeout",
+        "rate_limited",
+        "upstream_unavailable",
+        "payment_required",
+        "bad_request",
+        "failed_precondition",
+        "conflict",
+        "unsupported",
+        "invalid_key",
+        "safety",
+    ):
+        message = strings[error.reason]
+    elif error.status is not None:
         return strings["request_status"].format(status=error.status)
-    return strings["request_failed"]
+    else:
+        return strings["request_failed"]
+    if error.status is not None and not re.search(rf"\b{error.status}\b", message):
+        return f"{message} (HTTP {error.status})"
+    return message
 
 
 def _section_heading(number: int, key: str, strings: dict[str, str]) -> str:

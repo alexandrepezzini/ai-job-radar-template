@@ -8,7 +8,9 @@ const DAY = 86_400_000;
 const strings = {
   'en-US': {
     tailorAts: 'Tailor résumé for ATS', apply: 'Apply / View job',
+    eyebrow: 'AI Job Radar / Jobs & audit',
     title: 'AI Job Radar: Private viewer',
+    subtitle: 'Review your private job matches and weekly audit snapshots directly in this browser tab.',
     partialResults: 'Some private results could not be loaded. See the Jobs and Audit tabs for details.', partialSources: 'Some sources returned partial results or were unavailable.',
     access: 'Open your private repository', repo: 'GitHub repository URL or owner/repo', token: 'Read-only GitHub token',
     tokenHelp: 'Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.',
@@ -43,7 +45,9 @@ const strings = {
   },
   'pt-BR': {
     tailorAts: 'Adaptar currículo para ATS', apply: 'Candidatar-se / Ver vaga',
+    eyebrow: 'AI Job Radar / Vagas e auditoria',
     title: 'AI Job Radar: Visualizador privado',
+    subtitle: 'Revise suas vagas compatíveis e os registros de auditoria semanal diretamente nesta aba do navegador.',
     partialResults: 'Não foi possível carregar todos os resultados privados. Veja os detalhes nas abas Vagas e Auditoria.', partialSources: 'Algumas fontes retornaram resultados parciais ou estavam indisponíveis.',
     access: 'Abra seu repositório privado', repo: 'URL do repositório GitHub ou proprietário/repositório', token: 'Token do GitHub somente para leitura',
     tokenHelp: 'Use um token de acesso granular e curta duração, restrito a este repositório privado, com Contents e Metadata somente para leitura. Não é preciso dar permissão de escrita.',
@@ -78,7 +82,9 @@ const strings = {
   },
   'es-MX': {
     tailorAts: 'Adaptar currículum para ATS', apply: 'Postularse / Ver vacante',
+    eyebrow: 'AI Job Radar / Vacantes y auditoría',
     title: 'AI Job Radar: Visor privado',
+    subtitle: 'Revisa tus vacantes compatibles y los registros de auditoría semanal directamente en esta pestaña del navegador.',
     partialResults: 'No se pudieron cargar todos los resultados privados. Consulta las pestañas Vacantes y Auditoría para ver los detalles.', partialSources: 'Algunas fuentes devolvieron resultados parciales o no estaban disponibles.',
     access: 'Abre tu repositorio privado', repo: 'URL del repositorio de GitHub o propietario/repositorio', token: 'Token de GitHub de solo lectura',
     tokenHelp: 'Usa un token de acceso granular de corta duración, limitado a este repositorio privado, con Contents y Metadata de solo lectura. No se necesitan permisos de escritura.',

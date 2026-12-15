@@ -267,9 +267,20 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
       }
       const headings = [...document.querySelectorAll('main :is(h1,h2,h3,h4,h5,h6)')].filter(visible);
       const skipped = headings.filter((node, i) => i && +node.tagName[1] > +headings[i - 1].tagName[1] + 1).map(label);
-      return {small, dense, skipped, banners: document.querySelectorAll('.status-banner[data-tone]').length};
+      const nav = document.querySelector('body > header.nav-shell');
+      const mainEl = document.querySelector('body > header.nav-shell + main');
+      const hero = document.querySelector('main > header.hero');
+      const shell = nav ? {
+        navH: nav.getBoundingClientRect().height,
+        mainW: mainEl ? mainEl.getBoundingClientRect().width : 0,
+        heroW: hero ? hero.getBoundingClientRect().width : 0,
+        heroBg: hero ? getComputedStyle(hero).backgroundColor : '',
+      } : null;
+      return {small, dense, skipped, banners: document.querySelectorAll('.status-banner[data-tone]').length, shell};
     });
     if (!state.wizardStep && !layout.banners) problems.push('Missing semantic status banners');
+    if (!state.wizardStep && (!layout.shell || layout.shell.heroW < 250)) problems.push('Missing unified page hero banner');
+    if (state.shellGroup && layout.shell) state.shellGroup.push({name: state.name, ...layout.shell});
     if (layout.small.length) problems.push(`Targets below 24px: ${layout.small.join(', ')}`);
     if (layout.skipped.length) problems.push(`Skipped heading levels: ${layout.skipped.join(', ')}`);
     if (layout.dense.length) problems.push(`Spacing below 8px: ${layout.dense.join(', ')}`);
@@ -359,12 +370,13 @@ async function main() {
     const origin = `http://127.0.0.1:${docs.address().port}`;
     const origins = new Set([origin, new URL(wizardUrl).origin]);
     const cases = [
-      {name: 'guide', url: `${origin}/index.html`},
-      {name: 'viewer/no-session', url: `${origin}/jobs.html`},
-      {name: 'ats-optimizer', url: `${origin}/ats-optimizer.html`},
+      {name: 'guide', url: `${origin}/index.html`, primaryEntry: true},
+      {name: 'viewer/no-session', url: `${origin}/jobs.html`, primaryEntry: true},
+      {name: 'ats-optimizer', url: `${origin}/ats-optimizer.html`, primaryEntry: true},
       {name: 'ats-optimizer/results', url: `${origin}/ats-optimizer.html`, atsResults: true},
       ...profilePanels.map((panel, index) => ({
         name: `profile/${index + 1}-${panel}`, url: `${origin}/profile.html`, panel, profileStep: index + 1,
+        primaryEntry: index === 0,
         select: index ? `#setup-stepper [data-step="${index + 1}"]` : null,
       })),
       ...wizardPanels.map((panel, index) => ({
@@ -375,16 +387,30 @@ async function main() {
     console.log(`UI quality audit: ${await browser.version()}, Lighthouse ${lighthouseVersion}, `
       + `Pa11y ${pa11yVersion}, axe-core 4.11.1`);
     let passed = 0;
+    let parityFailures = 0;
     for (const dimensions of viewports) {
       for (const theme of themes) {
+        const shellGroup = [];
         for (const state of cases) {
-          if (await auditCase({browser, state, dimensions, theme, lighthouse, pa11y, axe, origins})) passed++;
+          const runState = state.primaryEntry ? {...state, shellGroup} : state;
+          if (await auditCase({browser, state: runState, dimensions, theme, lighthouse, pa11y, axe, origins})) passed++;
+        }
+        const navHeights = shellGroup.map(item => item.navH);
+        const mainWidths = shellGroup.map(item => item.mainW);
+        const heroWidths = shellGroup.map(item => item.heroW);
+        const heroBgs = new Set(shellGroup.map(item => item.heroBg));
+        const tag = `${dimensions.width}x${dimensions.height} ${theme}`;
+        if (shellGroup.length !== 4 || Math.max(...navHeights) - Math.min(...navHeights) > 2 ||
+            Math.max(...mainWidths) - Math.min(...mainWidths) > 2 ||
+            Math.max(...heroWidths) - Math.min(...heroWidths) > 2 || heroBgs.size !== 1) {
+          parityFailures++;
+          console.error(`FAIL cross-page shell parity (${tag}): ${JSON.stringify(shellGroup)}`);
         }
       }
     }
     const total = cases.length * viewports.length * themes.length;
     console.log(`UI quality audit: ${passed}/${total} cases passed. Automated evidence only, not WCAG conformance.`);
-    if (passed !== total) process.exitCode = 1;
+    if (passed !== total || parityFailures > 0) process.exitCode = 1;
   } finally {
     try {
       await browser?.close();

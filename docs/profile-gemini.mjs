@@ -17,6 +17,7 @@ const MAX_OUTPUT_TOKENS = 16_384;
 const MAX_DRAFT = 32_000;
 const MAX_DRAFT_RESPONSE_BYTES = 256 * 1024;
 const MAX_ERROR_RESPONSE_BYTES = 16 * 1024;
+const BLOCK_REASONS = new Set(['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'SPII', 'BLOCKLIST', 'LANGUAGE', 'IMAGE_SAFETY']);
 const copy = {
   'en-US': {
     title: "Résumé and ATS studio",
@@ -53,6 +54,9 @@ const copy = {
     upstream_unavailable: 'Gemini is temporarily unavailable. Try again later. Your reviewed text was not changed.',
     model_unavailable: 'The configured Gemini models were unavailable for this API key or project. Your reviewed text was not changed.',
     bad_request: 'Gemini rejected the request payload or input size. Try a shorter résumé or check your API key. Your reviewed text was not changed.',
+    failed_precondition: 'Gemini rejected the request because a project or region prerequisite was not met (such as billing or free-tier eligibility). Your reviewed text was not changed.',
+    conflict: 'Gemini aborted the request due to a conflict. Try again. Your reviewed text was not changed.',
+    unsupported: 'This Gemini model or feature is not supported on the configured endpoint. Your reviewed text was not changed.',
     bad_response: 'Gemini returned a malformed response. Try again.',
     payment_required: 'Gemini returned HTTP 402 (Payment Required). Prepay credits or active billing are required for this API key or project. Your reviewed text was not changed.',
     invalid_key: 'Gemini denied access. Check that your key is valid and permitted to use the Gemini API. Your reviewed text was not changed.',
@@ -94,6 +98,9 @@ const copy = {
     upstream_unavailable: 'O Gemini está temporariamente indisponível. Tente novamente mais tarde. O texto revisado não mudou.',
     model_unavailable: 'Os modelos do Gemini configurados não estavam disponíveis para esta chave de API ou projeto. O texto revisado não mudou.',
     bad_request: 'O Gemini rejeitou a solicitação ou o tamanho do conteúdo enviado. Tente um currículo mais curto ou verifique sua chave de API. O texto revisado não mudou.',
+    failed_precondition: 'O Gemini rejeitou a solicitação porque um pré-requisito do projeto ou da região não foi atendido (como faturamento ou elegibilidade do nível gratuito). O texto revisado não mudou.',
+    conflict: 'O Gemini interrompeu a solicitação por um conflito. Tente novamente. O texto revisado não mudou.',
+    unsupported: 'Este modelo ou recurso do Gemini não é compatível com o endpoint configurado. O texto revisado não mudou.',
     bad_response: 'O Gemini retornou uma resposta inválida. Tente novamente.',
     payment_required: 'O Gemini retornou HTTP 402 (Pagamento Necessário). Este projeto ou chave de API exige créditos pré-pagos ou faturamento ativo. O texto revisado não mudou.',
     invalid_key: 'O Gemini negou o acesso. Verifique se a chave é válida e tem permissão para usar a API do Gemini. O texto revisado não mudou.',
@@ -135,6 +142,9 @@ const copy = {
     upstream_unavailable: 'Gemini no está disponible temporalmente. Inténtalo más tarde. El texto revisado no cambió.',
     model_unavailable: 'Los modelos de Gemini configurados no estuvieron disponibles para esta clave de API o proyecto. El texto revisado no cambió.',
     bad_request: 'Gemini rechazó la solicitud o el tamaño del contenido enviado. Prueba con un currículum más corto o verifica tu clave de API. El texto revisado no cambió.',
+    failed_precondition: 'Gemini rechazó la solicitud porque no se cumplió un requisito previo del proyecto o de la región (como facturación o elegibilidad del nivel gratuito). El texto revisado no cambió.',
+    conflict: 'Gemini canceló la solicitud por un conflicto. Inténtalo de nuevo. El texto revisado no cambió.',
+    unsupported: 'Este modelo o función de Gemini no es compatible con el endpoint configurado. El texto revisado no cambió.',
     bad_response: 'Gemini devolvió una respuesta inválida. Inténtalo de nuevo.',
     payment_required: 'Gemini devolvió HTTP 402 (Pago Requerido). Este proyecto o clave de API requiere créditos prepagados o facturación activa. El texto revisado no cambió.',
     invalid_key: 'Gemini denegó el acceso. Verifica que tu clave sea válida y tenga permiso para usar la API de Gemini. El texto revisado no cambió.',
@@ -198,6 +208,7 @@ async function httpFailure(response, signal) {
         ['UNAUTHENTICATED', 'PERMISSION_DENIED'].includes(error?.status) ||
         /api key not valid/i.test(typeof error?.message === 'string' ? error.message : '');
       if (keyError) return new DraftFailure('invalid_key', status);
+      if (error?.status === 'FAILED_PRECONDITION') return new DraftFailure('failed_precondition', status);
     } catch {
       signal.throwIfAborted();
     }
@@ -206,7 +217,11 @@ async function httpFailure(response, signal) {
   void response.body?.cancel().catch(() => {});
   if (status === 402) return new DraftFailure('payment_required', status);
   if (status === 404) return new DraftFailure('model_unavailable', status);
+  if (status === 408 || status === 499 || status === 504) return new DraftFailure('timeout', status);
+  if (status === 409) return new DraftFailure('conflict', status);
+  if (status === 413 || status === 416) return new DraftFailure('bad_request', status);
   if (status === 429) return new DraftFailure('rate_limited', status);
+  if (status === 501) return new DraftFailure('unsupported', status);
   if (status >= 500) return new DraftFailure('upstream_unavailable', status);
   if (status === 401 || status === 403) return new DraftFailure('invalid_key', status);
   return new DraftFailure('failed', status);
@@ -240,9 +255,11 @@ async function attempt(parent, budget, run) {
 
 export function geminiMessage(locale, reason, status) {
   const messages = copy[locale] ?? copy['en-US'];
-  if (reason && reason !== 'failed' && Object.hasOwn(messages, reason)) return messages[reason];
-  const base = messages.failed;
-  return Number.isInteger(status) && status >= 400 && status < 600 ? `${base} (HTTP ${status})` : base;
+  const base = reason && Object.hasOwn(messages, reason) ? messages[reason] : messages.failed;
+  if (Number.isInteger(status) && status >= 400 && status < 600 && !new RegExp(`\\b${status}\\b`).test(base)) {
+    return `${base} (HTTP ${status})`;
+  }
+  return base;
 }
 
 export async function requestGemini({key, contents, systemInstruction, signal = new AbortController().signal,
@@ -264,7 +281,7 @@ export async function requestGemini({key, contents, systemInstruction, signal = 
             const data = await readJson(response, MAX_DRAFT_RESPONSE_BYTES, current);
             const candidate = data?.candidates?.[0];
             if (candidate?.finishReason === 'MAX_TOKENS') throw new DraftFailure('outputLimit');
-            if (data?.promptFeedback?.blockReason === 'SAFETY' || candidate?.finishReason === 'SAFETY') {
+            if (BLOCK_REASONS.has(data?.promptFeedback?.blockReason) || BLOCK_REASONS.has(candidate?.finishReason)) {
               throw new DraftFailure('safety');
             }
             const parts = candidate?.content?.parts;
@@ -281,7 +298,8 @@ export async function requestGemini({key, contents, systemInstruction, signal = 
       } catch (error) {
         deadline.throwIfAborted();
         failure = error instanceof DraftFailure ? error : new DraftFailure('upstream_unavailable');
-        if (!['rate_limited', 'upstream_unavailable', 'timeout', 'model_unavailable', 'outputLimit'].includes(failure.reason)) {
+        if (failure.status === 499 ||
+            !['rate_limited', 'upstream_unavailable', 'timeout', 'model_unavailable', 'outputLimit'].includes(failure.reason)) {
           throw failure;
         }
       }

@@ -43,7 +43,14 @@
   </div>
 </header>
 <main>
-<h1 data-copy="title">ATS Résumé Optimizer</h1>
+<header class="hero">
+  <div class="radar" aria-hidden="true"></div>
+  <p class="eyebrow" data-copy="eyebrow">AI Job Radar / ATS optimizer</p>
+  <h1 data-copy="title">ATS Résumé Optimizer</h1>
+  <p data-copy="subtitle">Analyze résumé evidence locally, review the exact redacted prompt, and export a clean ATS sheet.</p>
+</header>
+<section class="card" id="ats-input" aria-labelledby="ats-input-heading">
+<h2 id="ats-input-heading" data-copy="inputTitle">Résumé and target job</h2>
 <p><label for="upload" data-copy="upload">Upload PDF, Markdown or text</label>
 <input type="file" id="upload" accept=".pdf,.md,.txt"></p>
 <label for="resume-text" data-copy="resume">Résumé text</label>
@@ -60,7 +67,8 @@
 <div id="diagnostic-panel" class="status-banner" data-tone="">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span id="status" role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span>
 </div>
-<section id="results" hidden aria-labelledby="ats-matched-heading">
+</section>
+<section id="results" class="card" hidden aria-labelledby="ats-matched-heading">
 <h2 id="ats-matched-heading" data-copy="matched">Matched keywords</h2><p id="matched"></p>
 <h2 data-copy="gaps">Missing keywords / gaps</h2><p id="gaps"></p>
 <label for="gemini-prompt-preview" data-copy="payload">Review the exact Gemini prompt</label>
