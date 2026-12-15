@@ -130,13 +130,21 @@ class GeminiTransportTests(unittest.TestCase):
 
     def test_request_gemini_maps_status_codes_and_stops_on_fatal_statuses(self) -> None:
         cases = (
-            (400, "failed", 1),
+            (400, "bad_request", 1),
             (401, "invalid_key", 1),
             (402, "payment_required", 1),
             (403, "invalid_key", 1),
             (404, "model_unavailable", 2),
+            (408, "timeout", 2),
+            (409, "conflict", 1),
+            (413, "bad_request", 1),
+            (416, "bad_request", 1),
             (429, "rate_limited", 2),
+            (499, "timeout", 1),
+            (500, "upstream_unavailable", 2),
+            (501, "unsupported", 1),
             (503, "upstream_unavailable", 2),
+            (504, "timeout", 2),
         )
         for status, expected_reason, expected_calls in cases:
             with (
@@ -152,6 +160,37 @@ class GeminiTransportTests(unittest.TestCase):
                 self.assertEqual(ctx.exception.reason, expected_reason)
                 self.assertEqual(ctx.exception.status, status)
                 self.assertEqual(post.call_count, expected_calls)
+
+        precondition_400 = _gemini_status(
+            400,
+            json.dumps({"error": {"status": "FAILED_PRECONDITION", "message": "Billing disabled."}}).encode("utf-8"),
+        )
+        with (
+            patch.object(optimizer._gemini_client, "post", return_value=precondition_400) as post,
+            self.assertLogs("resume_optimizer", level="WARNING"),
+        ):
+            with self.assertRaises(optimizer.GeminiRequestError) as ctx:
+                optimizer.request_gemini(
+                    api_key="example-key",
+                    contents=[{"role": "user", "parts": [{"text": "fixture"}]}],
+                )
+            self.assertEqual(ctx.exception.reason, "failed_precondition")
+            self.assertEqual(ctx.exception.status, 400)
+            post.assert_called_once()
+
+        for block_reason in ("RECITATION", "PROHIBITED_CONTENT", "SPII", "BLOCKLIST", "LANGUAGE"):
+            with (
+                self.subTest(block_reason=block_reason),
+                patch.object(
+                    optimizer._gemini_client, "post", return_value=_gemini_ok({"ok": True}, finish_reason=block_reason),
+                ),
+            ):
+                with self.assertRaises(optimizer.GeminiRequestError) as ctx:
+                    optimizer.request_gemini(
+                        api_key="example-key",
+                        contents=[{"role": "user", "parts": [{"text": "fixture"}]}],
+                    )
+                self.assertEqual(ctx.exception.reason, "safety")
 
     def test_request_gemini_stops_on_outbound_policy_error(self) -> None:
         with (
@@ -277,7 +316,8 @@ class GeminiTransportTests(unittest.TestCase):
         ):
             ok, reason, text = optimizer.generate_ats_resume_suggestion("example-value")
         self.assertEqual((ok, text), (False, ""))
-        self.assertEqual(reason, "The Gemini request failed (HTTP 400). No draft was generated.")
+        self.assertEqual(reason, f"{optimizer.optimizer_strings('en-US')['bad_request']} (HTTP 400)")
+        self.assertNotIn("provider details", reason)
         self.assertEqual(
             post.call_args.args[0],
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",

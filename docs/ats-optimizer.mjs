@@ -27,17 +27,26 @@ const messages = {
 };
 const keys = ('home title language theme auto light dark upload resume job contact analyze gaps payload review key ' +
   'tailor draft download print diagnostics hazard error none matched').split(' ');
-const extraKeys = ['contactTitle', 'contactHelp', 'progress', 'success', 'blocked'];
+const extraKeys = ['contactTitle', 'contactHelp', 'progress', 'success', 'blocked', 'eyebrow', 'subtitle', 'inputTitle'];
 const extra = {
   'en-US': ['Contact details for local export',
     'Contact details stay in this tab’s memory. They are removed from the Gemini prompt and restored in local Markdown and PDF exports.',
-    'Tailoring résumé with Gemini…', 'Tailoring complete.', 'Contact details could not be safely removed. Gemini is blocked.'],
+    'Tailoring résumé with Gemini…', 'Tailoring complete.', 'Contact details could not be safely removed. Gemini is blocked.',
+    'AI Job Radar / ATS optimizer',
+    'Analyze résumé evidence locally, review the exact redacted prompt, and export a clean ATS sheet.',
+    'Résumé and target job'],
   'pt-BR': ['Dados de contato para exportação local',
     'Os dados de contato ficam na memória desta aba. São removidos do prompt do Gemini e restaurados nas exportações locais em Markdown e PDF.',
-    'Adaptando o currículo com o Gemini…', 'Adaptação concluída.', 'Não foi possível remover os dados com segurança. O Gemini está bloqueado.'],
+    'Adaptando o currículo com o Gemini…', 'Adaptação concluída.', 'Não foi possível remover os dados com segurança. O Gemini está bloqueado.',
+    'AI Job Radar / Otimizador ATS',
+    'Analise as evidências do currículo localmente, revise o prompt exato sem dados sensíveis e exporte um modelo limpo para ATS.',
+    'Currículo e vaga-alvo'],
   'es-MX': ['Datos de contacto para exportación local',
     'Los datos de contacto quedan en la memoria de esta pestaña. Se eliminan del mensaje de Gemini y se restauran en las exportaciones locales en Markdown y PDF.',
-    'Adaptando el currículum con Gemini…', 'Adaptación completa.', 'No se pudieron eliminar los datos de forma segura. Gemini está bloqueado.'],
+    'Adaptando el currículum con Gemini…', 'Adaptación completa.', 'No se pudieron eliminar los datos de forma segura. Gemini está bloqueado.',
+    'AI Job Radar / Optimizador ATS',
+    'Analiza la evidencia del currículum localmente, revisa el mensaje exacto sin datos sensibles y exporta una hoja limpia para ATS.',
+    'Currículum y vacante objetivo'],
 };
 const t = key => extra[get('locale').value][extraKeys.indexOf(key)] ?? messages[get('locale').value][keys.indexOf(key)];
 const maxChars = 60000;

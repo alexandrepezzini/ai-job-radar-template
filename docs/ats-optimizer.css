@@ -16,7 +16,9 @@ main textarea, #results { display: block; width: 100%; min-width: 0; box-sizing:
 
 @page { margin: 12mm 16mm; }
 @media print {
-  body, main, #results { background: #fff; color: #111; margin: 0; padding: 0; max-width: none; }
+  body, body > header.nav-shell + main, main, #results {
+    background: #fff; color: #111; margin: 0; padding: 0; max-width: none; max-inline-size: none; border: 0; box-shadow: none;
+  }
   body > :not(main), main > :not(#results), #results > :not(.ats-sheet) { display: none !important; }
   .ats-sheet { border: 0; padding: 0; box-shadow: none; }
   .ats-sheet :is(h2, h3, h4) { break-after: avoid; }

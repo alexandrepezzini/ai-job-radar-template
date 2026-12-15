@@ -80,6 +80,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         url = urlsplit(request.url)
         origin = f'{url.scheme}://{url.netloc}'
         assets = {'/jobs.html': 'text/html', '/jobs-viewer.mjs': 'text/javascript', '/jobs.css': 'text/css',
+                  '/favicon.svg': 'image/svg+xml',
                   '/status-banner.mjs': 'text/javascript', '/status-banner.css': 'text/css',
                   '/nav-shell.mjs': 'text/javascript', '/nav-shell.css': 'text/css'}
         if origin == ORIGIN and request.method == 'GET' and url.path in assets and not url.query:

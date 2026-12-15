@@ -76,6 +76,7 @@ class NavigationMarkupTests(unittest.TestCase):
                                  ["Language", "Theme"])
                 self.assertEqual([option["value"] for option in header.select("#theme option")],
                                  ["auto", "light", "dark"])
+                self.assertIsNotNone(page.select_one("main > header.hero h1"))
 
 
 @unittest.skipUnless(os.environ.get("RUN_A11Y") == "1", "requires opt-in Chromium and axe-core")
@@ -253,6 +254,65 @@ class NavigationAccessibilityTests(unittest.TestCase):
                 expect(toggle).to_be_hidden()
                 self.assertTrue(all(link.is_visible() for link in nav.locator("a").all()))
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+        self.assertEqual(external, [])
+
+    def test_cross_page_layout_and_header_consistency(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        external: list[str] = []
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page(service_workers="block")
+            page.route("**/*", lambda route: serve_profile(route, external))
+            for width, height in ((1280, 800), (375, 812)):
+                page.set_viewport_size({"width": width, "height": height})
+                for theme in ("light", "dark"):
+                    metrics: list[tuple[str, float, float, float, str]] = []
+                    for name in NAV_PAGES:
+                        page.goto(f"{ORIGIN}/{name}")
+                        page.locator(".nav-shell #theme").select_option(theme)
+                        measured = page.evaluate("""() => {
+                            const nav = document.querySelector('body > header.nav-shell');
+                            const main = document.querySelector('body > header.nav-shell + main');
+                            const hero = document.querySelector('main > header.hero');
+                            return {
+                                navH: nav ? nav.getBoundingClientRect().height : 0,
+                                mainW: main ? main.getBoundingClientRect().width : 0,
+                                heroW: hero ? hero.getBoundingClientRect().width : 0,
+                                heroBg: hero ? getComputedStyle(hero).backgroundColor : '',
+                            };
+                        }""")
+                        metrics.append((
+                            name,
+                            float(measured["navH"]),
+                            float(measured["mainW"]),
+                            float(measured["heroW"]),
+                            str(measured["heroBg"]),
+                        ))
+                    nav_heights = [item[1] for item in metrics]
+                    main_widths = [item[2] for item in metrics]
+                    hero_widths = [item[3] for item in metrics]
+                    hero_bgs = {item[4] for item in metrics}
+                    with self.subTest(viewport=f"{width}x{height}", theme=theme):
+                        self.assertLessEqual(
+                            max(nav_heights) - min(nav_heights), 2.0,
+                            f"Header height drift across pages ({width}px {theme}): {metrics}",
+                        )
+                        self.assertLessEqual(
+                            max(main_widths) - min(main_widths), 2.0,
+                            f"Main container width drift across pages ({width}px {theme}): {metrics}",
+                        )
+                        self.assertGreater(
+                            min(hero_widths), 250.0, f"Missing hero banner ({width}px {theme}): {metrics}"
+                        )
+                        self.assertLessEqual(
+                            max(hero_widths) - min(hero_widths), 2.0,
+                            f"Hero banner width drift across pages ({width}px {theme}): {metrics}",
+                        )
+                        self.assertEqual(
+                            len(hero_bgs), 1, f"Inconsistent hero banner colors ({width}px {theme}): {metrics}"
+                        )
         self.assertEqual(external, [])
 
 

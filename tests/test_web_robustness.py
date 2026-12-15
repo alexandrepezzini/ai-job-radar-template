@@ -27,8 +27,13 @@ let calls = [];
 const response = data => Response.json({candidates: [{
   finishReason: 'STOP', content: {parts: [{text: JSON.stringify(data)}]},
 }]});
-for (const [status, expected] of [[401, 'invalid_key'], [402, 'payment_required'], [403, 'invalid_key'],
-  [404, 'model_unavailable'], [429, 'rate_limited'], [503, 'upstream_unavailable']]) {
+for (const [status, expected, expectedCalls] of [
+  [401, 'invalid_key', 1], [402, 'payment_required', 1], [403, 'invalid_key', 1],
+  [404, 'model_unavailable', 2], [408, 'timeout', 2], [409, 'conflict', 1],
+  [413, 'bad_request', 1], [416, 'bad_request', 1], [429, 'rate_limited', 2],
+  [499, 'timeout', 1], [500, 'upstream_unavailable', 2], [501, 'unsupported', 1],
+  [503, 'upstream_unavailable', 2], [504, 'timeout', 2],
+]) {
   calls = [];
   globalThis.fetch = async (url, opts) => {
     calls.push(new URL(url).pathname.split('/').at(-1));
@@ -38,20 +43,34 @@ for (const [status, expected] of [[401, 'invalid_key'], [402, 'payment_required'
     return new Response('fixture detail', {status});
   };
   await assert.rejects(send(), {reason: expected, status});
-  assert.equal(calls.length, status < 404 ? 1 : 2);
+  assert.equal(calls.length, expectedCalls);
+  for (const locale of ['en-US', 'pt-BR', 'es-MX']) {
+    const rendered = geminiMessage(locale, expected, status);
+    assert.match(rendered, new RegExp(`\\b${status}\\b`));
+  }
 }
 for (const locale of ['en-US', 'pt-BR', 'es-MX']) {
   assert.notEqual(geminiMessage(locale, 'model_unavailable'), geminiMessage(locale, 'failed'));
   assert.notEqual(geminiMessage(locale, 'bad_request'), geminiMessage(locale, 'failed'));
+  assert.notEqual(geminiMessage(locale, 'failed_precondition', 400), geminiMessage(locale, 'bad_request', 400));
+  assert.match(geminiMessage(locale, 'failed_precondition', 400), /\b400\b/);
   assert.match(geminiMessage(locale, 'payment_required', 402), /\b402\b/);
   assert.match(geminiMessage(locale, 'failed', 418), /\bHTTP 418\b/);
 }
 globalThis.fetch = async () => Response.json({
   error: {status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{reason: 'API_KEY_INVALID'}]},
 }, {status: 400});
-await assert.rejects(send(), {reason: 'invalid_key'});
+await assert.rejects(send(), {reason: 'invalid_key', status: 400});
+globalThis.fetch = async () => Response.json({
+  error: {status: 'FAILED_PRECONDITION', message: 'Free tier not available in region.'},
+}, {status: 400});
+await assert.rejects(send(), {reason: 'failed_precondition', status: 400});
 globalThis.fetch = async () => Response.json({error: {status: 'INVALID_ARGUMENT', message: 'opaque'}}, {status: 400});
-await assert.rejects(send(), {reason: 'bad_request'});
+await assert.rejects(send(), {reason: 'bad_request', status: 400});
+for (const blockReason of ['RECITATION', 'PROHIBITED_CONTENT', 'SPII', 'BLOCKLIST', 'LANGUAGE']) {
+  globalThis.fetch = async () => Response.json({candidates: [{finishReason: blockReason}]});
+  await assert.rejects(send(), {reason: 'safety'});
+}
 calls = [];
 globalThis.fetch = async url => {
   calls.push(new URL(url).pathname.split('/').at(-1));

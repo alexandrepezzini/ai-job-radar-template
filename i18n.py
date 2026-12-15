@@ -22,6 +22,18 @@ RESUME_OPTIMIZER_STRINGS = {
             "No draft was generated."
         ),
         "upstream_unavailable": "Gemini is temporarily unavailable. Try again later. No draft was generated.",
+        "bad_request": (
+            "Gemini rejected the request payload or input size. Try a shorter résumé or check your API key. "
+            "No draft was generated."
+        ),
+        "failed_precondition": (
+            "Gemini rejected the request because a project or region prerequisite was not met (such as billing "
+            "or free-tier eligibility). No draft was generated."
+        ),
+        "conflict": "Gemini aborted the request due to a conflict. Try again. No draft was generated.",
+        "unsupported": (
+            "This Gemini model or feature is not supported on the configured endpoint. No draft was generated."
+        ),
         "payment_required": (
             "Gemini returned HTTP 402 (Payment Required). Prepay credits or active billing are required for this "
             "API key or project. No draft was generated."
@@ -64,6 +76,18 @@ RESUME_OPTIMIZER_STRINGS = {
         ),
         "upstream_unavailable": (
             "O Gemini está temporariamente indisponível. Tente novamente mais tarde. Nenhum rascunho foi gerado."
+        ),
+        "bad_request": (
+            "O Gemini rejeitou a solicitação ou o tamanho do conteúdo enviado. Tente um currículo mais curto "
+            "ou verifique sua chave de API. Nenhum rascunho foi gerado."
+        ),
+        "failed_precondition": (
+            "O Gemini rejeitou a solicitação porque um pré-requisito do projeto ou da região não foi atendido "
+            "(como faturamento ou elegibilidade do nível gratuito). Nenhum rascunho foi gerado."
+        ),
+        "conflict": "O Gemini interrompeu a solicitação por um conflito. Tente novamente. Nenhum rascunho foi gerado.",
+        "unsupported": (
+            "Este modelo ou recurso do Gemini não é compatível com o endpoint configurado. Nenhum rascunho foi gerado."
         ),
         "payment_required": (
             "O Gemini retornou HTTP 402 (Pagamento Necessário). Este projeto ou chave de API exige créditos "
@@ -112,6 +136,19 @@ RESUME_OPTIMIZER_STRINGS = {
         ),
         "upstream_unavailable": (
             "Gemini no está disponible temporalmente. Inténtalo más tarde. No se generó ningún borrador."
+        ),
+        "bad_request": (
+            "Gemini rechazó la solicitud o el tamaño del contenido enviado. Prueba con un currículum más corto "
+            "o verifica tu clave de API. No se generó ningún borrador."
+        ),
+        "failed_precondition": (
+            "Gemini rechazó la solicitud porque no se cumplió un requisito previo del proyecto o de la región "
+            "(como facturación o elegibilidad del nivel gratuito). No se generó ningún borrador."
+        ),
+        "conflict": "Gemini canceló la solicitud por un conflicto. Inténtalo de nuevo. No se generó ningún borrador.",
+        "unsupported": (
+            "Este modelo o función de Gemini no es compatible con el endpoint configurado. "
+            "No se generó ningún borrador."
         ),
         "payment_required": (
             "Gemini devolvió HTTP 402 (Pago Requerido). Este proyecto o clave de API requiere créditos prepagados "
