@@ -16,6 +16,8 @@ from html import unescape
 from urllib.parse import urlencode, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from requests import RequestException
+import board_health
+import company_catalog
 import config as cfg
 import job_monitor as mv
 from job_monitor import _robots_allow_career_page
@@ -1138,6 +1140,7 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     auto_added = discovery["ats"]
     md_lines[health_start:health_end] = _source_health_table(health)
     language = profile.get("language")
+    locale = language if isinstance(language, str) else "en-US"
     labels = CAREER_DISCOVERY_LABELS.get(language, CAREER_DISCOVERY_LABELS["en-US"]) if isinstance(
         language, str,
     ) else CAREER_DISCOVERY_LABELS["en-US"]
@@ -1147,6 +1150,14 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
         *(f"- {label}: {', '.join(_table_cell(name) for name in names) or labels[4]}"
           for label, names in zip(labels[1:4], company_groups, strict=True)),
     ])
+    health_sweep: board_health.HealthSweepReport | None = None
+    if company_catalog.CATALOG_PATH.exists():
+        try:
+            health_sweep = board_health.run_health_and_relocation_sweep(now=run_time, write_if_idle=False)
+        except Exception as exc:
+            logger.warning("[BOARD HEALTH] Weekly relocation sweep failed (%s)", type(exc).__name__)
+    if health_sweep is not None:
+        md_lines.extend(board_health.format_health_markdown(health_sweep, locale=locale))
     best_fit_label = "Not scored (no posting passed mandatory filters)" if best_fit is None else f"{best_fit:.1f}%"
     md_lines += [
         "\n## Per-Source Funnel",
@@ -1221,6 +1232,8 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     msg_lines.extend(
         [f"- {ats.capitalize()}: {', '.join(islice(slugs, 5))}" for ats, slugs in new_boards.items()] or ["- None"]
     )
+    if health_sweep is not None:
+        msg_lines.append(board_health.format_health_telegram(health_sweep, locale=locale))
     msg_lines.append(f"\nFull audit: {report_path.name}")
 
     token, chat_id = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")

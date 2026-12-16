@@ -133,6 +133,12 @@ The Workday collector checks the verified Kyndryl and Palo Alto Networks boards.
 
 The weekly audit also lists postings that were rejected only by title scope and whose descriptions explicitly identify a target role. These postings are for manual review: they are not scored or sent as alerts.
 
+### Staggered batch collection, public catalog, and board self-healing
+
+- **Staggered daily ingest and single consolidated dispatch:** In private copies, [`.github/workflows/job_ingest_batches.yml`](.github/workflows/job_ingest_batches.yml) distributes collection across six scheduled slices (`1/6`–`6/6`) with bounded per-batch time budgets and stages compact match candidates in `state/batch_staging.json`. [`.github/workflows/job_monitor.yml`](.github/workflows/job_monitor.yml) runs `python job_monitor.py --mode dispatch-or-full` once per day to deduplicate, export `data/latest_matches.json`, and deliver one consolidated digest without duplicate alerts.
+- **Verified public catalog and Big Tech hybrid flow:** [`state/company_catalog.json`](state/company_catalog.json) tracks 543 public, non-PII technology, cybersecurity, outsourcing, and engineering company boards across 15 pinned HTTPS ATS/career adapters (`ats_adapters.py`). Proprietary Big Tech portals with aggressive anti-bot gates are covered alongside native alert workflows documented in [`docs/FAANG_AND_BIGTECH_ALERTS.md`](docs/FAANG_AND_BIGTECH_ALERTS.md).
+- **Fail-closed board health and self-healing relocation:** During scheduled batches and weekly audits (`weekly_audit.py`), passive reachability tracking distinguishes HTTP `429`/`999` rate limits from genuine failures (`404`/`410` or repeated empty scans). Weekly sweeps or CLI checks (`python job_monitor.py --mode health [--check-all] [--dry-run]`) re-probe flagged endpoints, safely relocate rotten boards after SSRF, placeholder, and brand checks, or quarantine unrecoverable endpoints for 30 days.
+
 ### Preview additional roles before saving
 
 On Step 2 of the web wizard, select **Find more roles** to check Himalayas, Jobicy, Remotive, and We Work Remotely with the existing listing limits. The preview shows up to 20 roles based on skills in job requirements and responsibilities. Select the roles you want and choose **Add selected roles**. This preserves existing titles and does not limit the final list to three. The preview does not publish your profile, send alerts, or send your résumé or credentials to a provider. Partial or unavailable sources are flagged.

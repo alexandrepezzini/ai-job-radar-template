@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
     # Setup explicitly dispatches after provisioning succeeds.
-    paths: ['job_monitor.py', 'career_pages_registry.py', 'matches_export.py', 'config.py', 'i18n.py', 'seen_jobs_state.py', 'scripts/merge_seen_jobs.py', 'scripts/commit_state.sh', '.github/workflows/job_monitor.yml']
+    paths: ['job_monitor.py', 'ats_adapters.py', 'batch_staging.py', 'board_health.py', 'company_catalog.py', 'career_pages_registry.py', 'matches_export.py', 'config.py', 'i18n.py', 'seen_jobs_state.py', 'scripts/merge_seen_jobs.py', 'scripts/commit_state.sh', '.github/workflows/job_monitor.yml']
 
 permissions: {}
 
@@ -45,10 +45,10 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: python job_monitor.py
+        run: python job_monitor.py --mode dispatch-or-full
       - name: Persist seen jobs history
         if: steps.monitor.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/commit_state.sh 'chore: update seen jobs history' seen_jobs.json data/latest_matches.json
+          scripts/commit_state.sh 'chore: update seen jobs history' seen_jobs.json data/latest_matches.json state/batch_staging.json

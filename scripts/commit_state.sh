@@ -14,8 +14,8 @@ paths=()
 private_export=false
 for path in "$@"; do
   case "$path" in
-    data/latest_matches.json|data/latest_audit.json|state/glassdoor_registry.json) private_export=true ;;
-    seen_jobs.json|user_profile.json|weekly_audit_report.md|state/ats_registry.json|state/discovered_career_pages.json|state/pending_roles.json|state/chatops_limits.json) ;;
+    data/latest_matches.json|data/latest_audit.json|state/glassdoor_registry.json|state/batch_staging.json) private_export=true ;;
+    seen_jobs.json|user_profile.json|weekly_audit_report.md|state/ats_registry.json|state/discovered_career_pages.json|state/pending_roles.json|state/chatops_limits.json|state/company_catalog.json|state/board_health_report.json) ;;
     *) fail 'State path is not on the allowlist.' ;;
   esac
   # Bash 3 (used by some local test environments) treats empty arrays specially.
