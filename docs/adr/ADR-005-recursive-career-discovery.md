@@ -28,4 +28,4 @@ Synthetic offline regressions cover the candidate and active-company limits, str
 
 ## Amendments
 
-Append dated amendments to this section. If a later decision replaces this one, add a link here to the superseding ADR and retain the original decision.
+- **2026-12-15:** Extended by [ADR-009](ADR-009-staggered-batches-catalog-and-self-healing.md). The static public company catalog (`state/company_catalog.json`), staggered 6-batch ingest (`job_ingest_batches.yml`), and self-healing relocation (`board_health.py`) operate alongside ADR-005 while preserving the 150-company dynamic weekly discovery budget (`MAX_ACTIVE_COMPANIES`) and `promote_companies` limits unchanged.

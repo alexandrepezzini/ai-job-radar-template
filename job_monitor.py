@@ -7,6 +7,7 @@ import math
 from random import SystemRandom
 import hashlib
 import logging
+from pathlib import Path
 import threading
 import urllib.parse
 import unicodedata
@@ -25,6 +26,10 @@ import requests
 from bs4 import BeautifulSoup, Tag
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ats_adapters
+import batch_staging
+import board_health
+import company_catalog
 import config as cfg
 from career_pages_registry import (
     MAX_ACTIVE_COMPANIES, company_key, extract_schema_org_jobpostings, is_paused,
@@ -35,7 +40,7 @@ from glassdoor_registry import resolve_glassdoor_url
 from outbound_https import USER_AGENT, DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 from i18n import JOB_ALERT_LABELS, MONITOR_STRINGS, SCAN_DIAGNOSTIC_LABELS
 from matches_export import (
-    MATCHES_PATH, DiagnosticRow, ScanDiagnostics, clean_connection_names, export_enabled,
+    MATCHES_PATH, DiagnosticRow, ScanDiagnostics, ScanFunnel, clean_connection_names, export_enabled,
     is_diagnostic_skill, job_description_excerpt, utc_timestamp, write_matches,
 )
 from resume_optimizer import UNREDACTED_RESUME_HEADER
@@ -48,9 +53,16 @@ PROTO = "https://"
 
 ATS_API_HOSTS = {
     "greenhouse": "boards-api.greenhouse.io",
+    "greenhouse_eu": "boards-api.eu.greenhouse.io",
     "lever": "api.lever.co",
+    "lever_eu": "api.eu.lever.co",
     "ashby": "api.ashbyhq.com",
     "smartrecruiters": "api.smartrecruiters.com",
+    "workable": "apply.workable.com",
+    "inhire": "api.inhire.app",
+    "sigma_sitemap": "career.sigma.software",
+    "amazon_jobs": "www.amazon.jobs",
+    "atlassian_careers": "www.atlassian.com",
     "remoteok": "remoteok.com",
     "weworkremotely": "weworkremotely.com",
     "jobicy": "jobicy.com",
@@ -61,6 +73,8 @@ ATS_API_HOSTS = {
 WORKDAY_HOSTS = frozenset({
     "kyndryl.wd5.myworkdayjobs.com",
     "paloaltonetworks.wd5.myworkdayjobs.com",
+    "crowdstrike.wd5.myworkdayjobs.com",
+    "zendesk.wd1.myworkdayjobs.com",
 })
 _SERVICE_HOSTS = WORKDAY_HOSTS | {"api.telegram.org"}
 # Separate content fetching from the exact policy for application POSTs.
@@ -75,6 +89,10 @@ def is_ats_host(provider: str, host: str) -> bool:
     if provider == "gupy":
         # Includes portal.gupy.io and job URLs with exactly one tenant label.
         return host.endswith(".gupy.io") and host.count(".") == 2
+    if provider == "recruitee":
+        return host.endswith(".recruitee.com") and host.count(".") == 2
+    if provider == "deel_careers":
+        return host in {"www.deel.com", "jobs.deel.com"}
     return ATS_API_HOSTS.get(provider) == host
 
 
@@ -83,12 +101,45 @@ DOMAIN_DELAYS = {
     "weworkremotely.com": (1.0, 1.8),
     "remoteok.com": (1.0, 1.8),
     "jobicy.com": (1.0, 1.8),
+    "api.ashbyhq.com": (0.25, 0.50),
+    "apply.workable.com": (0.45, 0.90),
+    "api.inhire.app": (0.30, 0.60),
+    "www.amazon.jobs": (0.80, 1.40),
+    "career.sigma.software": (0.35, 0.70),
+    "www.atlassian.com": (0.35, 0.70),
+    "www.deel.com": (0.40, 0.80),
+    "jobs.deel.com": (0.35, 0.70),
 }
+MAX_CONSECUTIVE_429_PER_HOST = 4
 _DOMAIN_LOCKS: dict[str, LockType] = {}
 _DOMAIN_LAST_CALL: dict[str, float] = {}
 _GLOBAL_LOCK = threading.Lock()
 RATE_LIMIT_STATS: Counter[str] = Counter()
+_HOST_CONSECUTIVE_429: Counter[str] = Counter()
+_CIRCUIT_OPEN_HOSTS: set[str] = set()
 _JITTER = SystemRandom()  # Timing only, never used for security decisions.
+
+
+def reset_host_circuit_breakers() -> None:
+    """Clear per-host consecutive-429 circuit breakers between independent runs/batches."""
+    with _GLOBAL_LOCK:
+        _HOST_CONSECUTIVE_429.clear()
+        _CIRCUIT_OPEN_HOSTS.clear()
+
+
+def _record_host_status(host: str, status_code: int) -> None:
+    with _GLOBAL_LOCK:
+        if status_code in (429, 999):
+            RATE_LIMIT_STATS[f"{host}:{status_code}"] += 1
+            _HOST_CONSECUTIVE_429[host] += 1
+            if _HOST_CONSECUTIVE_429[host] >= MAX_CONSECUTIVE_429_PER_HOST and host not in _CIRCUIT_OPEN_HOSTS:
+                _CIRCUIT_OPEN_HOSTS.add(host)
+                logger.warning(
+                    "[CIRCUIT BREAKER] %s suspended after %d consecutive %d responses",
+                    host, MAX_CONSECUTIVE_429_PER_HOST, status_code,
+                )
+        else:
+            _HOST_CONSECUTIVE_429.pop(host, None)
 
 
 def safe_get(
@@ -112,10 +163,15 @@ def safe_get(
     except OutboundPolicyError:
         return None
     with _GLOBAL_LOCK:
+        if host in _CIRCUIT_OPEN_HOSTS:
+            return None
         lock = _DOMAIN_LOCKS.setdefault(host, threading.Lock())
     min_d, max_d = DOMAIN_DELAYS.get(host, (0.25, 0.65))
     attempts = min(max_retries, 3)
     for attempt in range(attempts):
+        with _GLOBAL_LOCK:
+            if host in _CIRCUIT_OPEN_HOSTS:
+                return None
         with lock:
             now = time.monotonic()
             wait = _JITTER.uniform(min_d, max_d) - (now - _DOMAIN_LAST_CALL.get(host, 0.0))
@@ -129,16 +185,83 @@ def safe_get(
                 url, headers=req_headers, timeout=timeout, host_policy=allowed,
                 allow_redirects=allow_redirects, same_origin=same_origin,
             )
+            _record_host_status(host, r.status_code)
             if r.status_code not in (429, 999, 500, 502, 503, 504):
                 return r
             if r.status_code in (429, 999):
-                with _GLOBAL_LOCK:
-                    RATE_LIMIT_STATS[f"{host}:{r.status_code}"] += 1
                 # Preserve the existing rate-limit backoff for retries, including LinkedIn.
                 backoff = min(30.0, backoff + _JITTER.uniform(1.5, 3.5))
                 if attempt + 1 < attempts:
                     logger.warning("[RATE LIMIT %s] %s: waiting %.1fs", r.status_code, host, backoff)
                 elif return_rate_limit_response:
+                    return r
+            elif attempt == attempts - 1:
+                return r
+        except (OutboundPolicyError, requests.exceptions.InvalidHeader):
+            return None
+        except (requests.RequestException, OSError) as exc:
+            if attempt == attempts - 1:
+                logger.warning("[HTTP ERROR] %s: %s", host, type(exc).__name__)
+        if attempt + 1 < attempts:
+            time.sleep(backoff)
+    return None
+
+
+def safe_post(
+    url: str,
+    *,
+    json_body: object = None,
+    headers: Mapping[str, str] | None = None,
+    timeout: float = 15,
+    max_retries: int = 2,
+    ats: str | None = None,
+    host_policy: HostPolicy | None = None,
+    allow_redirects: bool = False,
+) -> requests.Response | None:
+    """POST JSON via DirectHTTPSClient under domain locks, backoff, and 429 circuit breaker."""
+    _ = allow_redirects
+
+    def allowed(host: str) -> bool:
+        return (ats is None or is_ats_host(ats, host)) and (host_policy is None or host_policy(host))
+
+    try:
+        _, host, _ = https_target(url, allowed)
+    except OutboundPolicyError:
+        return None
+    with _GLOBAL_LOCK:
+        if host in _CIRCUIT_OPEN_HOSTS:
+            return None
+        lock = _DOMAIN_LOCKS.setdefault(host, threading.Lock())
+    min_d, max_d = DOMAIN_DELAYS.get(host, (0.25, 0.65))
+    attempts = min(max(1, max_retries), 3)
+    for attempt in range(attempts):
+        with _GLOBAL_LOCK:
+            if host in _CIRCUIT_OPEN_HOSTS:
+                return None
+        with lock:
+            now = time.monotonic()
+            wait = _JITTER.uniform(min_d, max_d) - (now - _DOMAIN_LAST_CALL.get(host, 0.0))
+            if wait > 0:
+                time.sleep(wait)
+            _DOMAIN_LAST_CALL[host] = time.monotonic()
+        backoff = min(15.0, (2**attempt) * 4.0)
+        try:
+            r = _PUBLIC_CLIENT.post(
+                url,
+                json=json_body,
+                headers=headers or {},
+                timeout=timeout,
+                host_policy=allowed,
+                allow_redirects=False,
+            )
+            _record_host_status(host, r.status_code)
+            if r.status_code not in (429, 999, 500, 502, 503, 504):
+                return r
+            if r.status_code in (429, 999):
+                backoff = min(30.0, backoff + _JITTER.uniform(1.5, 3.5))
+                if attempt + 1 < attempts:
+                    logger.warning("[RATE LIMIT %s] %s: waiting %.1fs", r.status_code, host, backoff)
+                else:
                     return r
             elif attempt == attempts - 1:
                 return r
@@ -2184,7 +2307,10 @@ def _top_diagnostic_rows(counts: Counter[str]) -> list[DiagnosticRow]:
             for label, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:5]]
 
 
-def _scan_diagnostics(fetched: int, postings: Mapping[str, PostingAssessment]) -> ScanDiagnostics:
+def _collect_scan_counters(
+    fetched: int,
+    postings: Mapping[str, PostingAssessment],
+) -> tuple[ScanFunnel, Counter[str], Counter[str], Counter[str]]:
     aliases = cfg.skill_alias_index()
     skills = {cfg.canonical_skill(skill, aliases) for skill in cfg.SKILL_WEIGHTS}
     patterns = {skill: _skill_patterns(skill, aliases) for skill in skills if is_diagnostic_skill(skill)}
@@ -2199,8 +2325,11 @@ def _scan_diagnostics(fetched: int, postings: Mapping[str, PostingAssessment]) -
         title_reason = cfg.title_rejection_reason(posting.title)
         if title_reason is None:
             required, preferred = _job_skill_sections(posting.title, posting.description)
-            demand.update(skill for skill, expressions in patterns.items()
-                          if any(expr.search(required) or expr.search(preferred) for expr in expressions))
+            demand.update(
+                skill
+                for skill, expressions in patterns.items()
+                if any(expr.search(required) or expr.search(preferred) for expr in expressions)
+            )
         fit = posting.fit
         if not posting.mandatory:
             reason = _REJECTION_CODES.get(posting.info.partition(":")[0])
@@ -2209,9 +2338,20 @@ def _scan_diagnostics(fetched: int, postings: Mapping[str, PostingAssessment]) -
             passed_mandatory += 1
             met_threshold += fit["fit_percent"] >= cfg.MIN_FIT_PERCENT
             gaps.update(skill for skill in set(fit["missing"]) if skill in patterns)
+    funnel: ScanFunnel = {
+        "fetched": fetched,
+        "unique": len(postings),
+        "passed_age": passed_age,
+        "passed_mandatory": passed_mandatory,
+        "met_threshold": met_threshold,
+    }
+    return funnel, rejections, demand, gaps
+
+
+def _scan_diagnostics(fetched: int, postings: Mapping[str, PostingAssessment]) -> ScanDiagnostics:
+    funnel, rejections, demand, gaps = _collect_scan_counters(fetched, postings)
     return {
-        "funnel": {"fetched": fetched, "unique": len(postings), "passed_age": passed_age,
-                   "passed_mandatory": passed_mandatory, "met_threshold": met_threshold},
+        "funnel": funnel,
         "top_rejections": _top_diagnostic_rows(rejections),
         "top_demanded_skills": _top_diagnostic_rows(demand),
         "top_skill_gaps": _top_diagnostic_rows(gaps),
@@ -2400,9 +2540,558 @@ def run_monitor(*, export_local: bool = False) -> None:
     logger.info("Completed. Delivered matches: %d", sent)
 
 
+MAX_INGEST_SECONDS = 360
+
+
+def parse_batch_arg(spec: str) -> tuple[int, int]:
+    """Parse ``k/N`` batch specifier into ``(batch_index, batch_total)``."""
+    parts = spec.strip().split("/")
+    if len(parts) != 2:
+        raise ValueError(f"Invalid --batch format {spec!r}; expected k/N (e.g. 1/6)")
+    idx, total = int(parts[0]), int(parts[1])
+    if total < 1 or idx < 1 or idx > total:
+        raise ValueError(f"Batch {idx}/{total} out of valid range")
+    return idx, total
+
+
+def _collect_non_catalog_jobs(prof: Mapping[str, object]) -> list[dict[str, Any]]:
+    """Collect aggregators and discovered JSON-LD pages for batch 1 of a staggered cycle."""
+    tasks: list[tuple[str, Callable[..., SourceJobs], tuple[object, ...]]] = []
+    now = datetime.now(UTC)
+    for career_url in active_discovered_urls(now):
+        tasks.append((DISCOVERED_CAREER_SOURCE, fetch_discovered_career_page, (career_url,)))
+    if cfg.GUPY_SHORT_QUERIES:
+        tasks.append(("Gupy", fetch_gupy, (tuple(cfg.GUPY_SHORT_QUERIES),)))
+    tasks.extend([
+        ("RemoteOK", fetch_remoteok, ()),
+        ("WeWorkRemotely", fetch_weworkremotely, ()),
+        ("Jobicy LATAM", fetch_jobicy, ()),
+        ("Remotive (USD)", fetch_remotive, ()),
+        ("Himalayas (USD)", fetch_himalayas, ()),
+    ])
+    linkedin_queries = _linkedin_queries()
+    if linkedin_queries:
+        linkedin_query = linkedin_queries[0] if len(linkedin_queries) == 1 else linkedin_queries
+        tasks.append(("LinkedIn", fetch_linkedin, (linkedin_query, prof.get("target_region") or "Brazil")))
+
+    raw_jobs: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(cfg.MAX_WORKERS, 6)) as pool:
+        futures = {pool.submit(fetch, *args): label for label, fetch, args in tasks}
+        for future in as_completed(futures):
+            label = futures[future]
+            try:
+                jobs = future.result()
+            except Exception as exc:
+                logger.warning("[BATCH AGGREGATOR] %s failed (%s)", label, type(exc).__name__)
+                continue
+            if isinstance(jobs, list):
+                raw_jobs.extend(j for j in jobs if isinstance(j, dict))
+    return raw_jobs
+
+
+def _export_staged_matches(
+    payload: batch_staging.MergedDispatchPayload,
+    seen: Mapping[str, object],
+    *,
+    now: datetime,
+    connection_names: object = None,
+    matches_path: Path | None = None,
+) -> None:
+    """Export schema_version=1 matches snapshot from merged staggered batch results."""
+    rows: list[dict[str, object]] = []
+    for cand in payload["candidates"]:
+        key = cand["id"]
+        history = seen.get(key)
+        first_seen = None
+        if isinstance(history, dict):
+            first_seen = utc_timestamp(history.get("first_seen")) or utc_timestamp(history.get("ts"))
+        rows.append({
+            "id": key,
+            "title": cand["title"],
+            "company": cand["company"],
+            "location": cand["location"],
+            "source": cand["source"],
+            "url": cand["url"],
+            "fit_percent": cand["fit_percent"],
+            "salary_info": cand["salary_info"],
+            "matched_at": first_seen or cand["matched_at"],
+            "description_excerpt": cand["description_excerpt"],
+        })
+
+    funnel_raw = payload["funnel"]
+    funnel: ScanFunnel = {
+        "fetched": int(funnel_raw.get("fetched", 0)),
+        "unique": int(funnel_raw.get("unique", 0)),
+        "passed_age": int(funnel_raw.get("passed_age", 0)),
+        "passed_mandatory": int(funnel_raw.get("passed_mandatory", 0)),
+        "met_threshold": int(funnel_raw.get("met_threshold", 0)),
+    }
+    valid_rejections = set(_REJECTION_CODES.values()) | {"excluded_title", "other"}
+    clean_rejections = Counter(
+        {k: v for k, v in payload["rejection_counts"].items() if k in valid_rejections and v > 0}
+    )
+    clean_demand = Counter(
+        {k: v for k, v in payload["demanded_skills"].items() if is_diagnostic_skill(k) and v > 0}
+    )
+    clean_gaps = Counter(
+        {k: v for k, v in payload["gap_skills"].items() if is_diagnostic_skill(k) and v > 0}
+    )
+    diagnostics: ScanDiagnostics = {
+        "funnel": funnel,
+        "top_rejections": _top_diagnostic_rows(clean_rejections),
+        "top_demanded_skills": _top_diagnostic_rows(clean_demand),
+        "top_skill_gaps": _top_diagnostic_rows(clean_gaps),
+    }
+
+    def details(company: str) -> tuple[int, list[str]]:
+        names = _matching_connection_names(company, connection_names)
+        return max(referral_count(company), len(names)), names
+
+    target = matches_path if matches_path is not None else MATCHES_PATH
+    write_matches(target, rows, now=now, connection_details=details, diagnostics=diagnostics)
+
+
+def run_ingest_batch(
+    *,
+    batch_index: int,
+    batch_total: int = batch_staging.DEFAULT_BATCH_TOTAL,
+    max_seconds: int = MAX_INGEST_SECONDS,
+    catalog_path: Path | None = None,
+    staging_path: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Run one staggered ingest slice (1/N..N/N), stage compact matches, and update passive board health."""
+    enforce_private_actions_guard()
+    reset_host_circuit_breakers()
+    prof = cfg.load_runtime_profile()
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    cycle_id = batch_staging.cycle_id_for(now_utc)
+    target_region = prof.get("target_region")
+    region_str = target_region if isinstance(target_region, str) else None
+
+    target_cat = catalog_path if catalog_path is not None else company_catalog.CATALOG_PATH
+    all_entries = company_catalog.load_unified_entries(catalog_path=target_cat, include_quarantined=True)
+    by_id: dict[str, company_catalog.CatalogEntry] = {
+        e["id"]: company_catalog._copy_entry(e) for e in all_entries
+    }
+    batch_slice = company_catalog.slice_entries_for_batch(all_entries, batch_index, batch_total)
+
+    logger.info(
+        "[INGEST %d/%d] Cycle %s: %d active catalog boards scheduled (budget=%ds).",
+        batch_index,
+        batch_total,
+        cycle_id,
+        len(batch_slice),
+        max_seconds,
+    )
+
+    started = time.monotonic()
+    raw_jobs: list[dict[str, Any]] = []
+    by_source: Counter[str] = Counter()
+    boards_checked = 0
+    boards_failed = 0
+    budget_exceeded = False
+
+    if batch_index == 1:
+        agg_jobs = _collect_non_catalog_jobs(prof)
+        raw_jobs.extend(agg_jobs)
+        for job in agg_jobs:
+            by_source[str(job.get("source") or "Aggregator")] += 1
+
+    def _fetch_one(
+        entry: company_catalog.CatalogEntry,
+    ) -> tuple[company_catalog.CatalogEntry, ats_adapters.FetchResult]:
+        result = ats_adapters.fetch_catalog_entry(
+            entry,
+            target_region=region_str,
+            http_get=safe_get,
+            http_post=safe_post,
+            robots_allow=_robots_allow_career_page,
+        )
+        return entry, result
+
+    chunk_size = max(1, min(cfg.MAX_WORKERS, 6))
+    for offset in range(0, len(batch_slice), chunk_size):
+        if (time.monotonic() - started) >= max_seconds:
+            budget_exceeded = True
+            logger.warning(
+                "[INGEST %d/%d] Time budget (%ds) reached after %d/%d boards.",
+                batch_index,
+                batch_total,
+                max_seconds,
+                boards_checked,
+                len(batch_slice),
+            )
+            break
+        chunk = batch_slice[offset : offset + chunk_size]
+        with ThreadPoolExecutor(max_workers=chunk_size) as pool:
+            futures = [pool.submit(_fetch_one, entry) for entry in chunk]
+            for fut in as_completed(futures):
+                try:
+                    entry, res = fut.result()
+                except Exception as exc:
+                    boards_failed += 1
+                    logger.warning(
+                        "[INGEST %d/%d] Adapter worker failed (%s)", batch_index, batch_total, type(exc).__name__,
+                    )
+                    continue
+                boards_checked += 1
+                updated = company_catalog.record_fetch_outcome(
+                    entry,
+                    http_status=res["http_status"],
+                    job_count=len(res["jobs"]),
+                    error=res["error"],
+                    now=now_utc,
+                )
+                by_id[entry["id"]] = updated
+                if res["error"] and res["http_status"] not in (200, 429, 999):
+                    boards_failed += 1
+                for norm_job in res["jobs"]:
+                    job_dict: dict[str, Any] = {
+                        "source": norm_job["source"],
+                        "company": norm_job["company"],
+                        "title": norm_job["title"],
+                        "location": norm_job["location"],
+                        "url": norm_job["url"],
+                        "description": norm_job["description"],
+                        "published_dt": norm_job["published_dt"],
+                    }
+                    raw_jobs.append(job_dict)
+                    by_source[str(job_dict.get("source") or entry["ats"])] += 1
+
+    company_catalog.save_catalog(list(by_id.values()), path=target_cat, now=now_utc)
+
+    postings, _, _ = assess_unique_postings(
+        raw_jobs,
+        resume_text=get_full_resume_text(),
+        target_region=region_str,
+        now=now_utc,
+    )
+    funnel, rejections, demand, gaps = _collect_scan_counters(len(raw_jobs), postings)
+
+    staged_candidates: list[dict[str, Any]] = []
+    evaluated_gaps: list[dict[str, Any]] = []
+    matched_by_source: Counter[str] = Counter()
+
+    for h, candidate in postings.items():
+        fit = candidate.fit
+        if fit is None:
+            continue
+        evaluated_gaps.append({"hash": h, "missing": list(fit["missing"])})
+        if fit["fit_percent"] < cfg.MIN_FIT_PERCENT:
+            continue
+        matched_by_source[str(candidate.job.get("source") or "Unknown")] += 1
+        schedule = analyze_and_validate_schedule(candidate.description, now=now_utc)[1]
+        salary_meets, salary_amount = assess_salary(candidate.description)
+        staged_candidates.append({
+            "id": h,
+            "title": candidate.title,
+            "company": candidate.company,
+            "location": candidate.location,
+            "source": str(candidate.job.get("source") or "Unknown"),
+            "url": candidate.url,
+            "fit_percent": float(fit["fit_percent"]),
+            "salary_info": salary_amount,
+            "salary_meets": salary_meets,
+            "matched_at": now_utc.isoformat(),
+            "description_excerpt": job_description_excerpt(candidate.description),
+            "schedule": schedule,
+            "top_ats": list(fit["top_ats"]),
+            "missing": list(fit["missing"]),
+        })
+
+    funnel_map: dict[str, int] = {
+        "fetched": funnel["fetched"],
+        "unique": funnel["unique"],
+        "passed_age": funnel["passed_age"],
+        "passed_mandatory": funnel["passed_mandatory"],
+        "met_threshold": funnel["met_threshold"],
+    }
+    staging = batch_staging.load_staging(staging_path)
+    updated_staging = batch_staging.record_batch_result(
+        staging,
+        cycle_id=cycle_id,
+        batch_index=batch_index,
+        batch_total=batch_total,
+        candidates=staged_candidates,
+        evaluated_gaps=evaluated_gaps,
+        funnel=funnel_map,
+        by_source=by_source,
+        matched_by_source=matched_by_source,
+        rejection_counts=rejections,
+        demanded_skills=demand,
+        gap_skills=gaps,
+        boards_checked=boards_checked,
+        boards_failed=boards_failed,
+        budget_exceeded=budget_exceeded,
+        now=now_utc,
+    )
+    batch_staging.save_staging(updated_staging, staging_path, now=now_utc)
+    logger.info(
+        "[INGEST %d/%d] Cycle %s complete: checked=%d failed=%d raw=%d staged_matches=%d budget_exceeded=%s",
+        batch_index,
+        batch_total,
+        cycle_id,
+        boards_checked,
+        boards_failed,
+        len(raw_jobs),
+        len(staged_candidates),
+        budget_exceeded,
+    )
+    return {
+        "cycle_id": cycle_id,
+        "batch_index": batch_index,
+        "batch_total": batch_total,
+        "boards_checked": boards_checked,
+        "boards_failed": boards_failed,
+        "raw_jobs": len(raw_jobs),
+        "staged_matches": len(staged_candidates),
+        "budget_exceeded": budget_exceeded,
+    }
+
+
+def run_dispatch(
+    *,
+    export_local: bool = False,
+    expected_total: int = batch_staging.DEFAULT_BATCH_TOTAL,
+    staging_path: Path | None = None,
+    matches_path: Path | None = None,
+    seen_path: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Consolidate staged ingest batches and perform a single idempotent daily dispatch."""
+    enforce_private_actions_guard()
+    prof = cfg.load_runtime_profile()
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    cycle_id = batch_staging.cycle_id_for(now_utc)
+    language = prof.get("language")
+    locale = language if isinstance(language, str) else "en-US"
+    strings = MONITOR_STRINGS.get(locale, MONITOR_STRINGS["en-US"])
+
+    staging = batch_staging.load_staging(staging_path)
+    payload = batch_staging.merge_undispatched_cycles(staging, cycle_id, expected_total=expected_total)
+    if payload["already_dispatched"]:
+        logger.info("[DISPATCH] Cycle %s already dispatched; skipping duplicate send.", cycle_id)
+        return {"cycle_id": cycle_id, "already_dispatched": True, "sent": 0, "is_degraded": False}
+
+    effective_seen_path = seen_path if seen_path is not None else cfg.SEEN_JOBS_PATH
+    seen = load_seen_jobs(effective_seen_path)
+    connection_names = prof.get("network_connection_names")
+
+    if export_enabled(export_local):
+        _export_staged_matches(
+            payload,
+            seen,
+            now=now_utc,
+            connection_names=connection_names,
+            matches_path=matches_path,
+        )
+
+    approved_jobs: list[tuple[float, str, str, str, dict[Any, Any], dict[Any, Any], str, str]] = []
+    for cand in payload["candidates"]:
+        h = cand["id"]
+        company, title = cand["company"], cand["title"]
+        if was_job_seen(seen, company, title, job_hash=h):
+            continue
+        job_dict: dict[Any, Any] = {
+            "company": company,
+            "title": title,
+            "location": cand["location"],
+            "source": cand["source"],
+            "url": cand["url"],
+            "description": cand["description_excerpt"],
+        }
+        fit_dict: dict[Any, Any] = {
+            "fit_percent": cand["fit_percent"],
+            "top_ats": list(cand["top_ats"]),
+            "missing": list(cand["missing"]),
+        }
+        sal_info = cand["salary_info"]
+        sal_meets = cand.get("salary_meets")
+        if sal_info and sal_info != "Not disclosed":
+            if isinstance(sal_meets, bool):
+                salary_display = strings["salary_meets" if sal_meets else "salary_below"].format(amount=sal_info)
+            else:
+                salary_display = _salary_display(sal_info, strings)
+        else:
+            salary_display = strings["salary_unknown"]
+        schedule = cand["schedule"] or "Flexible / async timezone"
+        approved_jobs.append((cand["fit_percent"], h, company, title, job_dict, fit_dict, salary_display, schedule))
+
+    approved_jobs.sort(key=lambda x: (*job_rank_key(x[0], x[2]), x[1]), reverse=True)
+    upskill_txt = build_upskilling_summary(payload["evaluated_gaps"])
+
+    degraded_notice = ""
+    if payload["is_degraded"]:
+        missing_str = ", ".join(str(b) for b in payload["missing_batches"]) or strings["none"]
+        degraded_notice = strings["partial_batch_coverage"].format(
+            completed=len(payload["completed_batches"]),
+            expected=payload["expected_total"],
+            cycle=cycle_id,
+            missing=missing_str,
+        )
+
+    tok, cid = os.environ.get("TELEGRAM_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
+    use_email = (prof.get("notification_channel") == "email") or (not tok and bool(os.environ.get("GMAIL_USER")))
+    sent = 0
+    dispatched_ok = False
+
+    try:
+        if prof.get("notification_channel") == "none":
+            logger.info("[DISPATCH] Notification delivery disabled by the profile.")
+            dispatched_ok = True
+        elif use_email:
+            if approved_jobs:
+                subject = f"AI Job Radar: {len(approved_jobs)} new job matches"
+                body = "\n\n".join(
+                    _job_digest_line(item, locale=locale, connection_names=connection_names) for item in approved_jobs
+                )
+            else:
+                subject = "AI Job Radar: Scan completed (No new matches)"
+                body = strings["no_matches"].format(count=payload["funnel"]["fetched"])
+            if degraded_notice:
+                body = f"{degraded_notice}\n\n{body}"
+            if send_email_digest(subject, body + (f"\n\n---\n{upskill_txt}" if upskill_txt else "")):
+                for _, h, c, t, *_ in approved_jobs:
+                    seen[h] = seen_job_record(c, t)
+                sent = len(approved_jobs)
+                dispatched_ok = True
+        elif tok and cid:
+            messages: list[str] = []
+            limit = max(0, cfg.MAX_TELEGRAM_JOB_MESSAGES)
+            undelivered = []
+            for item in approved_jobs[:limit]:
+                _, h, c, t, job, fit, salary, schedule = item
+                referral_options = {"connection_names": connection_names} if connection_names else {}
+                if send_telegram(tok, cid, job, fit, salary, schedule, locale=locale, **referral_options):
+                    seen[h] = seen_job_record(c, t)
+                    sent += 1
+                    time.sleep(0.4)
+                else:
+                    undelivered.append(item)
+            undelivered.extend(approved_jobs[limit:])
+            digest_url = _persist_telegram_digest(undelivered, strings) if undelivered else ""
+            if undelivered:
+                key = "overflow" if digest_url else "deferred"
+                messages.append(strings[key].format(count=len(undelivered), url=digest_url))
+            elif not approved_jobs:
+                messages.append(strings["no_matches"].format(count=payload["funnel"]["fetched"]))
+            if degraded_notice:
+                messages.append(degraded_notice)
+            summary_ok = True
+            if messages:
+                summary_ok = _send_telegram_text(tok, cid, "\n".join(messages))
+                if summary_ok and digest_url:
+                    for _, h, c, t, *_ in undelivered:
+                        seen[h] = seen_job_record(c, t)
+                    sent += len(undelivered)
+            if upskill_txt:
+                _send_telegram_text(tok, cid, upskill_txt)
+            dispatched_ok = summary_ok or sent > 0
+        else:
+            logger.info("[DISPATCH] No notification credentials configured; marking staged cycle processed.")
+            dispatched_ok = True
+    finally:
+        save_seen_jobs(seen, effective_seen_path)
+
+    if dispatched_ok and payload["cycle_ids"]:
+        marked = batch_staging.mark_cycles_dispatched(staging, payload["cycle_ids"], now=now_utc)
+        batch_staging.save_staging(marked, staging_path, now=now_utc)
+
+    logger.info(
+        "[DISPATCH] Cycle %s done: batches=%d/%d sent=%d degraded=%s",
+        cycle_id,
+        len(payload["completed_batches"]),
+        payload["expected_total"],
+        sent,
+        payload["is_degraded"],
+    )
+    return {
+        "cycle_id": cycle_id,
+        "already_dispatched": False,
+        "sent": sent,
+        "completed_batches": payload["completed_batches"],
+        "missing_batches": payload["missing_batches"],
+        "is_degraded": payload["is_degraded"],
+    }
+
+
+def run_health_check(
+    *,
+    check_all: bool = False,
+    dry_run: bool = False,
+    max_relocations: int = board_health.MAX_RELOCATIONS_PER_RUN,
+    max_seconds: int = 300,
+    catalog_path: Path | None = None,
+    report_path: Path | None = None,
+    now: datetime | None = None,
+) -> board_health.HealthSweepReport:
+    """Run catalog board reachability and fail-closed self-healing relocation sweep."""
+    enforce_private_actions_guard()
+    reset_host_circuit_breakers()
+    if dry_run:
+        from tempfile import TemporaryDirectory
+
+        src_cat = catalog_path if catalog_path is not None else company_catalog.CATALOG_PATH
+        with TemporaryDirectory(prefix="board-health-dry-run-") as tmpdir:
+            tmp_root = Path(tmpdir)
+            tmp_cat = tmp_root / "company_catalog.json"
+            tmp_rep = tmp_root / "board_health_report.json"
+            if src_cat.exists() and not src_cat.is_symlink() and src_cat.is_file():
+                tmp_cat.write_bytes(src_cat.read_bytes())
+            return board_health.run_health_and_relocation_sweep(
+                catalog_path=tmp_cat,
+                report_path=tmp_rep,
+                max_relocations=max_relocations,
+                max_seconds=max_seconds,
+                check_all_active=check_all,
+                now=now,
+            )
+    return board_health.run_health_and_relocation_sweep(
+        catalog_path=catalog_path,
+        report_path=report_path,
+        max_relocations=max_relocations,
+        max_seconds=max_seconds,
+        check_all_active=check_all,
+        now=now,
+    )
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Scan job sources and send configured notifications")
+    parser.add_argument(
+        "--mode",
+        choices=("full", "ingest", "dispatch", "dispatch-or-full", "health"),
+        default="full",
+        help="Execution mode (default: full)",
+    )
+    parser.add_argument("--batch", default="1/6", help="Batch slice k/N for --mode ingest (default: 1/6)")
+    parser.add_argument(
+        "--max-seconds",
+        type=int,
+        default=MAX_INGEST_SECONDS,
+        help="Time budget in seconds for ingest or health mode",
+    )
+    parser.add_argument("--check-all", action="store_true", help="Probe all active catalog boards in --mode health")
+    parser.add_argument("--dry-run", action="store_true", help="Run --mode health without mutating catalog files")
     parser.add_argument("--export-local", action="store_true", help="Write the dashboard snapshot to local data/")
-    run_monitor(export_local=parser.parse_args().export_local)
+    args = parser.parse_args()
+
+    if args.mode == "ingest":
+        b_idx, b_total = parse_batch_arg(args.batch)
+        run_ingest_batch(batch_index=b_idx, batch_total=b_total, max_seconds=max(30, args.max_seconds))
+    elif args.mode == "dispatch":
+        run_dispatch(export_local=args.export_local)
+    elif args.mode == "dispatch-or-full":
+        enforce_private_actions_guard()
+        staging_state = batch_staging.load_staging()
+        if batch_staging.has_pending_staged_cycle(staging_state, batch_staging.cycle_id_for()):
+            run_dispatch(export_local=args.export_local)
+        else:
+            run_monitor(export_local=args.export_local)
+    elif args.mode == "health":
+        run_health_check(check_all=args.check_all, dry_run=args.dry_run, max_seconds=max(30, args.max_seconds))
+    else:
+        run_monitor(export_local=args.export_local)

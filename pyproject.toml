@@ -19,7 +19,11 @@ dependencies = [
 
 [tool.setuptools]
 py-modules = [
+    "ats_adapters",
     "ats_registry",
+    "batch_staging",
+    "board_health",
+    "company_catalog",
     "config",
     "core_setup",
     "i18n",

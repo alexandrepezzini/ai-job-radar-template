@@ -649,6 +649,10 @@ MONITOR_STRINGS = {
         "deferred": "+{count} more matches could not be included. They were not marked as seen.",
         "no_matches": "Scan completed. No new matches. Checked {count} postings.",
         "delivery_failed": "Could not deliver {count} job matches. They were not marked as seen.",
+        "partial_batch_coverage": (
+            "Partial batch coverage: {completed}/{expected} ingest batches completed for cycle {cycle} "
+            "(missing: {missing})."
+        ),
     },
     "pt-BR": {
         "salary_meets": "{amount} (estimativa atende ao seu mínimo)",
@@ -664,6 +668,10 @@ MONITOR_STRINGS = {
         "deferred": "Não foi possível incluir mais {count} vagas. Elas não foram marcadas como vistas.",
         "no_matches": "Busca concluída. Nenhuma nova vaga compatível. {count} anúncios verificados.",
         "delivery_failed": "Não foi possível enviar {count} vagas. Elas não foram marcadas como vistas.",
+        "partial_batch_coverage": (
+            "Cobertura parcial de lotes: {completed}/{expected} lotes de coleta concluídos no ciclo {cycle} "
+            "(ausentes: {missing})."
+        ),
     },
     "es-MX": {
         "salary_meets": "{amount} (la estimación alcanza tu mínimo)",
@@ -679,6 +687,10 @@ MONITOR_STRINGS = {
         "deferred": "No se pudieron incluir otras {count} vacantes. No se marcaron como vistas.",
         "no_matches": "Búsqueda completada. No hay nuevas coincidencias. Se revisaron {count} anuncios.",
         "delivery_failed": "No se pudieron enviar {count} vacantes. No se marcaron como vistas.",
+        "partial_batch_coverage": (
+            "Cobertura parcial de lotes: {completed}/{expected} lotes de recolección completados en el ciclo {cycle} "
+            "(faltantes: {missing})."
+        ),
     },
 }
 
@@ -740,7 +752,7 @@ SCAN_DIAGNOSTIC_LABELS = {
         "excluded_title": "Título de vacante excluido",
         "technical_anchors": "Sin términos técnicos del área",
         "blocked_location": "Ubicación bloqueada",
-        "visa": "Restricción de visa o ciudadanía",
+        "visa": "Restrición de visa o ciudadanía",
         "hybrid": "Híbrido o presencial",
         "remote_indicator": "Sin indicación explícita de trabajo remoto",
         "remote_region": "Fuera de las regiones remotas permitidas",
@@ -758,4 +770,45 @@ CAREER_DISCOVERY_LABELS = {
     "es-MX": (
         "Descubrimiento de empresas", "Añadidas a ATS", "Añadidas vía JSON-LD", "En pausa por una semana", "Ninguna",
     ),
+}
+
+BOARD_HEALTH_LABELS = {
+    "en-US": {
+        "heading": "Catalog Board Health & Self-Healing Relocation",
+        "checked": "Flagged or due boards checked: {count}",
+        "recovered": "Recovered on re-probe: {count}",
+        "relocated": "Relocated to verified board: {count}",
+        "rate_limited": "Preserved on HTTP 429 rate limit: {count}",
+        "quarantined": "Placed on 30-day quarantine: {count}",
+        "active": "Total active catalog boards: {count}",
+        "events_heading": "Relocation events",
+        "no_events": "No relocation or quarantine events this run.",
+        "telegram_line": "Catalog boards: {active} active | {relocated} relocated | {quarantined} quarantined",
+    },
+    "pt-BR": {
+        "heading": "Saúde dos Portais e Auto-Relocação do Catálogo",
+        "checked": "Portais verificados nesta varredura: {count}",
+        "recovered": "Recuperados na rechecagem: {count}",
+        "relocated": "Relocados para novo endereço verificado: {count}",
+        "rate_limited": "Preservados em HTTP 429 (sem falso bloqueio): {count}",
+        "quarantined": "Em quarentena de 30 dias: {count}",
+        "active": "Total de portais ativos no catálogo: {count}",
+        "events_heading": "Eventos de relocação",
+        "no_events": "Nenhum evento de relocação ou quarentena nesta execução.",
+        "telegram_line": "Portais do catálogo: {active} ativos | {relocated} relocados | {quarantined} em quarentena",
+    },
+    "es-MX": {
+        "heading": "Salud de Portales y Autorreubicación del Catálogo",
+        "checked": "Portales revisados en este barrido: {count}",
+        "recovered": "Recuperados al volver a verificar: {count}",
+        "relocated": "Reubicados a nueva dirección verificada: {count}",
+        "rate_limited": "Conservados ante HTTP 429 (límite de tasa): {count}",
+        "quarantined": "En cuarentena de 30 días: {count}",
+        "active": "Total de portales activos en el catálogo: {count}",
+        "events_heading": "Eventos de reubicación",
+        "no_events": "No hubo eventos de reubicación o cuarentena en esta ejecución.",
+        "telegram_line": (
+            "Portales del catálogo: {active} activos | {relocated} reubicados | {quarantined} en cuarentena"
+        ),
+    },
 }
