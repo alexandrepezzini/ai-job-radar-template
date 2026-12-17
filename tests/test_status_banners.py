@@ -15,11 +15,11 @@ if TYPE_CHECKING:
 DOCS = Path(__file__).resolve().parents[1] / 'docs'
 BANNERS = {
     'index.html': {'status', 'repo-preview', 'input-error'},
-    'jobs.html': {'session-status', 'jobs-status', 'audit-status'},
+    'jobs.html': {'session-status', 'jobs-status', 'audit-status', 'token-session-status'},
     'profile.html': {'status', 'publication-status', 'gemini-status', 'gemini-action-status',
                      'gemini-session-status', 'ats-status', 'token-copy-status', 'parsed-repository',
-                     'verified-destination', 'session-token-status', 'scan-progress'},
-    'ats-optimizer.html': {'diagnostic-panel', 'tailor-status'},
+                     'verified-destination', 'session-token-status', 'notify-session-status', 'scan-progress'},
+    'ats-optimizer.html': {'diagnostic-panel', 'tailor-status', 'gemini-session-status'},
 }
 
 

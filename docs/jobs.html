@@ -52,7 +52,7 @@
   <section class="card" aria-labelledby="access-title">
     <h2 id="access-title" data-t="access">Open your private repository</h2>
     <p id="token-help" data-t="tokenHelp">Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.</p>
-    <p data-t="privacy">The token and results stay in this tab and are not saved. Loading sends the token only to GitHub’s API. Clear the session when you’re done.</p>
+    <p data-t="privacy">Your token stays in this tab’s session storage across pages until you click Clear or close the tab, and is never saved to localStorage. Loading sends the token only to GitHub’s API.</p>
     <form id="access-form" autocomplete="off" novalidate>
       <div class="grid">
         <div>
@@ -63,6 +63,10 @@
           <label for="token" data-t="token">Read-only GitHub token</label>
           <input id="token" type="password" autocomplete="off" maxlength="512" aria-describedby="token-help">
         </div>
+      </div>
+      <div id="token-session" class="session-key-bar" hidden>
+        <div id="token-session-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+        <button id="clear-token" type="button" data-t="clearToken">Clear GitHub token</button>
       </div>
       <div class="actions">
         <button id="load" type="submit" data-t="load">Load private results</button>

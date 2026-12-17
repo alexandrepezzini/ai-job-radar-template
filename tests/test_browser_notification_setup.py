@@ -372,39 +372,55 @@ class BrowserNotificationSetupTests(NotificationBrowserFixture):
             'GEMINI_API_KEY': 'synthetic-fallback-key',
         })
 
-    def test_session_clear_and_navigation_require_a_fresh_token(self) -> None:
+    def test_session_clear_and_navigation_preserve_or_clear_tokens(self) -> None:
         from playwright.sync_api import expect
 
         self.extract_resume()
         self.page.locator('#gemini summary').click()
         self.open_publication()
         self.page.locator('#github-repo').fill(REPO)
-        for event in ('click', 'pagehide', 'beforeunload'):
+        # Explicit Clear removes both DOM inputs and sessionStorage keys so Verify requires a fresh token.
+        self.go_to_step(2)
+        self.page.locator('#gemini-key').fill('synthetic-gemini-key')
+        expect(self.page.locator('#gemini-session-status')).to_contain_text('Gemini key available')
+        expect(self.page.locator('#gemini-controls + #gemini-status + #gemini-session')).to_be_visible()
+        self.go_to_step(3)
+        self.page.locator('#github-token').fill(self.credential)
+        self.page.locator('#clear-session-tokens').click()
+        expect(self.page.locator('#github-token')).to_have_value('')
+        expect(self.page.locator('#gemini-key')).to_have_value('')
+        expect(self.page.locator('#gemini-consent')).to_be_disabled()
+        expect(self.page.locator('#session-token-status')).to_be_empty()
+        self.assertEqual(self.page.evaluate('() => [localStorage.length, sessionStorage.length]'), [0, 0])
+        verify = self.page.locator('#verify-repo')
+        verify.scroll_into_view_if_needed()
+        bounds = verify.bounding_box()
+        if bounds is None:
+            self.fail('Verify is not visible after clear')
+        # Keep pointer coordinates fixed across down/up, as with a real mouse.
+        self.page.mouse.move(bounds['x'] + bounds['width'] / 2, bounds['y'] + bounds['height'] / 2)
+        self.page.mouse.down()
+        self.assertEqual(verify.bounding_box(), bounds, 'Verify shifted during the click after clear')
+        self.page.mouse.up()
+        expect(self.page.locator('#publication-status')).to_contain_text('token')
+        # Same-tab pagehide/beforeunload clear volatile inputs while preserving sessionStorage for cross-page reuse.
+        for event in ('pagehide', 'beforeunload'):
             self.go_to_step(2)
             self.page.locator('#gemini-key').fill('synthetic-gemini-key')
-            expect(self.page.locator('#gemini-session-status')).to_contain_text('Gemini key available')
-            expect(self.page.locator('#gemini-controls + #gemini-status + #gemini-session')).to_be_visible()
             self.go_to_step(3)
             self.page.locator('#github-token').fill(self.credential)
-            if event == 'click':
-                self.page.locator('#clear-session-tokens').click()
-            else:
-                self.page.evaluate('(event) => window.dispatchEvent(new Event(event))', event)
+            self.page.evaluate('(event) => window.dispatchEvent(new Event(event))', event)
             expect(self.page.locator('#github-token')).to_have_value('')
             expect(self.page.locator('#gemini-key')).to_have_value('')
-            expect(self.page.locator('#gemini-consent')).to_be_disabled()
-            expect(self.page.locator('#session-token-status')).to_be_empty()
-            verify = self.page.locator('#verify-repo')
-            verify.scroll_into_view_if_needed()
-            bounds = verify.bounding_box()
-            if bounds is None:
-                self.fail(f'Verify is not visible after {event}')
-            # Keep pointer coordinates fixed across down/up, as with a real mouse.
-            self.page.mouse.move(bounds['x'] + bounds['width'] / 2, bounds['y'] + bounds['height'] / 2)
-            self.page.mouse.down()
-            self.assertEqual(verify.bounding_box(), bounds, f'Verify shifted during the click after {event}')
-            self.page.mouse.up()
-            expect(self.page.locator('#publication-status')).to_contain_text('token')
+            self.assertEqual(
+                self.page.evaluate("() => sessionStorage.getItem('ai-job-radar:session-key:gemini')"),
+                'synthetic-gemini-key',
+            )
+            self.assertEqual(
+                self.page.evaluate("() => sessionStorage.getItem('ai-job-radar:session-key:github')"),
+                self.credential,
+            )
+            self.assertEqual(self.page.evaluate('() => localStorage.length'), 0)
         self.assertEqual(self.calls, [])
 
     def test_changing_channel_after_publication_keeps_review_and_blocks_scan_until_saved(self) -> None:
@@ -481,7 +497,7 @@ class BrowserNotificationSetupTests(NotificationBrowserFixture):
         expect(scan_token).to_be_hidden()
         expect(scan_token).to_have_value('')
         scan_step = self.page.locator('#first-scan')
-        expect(scan_step.get_by_text('Using active session GitHub token (in memory only)')).to_be_visible()
+        expect(scan_step.get_by_text('Using active session GitHub token (this tab only)')).to_be_visible()
         scan_step.get_by_role('button', name='Change token').click()
         expect(scan_token).to_be_focused()
         scan_token.fill(self.credential)

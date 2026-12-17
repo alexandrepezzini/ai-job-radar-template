@@ -104,6 +104,10 @@ class BrowserPdfTests(unittest.TestCase):
                     f"Synthetic page {i:02}" for i in range(1, limit + 1)
                 ])
 
+    def test_strips_standalone_pagination_lines_from_pdf(self) -> None:
+        pdf = synthetic_pdf([b"Experience", b"Page 1 of 3", b"Page 2 of 3", b"Used Python"])
+        self.assertEqual(self.extract(pdf, 15).splitlines(), ["Experience", "Used Python"])
+
     def test_rejects_bad_inputs_before_starting_a_worker(self) -> None:
         self.assertEqual(self.extract(b"not a PDF", 15), "error:invalid-pdf")
         exact = synthetic_pdf([b"Synthetic at capacity"]).ljust(5 * 1024 * 1024, b" ")

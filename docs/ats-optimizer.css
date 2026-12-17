@@ -1,6 +1,8 @@
 main textarea, #results { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
 #results { overflow-wrap: break-word; }
 #ats-contact { margin-block: .75rem; }
+.session-key-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: .75rem; }
+.session-key-bar .status-banner { flex: 1 1 14rem; margin: 0; }
 .ats-sheet {
   width: 100%; max-width: 210mm; margin-inline: auto;
   padding: clamp(.8rem, 4vw, 16mm); border: 1px solid #aaa; border-radius: .25rem;

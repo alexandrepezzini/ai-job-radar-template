@@ -97,10 +97,11 @@ class WizardEndToEndTests(NotificationBrowserFixture):
         expect(titles).to_have_value("DevOps Engineer, Site Reliability Engineer, Platform Engineer")
 
         expect(page.locator("#gemini-consent")).not_to_be_checked()
-        self.gemini_answer = "[3]"
+        tailored_ats = "Experience\n2022–2024\n- Built Python automation for Kubernetes operations\n- Used SQL"
+        self.gemini_answer = json.dumps({"tailored_resume": tailored_ats, "missing_gaps": []})
         page.locator("#gemini-consent").check()
         page.locator("#gemini-generate").click()
-        expect(page.locator("#gemini-draft")).to_have_value("Experience\n2022–2024\n- Used Python\n- Used SQL")
+        expect(page.locator("#gemini-draft")).to_have_value(tailored_ats)
         self.assertNotIn("recruiter@example.invalid", self.gemini_bodies[1])
         self.assertIn("<untrusted_data>", self.gemini_bodies[1])
 
@@ -194,19 +195,19 @@ class WizardEndToEndTests(NotificationBrowserFixture):
         self.assertEqual(self.writes(self.calls[start:]), [("POST", DISPATCH)])
         self.assertEqual(self.current, self.channel_commit)
         request_bodies = " ".join([*(call.body for call in self.calls), *self.gemini_bodies])
-        page_state = page.evaluate("JSON.stringify([localStorage, sessionStorage, document.body.innerText])")
+        persistent_and_dom = page.evaluate("JSON.stringify([localStorage, document.body.innerText])")
         for private in (self.credential, GEMINI_KEY, *TELEGRAM_FIXTURE,
                         "Fixturegiven", "Fixturefamily", "connection@example.test", "Private Position"):
             self.assertNotIn(private, request_bodies)
-            self.assertNotIn(private, page_state)
+            self.assertNotIn(private, persistent_and_dom)
 
         # The credential field was emptied after Step 3, so opening the viewer
         # uses the active session credential.
         def serve_viewer_asset(route: "Route") -> None:
             route.fulfill(path=DOCS / urlsplit(route.request.url).path.lstrip("/"))
 
-        for asset in ("jobs.html", "jobs-viewer.mjs", "jobs.css", "status-banner.mjs", "status-banner.css",
-                      "nav-shell.mjs", "nav-shell.css"):
+        for asset in ("jobs.html", "jobs-viewer.mjs", "jobs.css", "session-keys.mjs",
+                      "status-banner.mjs", "status-banner.css", "nav-shell.mjs", "nav-shell.css"):
             page.route(f"{ORIGIN}/{asset}", serve_viewer_asset)
         page.locator('#open-private-viewer').click()
         expect(page).to_have_url(f'{ORIGIN}/jobs.html')
@@ -214,3 +215,5 @@ class WizardEndToEndTests(NotificationBrowserFixture):
         expect(page.locator('#token')).to_have_value(self.credential)
         self.assertIsNone(page.evaluate("sessionStorage.getItem('ai_job_radar_handoff')"))
         self.assertNotIn(self.credential, page.evaluate('JSON.stringify(localStorage)'))
+        page.locator('#clear').click()
+        self.assertEqual(page.evaluate('() => [localStorage.length, sessionStorage.length]'), [0, 0])

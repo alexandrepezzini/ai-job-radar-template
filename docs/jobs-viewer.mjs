@@ -1,3 +1,4 @@
+import {clearAllSessionKeys, clearSessionKey, getSessionKey, setSessionKey} from './session-keys.mjs';
 import {renderStatusBanner} from './status-banner.mjs';
 
 const UPSTREAM = 'alexandrepezzini/ai-job-radar-template';
@@ -14,7 +15,10 @@ const strings = {
     partialResults: 'Some private results could not be loaded. See the Jobs and Audit tabs for details.', partialSources: 'Some sources returned partial results or were unavailable.',
     access: 'Open your private repository', repo: 'GitHub repository URL or owner/repo', token: 'Read-only GitHub token',
     tokenHelp: 'Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.',
-    privacy: 'The token and results stay in this tab and are not saved. Loading sends the token only to GitHub’s API. Clear the session when you’re done.',
+    privacy: 'Your token stays in this tab’s session storage across pages until you click Clear or close the tab, and is never saved to localStorage. Loading sends the token only to GitHub’s API.',
+    tokenSessionActive: 'GitHub token is saved for this tab until you clear it or close the tab.',
+    clearToken: 'Clear GitHub token',
+    tokenCleared: 'GitHub token cleared from this session.',
     load: 'Load private results', clear: 'Clear session', cleared: 'Session cleared.', resultTabs: 'Private results', jobs: 'Jobs', audit: 'Audit',
     fitHelp: 'Fit is only a triage heuristic for prioritizing roles. It is not an ATS score or a hiring guarantee.',
     filters: 'Filter and sort jobs', search: 'Search jobs or companies', source: 'Source', anySource: 'Any source',
@@ -51,7 +55,10 @@ const strings = {
     partialResults: 'Não foi possível carregar todos os resultados privados. Veja os detalhes nas abas Vagas e Auditoria.', partialSources: 'Algumas fontes retornaram resultados parciais ou estavam indisponíveis.',
     access: 'Abra seu repositório privado', repo: 'URL do repositório GitHub ou proprietário/repositório', token: 'Token do GitHub somente para leitura',
     tokenHelp: 'Use um token de acesso granular e curta duração, restrito a este repositório privado, com Contents e Metadata somente para leitura. Não é preciso dar permissão de escrita.',
-    privacy: 'O token e os resultados ficam nesta aba e não são salvos. Ao carregar, o token é enviado apenas à API do GitHub. Limpe a sessão ao terminar.',
+    privacy: 'Seu token permanece no armazenamento de sessão desta aba entre páginas até você clicar em Limpar ou fechar a aba, e nunca é salvo no localStorage. Ao carregar, o token é enviado apenas à API do GitHub.',
+    tokenSessionActive: 'O token do GitHub está salvo nesta aba até você limpá-lo ou fechar a aba.',
+    clearToken: 'Limpar token do GitHub',
+    tokenCleared: 'Token do GitHub removido desta sessão.',
     load: 'Carregar resultados privados', clear: 'Limpar sessão', cleared: 'Sessão limpa.', resultTabs: 'Resultados privados', jobs: 'Vagas', audit: 'Auditoria',
     fitHelp: 'A compatibilidade é apenas uma estimativa para priorizar vagas. Não é uma pontuação de ATS nem uma garantia de contratação.',
     filters: 'Filtrar e ordenar vagas', search: 'Buscar vagas ou empresas', source: 'Fonte', anySource: 'Qualquer fonte',
@@ -88,7 +95,10 @@ const strings = {
     partialResults: 'No se pudieron cargar todos los resultados privados. Consulta las pestañas Vacantes y Auditoría para ver los detalles.', partialSources: 'Algunas fuentes devolvieron resultados parciales o no estaban disponibles.',
     access: 'Abre tu repositorio privado', repo: 'URL del repositorio de GitHub o propietario/repositorio', token: 'Token de GitHub de solo lectura',
     tokenHelp: 'Usa un token de acceso granular de corta duración, limitado a este repositorio privado, con Contents y Metadata de solo lectura. No se necesitan permisos de escritura.',
-    privacy: 'El token y los resultados se quedan en esta pestaña y no se guardan. Al cargar, el token solo se envía a la API de GitHub. Borra la sesión al terminar.',
+    privacy: 'Tu token permanece en el almacenamiento de sesión de esta pestaña entre páginas hasta que hagas clic en Borrar o cierres la pestaña, y nunca se guarda en localStorage. Al cargar, el token solo se envía a la API de GitHub.',
+    tokenSessionActive: 'El token de GitHub está guardado en esta pestaña hasta que lo borres o cierres la pestaña.',
+    clearToken: 'Borrar token de GitHub',
+    tokenCleared: 'Se borró el token de GitHub de esta sesión.',
     load: 'Cargar resultados privados', clear: 'Borrar sesión', cleared: 'Sesión borrada.', resultTabs: 'Resultados privados', jobs: 'Vacantes', audit: 'Auditoría',
     fitHelp: 'La compatibilidad solo es una estimación para priorizar vacantes. No es una puntuación de ATS ni una garantía de contratación.',
     filters: 'Filtrar y ordenar vacantes', search: 'Buscar vacantes o empresas', source: 'Fuente', anySource: 'Cualquier fuente',
@@ -337,7 +347,8 @@ let active = null;
 let artifacts = {};
 const validToken = value => typeof value === 'string' &&
   value.length >= 1 && value.length <= 512 && !/[^a-z0-9_-]/i.test(value);
-// Consume the handoff before parsing. The form keeps the token until load, clear, or page exit.
+// Consume the handoff before parsing. Saved session credentials persist in sessionStorage until cleared or tab close.
+let hadHandoff = false;
 try {
   const raw = sessionStorage.getItem('ai_job_radar_handoff');
   sessionStorage.removeItem('ai_job_radar_handoff');
@@ -346,10 +357,17 @@ try {
     if (handoff && Object.hasOwn(handoff, 'repo') && typeof handoff.repo === 'string' &&
         Object.keys(handoff).every(key => key === 'repo' || key === 'token')) {
       element('repo').value = repositoryName(handoff.repo);
+      hadHandoff = true;
       if (Object.hasOwn(handoff, 'token') && validToken(handoff.token)) element('token').value = handoff.token;
     }
   }
 } catch { /* Storage is optional; the reader still accepts manual input. */ }
+if (!hadHandoff && !element('repo').value) {
+  const savedRepo = getSessionKey('githubRepo');
+  if (savedRepo) {
+    try { element('repo').value = repositoryName(savedRepo); } catch { clearSessionKey('githubRepo'); }
+  }
+}
 let lastRepo = element('repo').value;
 const t = key => strings[locale][key];
 
@@ -547,9 +565,18 @@ function renderAudit() {
   }));
 }
 
+function renderTokenSession() {
+  const bar = element('token-session');
+  if (!bar) return;
+  const activeToken = Boolean(getSessionKey('github'));
+  bar.hidden = !activeToken;
+  status('token-session-status', activeToken ? t('tokenSessionActive') : '', 'info');
+}
+
 function render() {
-  const tone = {loading: 'progress', partialResults: 'warning', complete: 'success', cleared: 'info'}[session] || 'error';
+  const tone = {loading: 'progress', partialResults: 'warning', complete: 'success', cleared: 'info', tokenCleared: 'info'}[session] || 'error';
   status('session-status', session ? t(session) : '', tone);
+  renderTokenSession();
   element('load').disabled = !!active;
   for (const name of tabs) element(`${name}-data`).setAttribute('aria-busy', String(!!active));
   const matches = artifacts.jobs?.data?.matches || [];
@@ -561,7 +588,7 @@ function render() {
   renderAudit();
 }
 
-function clear(message = '') {
+function clearView(message = '') {
   active?.abort();
   active = null;
   artifacts = {};
@@ -570,6 +597,11 @@ function clear(message = '') {
   element('sort').value = 'date';
   session = message;
   render();
+}
+
+function clear(message = '') {
+  clearAllSessionKeys();
+  clearView(message);
 }
 
 async function getArtifact(repo, token, signal, kind, file) {
@@ -584,13 +616,15 @@ async function load(event) {
   event.preventDefault();
   if (active) return;
   const tokenInput = element('token');
-  let token = tokenInput.value.trim();
-  clear();
+  let token = tokenInput.value.trim() || getSessionKey('github');
+  clearView();
   let controller;
   let timer;
   try {
     const repo = repositoryName(element('repo').value);
     if (!validToken(token)) throw new ViewerError('invalidToken');
+    setSessionKey('github', token);
+    setSessionKey('githubRepo', repo);
     controller = new AbortController();
     active = controller;
     const signal = controller.signal;
@@ -637,12 +671,30 @@ element('language').addEventListener('change', event => {
 });
 for (const event of ['input', 'change']) element('repo').addEventListener(event, () => {
   const value = element('repo').value;
-  if (value !== lastRepo) { lastRepo = value; clear(); }
+  if (value !== lastRepo) {
+    lastRepo = value;
+    clearSessionKey('github');
+    clearSessionKey('githubRepo');
+    clearView();
+  }
+});
+element('token').addEventListener('input', () => {
+  const value = element('token').value.trim();
+  if (validToken(value)) setSessionKey('github', value);
+  renderTokenSession();
+});
+element('clear-token')?.addEventListener('click', () => {
+  clearSessionKey('github');
+  clearSessionKey('githubRepo');
+  element('token').value = '';
+  session = 'tokenCleared';
+  render();
+  element('token').focus();
 });
 element('search').addEventListener('input', renderJobs);
 for (const id of ['source', 'location', 'age', 'sort']) element(id).addEventListener('change', renderJobs);
 element('access-form').addEventListener('submit', load);
 element('clear').addEventListener('click', () => clear('cleared'));
-window.addEventListener('pagehide', () => clear());
-window.addEventListener('beforeunload', () => clear());
+window.addEventListener('pagehide', () => clearView());
+window.addEventListener('beforeunload', () => clearView());
 translate();

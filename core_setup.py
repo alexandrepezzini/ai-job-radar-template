@@ -286,6 +286,35 @@ sys.stdout.buffer.write(output)
 """
 
 
+_PAGINATION_WORD_RE = re.compile(
+    r"^(?:[-–—|•·]\s*)?(?:page|p[aá]gina|p[aá]g\.?)\s*\d{1,3}(?:\s*(?:of|de|/)\s*\d{1,3})?(?:\s*[-–—|•·])?$",
+    re.IGNORECASE,
+)
+_PAGINATION_RATIO_RE = re.compile(r"^(?:[-–—|•·]\s*)?(\d{1,3})\s*(?:of|de)\s*(\d{1,3})(?:\s*[-–—|•·])?$", re.IGNORECASE)
+_PAGINATION_DASH_RE = re.compile(r"^[-–—]\s*\d{1,3}\s*[-–—]$")
+
+
+def is_pagination_line(line: str) -> bool:
+    """Return True only for standalone PDF/page-footer markers such as 'Page 1 of 5'."""
+    trimmed = line.strip()
+    if not trimmed or len(trimmed) > 40:
+        return False
+    if _PAGINATION_WORD_RE.fullmatch(trimmed) or _PAGINATION_DASH_RE.fullmatch(trimmed):
+        return True
+    match = _PAGINATION_RATIO_RE.fullmatch(trimmed)
+    if match is None:
+        return False
+    current, total = int(match.group(1)), int(match.group(2))
+    return 1 <= current <= total <= 99
+
+
+def strip_pagination_lines(text: str) -> str:
+    """Remove standalone PDF pagination markers while preserving all substantive lines."""
+    if not text:
+        return ""
+    return "\n".join(line for line in text.splitlines() if not is_pagination_line(line))
+
+
 def _extract_pdf(raw_bytes: bytes, *, max_pages: int) -> str:
     try:
         result = subprocess.run(  # noqa: S603  # nosec B603
@@ -308,7 +337,7 @@ def _extract_pdf(raw_bytes: bytes, *, max_pages: int) -> str:
         raise ValueError("PDF exceeds the extraction size limit.")
     if result.returncode != 0:
         raise ValueError("Could not read the PDF.")
-    return result.stdout.decode("utf-8")
+    return strip_pagination_lines(result.stdout.decode("utf-8"))
 
 
 RESUME_MAX_CHARS = 60_000
@@ -326,7 +355,7 @@ def validate_and_extract_upload(
         max_pages = GROWTH_PDF_MAX_PAGES if growth else RESUME_PDF_MAX_PAGES
         raw = _extract_pdf(raw_bytes, max_pages=max_pages)
     elif safe_name.endswith((".md", ".txt")):
-        raw = raw_bytes.decode("utf-8", errors="ignore")
+        raw = strip_pagination_lines(raw_bytes.decode("utf-8", errors="ignore"))
     else:
         raise ValueError("Unsupported file extension. Allowed: .pdf, .md, .txt")
     return sanitize_untrusted_text(sanitize_pii(raw), max_chars=max_chars)

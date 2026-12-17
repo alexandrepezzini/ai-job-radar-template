@@ -80,7 +80,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         url = urlsplit(request.url)
         origin = f'{url.scheme}://{url.netloc}'
         assets = {'/jobs.html': 'text/html', '/jobs-viewer.mjs': 'text/javascript', '/jobs.css': 'text/css',
-                  '/favicon.svg': 'image/svg+xml',
+                  '/favicon.svg': 'image/svg+xml', '/session-keys.mjs': 'text/javascript',
                   '/status-banner.mjs': 'text/javascript', '/status-banner.css': 'text/css',
                   '/nav-shell.mjs': 'text/javascript', '/nav-shell.css': 'text/css'}
         if origin == ORIGIN and request.method == 'GET' and url.path in assets and not url.query:
@@ -144,12 +144,19 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#audit-tab')).to_be_focused()
         expect(self.page.locator('#audit-results')).to_contain_text('SQL')
         expect(self.page.locator('#token')).to_have_value('')
-        self.assertEqual(self.page.evaluate('() => [localStorage.length, sessionStorage.length]'), [0, 0])
+        expect(self.page.locator('#token-session')).to_be_visible()
+        self.assertEqual(self.page.evaluate('() => localStorage.length'), 0)
+        self.assertEqual(
+            self.page.evaluate("() => sessionStorage.getItem('ai-job-radar:session-key:github')"),
+            TOKEN,
+        )
         self.page.locator('#clear').click()
         expect(jobs).to_have_count(0)
         expect(self.page.locator('#audit-results')).to_be_empty()
         expect(self.page.locator('#source option')).to_have_count(1)
         expect(self.page.locator('#search')).to_have_value('')
+        expect(self.page.locator('#token-session')).to_be_hidden()
+        self.assertEqual(self.page.evaluate('() => [localStorage.length, sessionStorage.length]'), [0, 0])
         self.page.locator('#load').click()
         expect(self.page.locator('#session-status')).to_contain_text('token')
         self.assertEqual(len(self.gets), 3)
@@ -216,7 +223,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         self.assertIsNone(self.page.evaluate('sessionStorage.getItem("ai_job_radar_handoff")'))
         self.assertEqual(self.gets, [])
 
-    def test_handoff_token_is_consumed_once_and_used_only_after_loading(self) -> None:
+    def test_handoff_token_is_consumed_once_and_persists_until_cleared(self) -> None:
         from playwright.sync_api import expect
 
         self.page.evaluate("""([repo, token]) => sessionStorage.setItem(
@@ -229,9 +236,18 @@ class JobsViewerBrowserTests(unittest.TestCase):
         self.page.locator('#load').click()
         expect(self.page.locator('#jobs-status')).to_contain_text('2 of 2 jobs')
         expect(self.page.locator('#token')).to_have_value('')
+        expect(self.page.locator('#token-session')).to_be_visible()
         self.assertEqual(self.gets[0], REPO_PATH)
+        # Reloading in the same tab keeps the token in sessionStorage so clicking Load reuses it.
         self.page.reload()
+        expect(self.page.locator('#repo')).to_have_value(REPO)
         expect(self.page.locator('#token')).to_have_value('')
+        expect(self.page.locator('#token-session')).to_be_visible()
+        self.page.locator('#load').click()
+        expect(self.page.locator('#jobs-status')).to_contain_text('2 of 2 jobs')
+        self.page.locator('#clear-token').click()
+        expect(self.page.locator('#token-session')).to_be_hidden()
+        self.assertIsNone(self.page.evaluate("sessionStorage.getItem('ai-job-radar:session-key:github')"))
 
     def test_handoff_token_is_cleared_on_exit_or_repository_change(self) -> None:
         from playwright.sync_api import expect
@@ -246,6 +262,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
                     self.page.evaluate("window.dispatchEvent(new Event('pagehide'))")
                 else:
                     self.page.locator('#repo').fill('other/private-repo')
+                    self.assertIsNone(self.page.evaluate("sessionStorage.getItem('ai-job-radar:session-key:github')"))
                 expect(self.page.locator('#token')).to_have_value('')
         self.assertEqual(self.gets, [])
 
