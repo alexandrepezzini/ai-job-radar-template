@@ -31,6 +31,7 @@ const keys = ('home title language theme auto light dark upload resume job conta
 const extraKeys = [
   'contactTitle', 'contactHelp', 'progress', 'success', 'blocked', 'eyebrow', 'subtitle', 'inputTitle',
   'keyHelp', 'sessionKeyActive', 'clearKey', 'keyCleared', 'keyRequired', 'successVerify',
+  'a4Preview', 'a4Help', 'a4PagesOne', 'a4PagesMany', 'a4PageLabel',
 ];
 const extra = {
   'en-US': ['Contact details for local export',
@@ -44,7 +45,12 @@ const extra = {
     'Clear Gemini key',
     'Gemini API key cleared from this session.',
     'Enter your Gemini API key to tailor the résumé.',
-    'Tailoring complete. Export preview updated. Verify numbers not found in your source résumé: {numbers}'],
+    'Tailoring complete. Export preview updated. Verify numbers not found in your source résumé: {numbers}',
+    'Show A4 page breaks (estimated)',
+    'Estimated A4 layout (210 × 297 mm, 12 mm / 16 mm margins). Final PDF breaks depend on your browser’s print settings.',
+    'Estimated A4 length: 1 page',
+    'Estimated A4 length: {count} pages',
+    'Page {page} · A4 (estimated)'],
   'pt-BR': ['Dados de contato para exportação local',
     'Os dados de contato ficam na memória desta aba. São removidos do prompt do Gemini e restaurados nas exportações locais em Markdown e PDF.',
     'Adaptando o currículo com o Gemini…', 'Adaptação concluída. Prévia da exportação atualizada.', 'Não foi possível remover os dados com segurança. O Gemini está bloqueado.',
@@ -56,7 +62,12 @@ const extra = {
     'Limpar chave do Gemini',
     'Chave de API do Gemini removida desta sessão.',
     'Informe sua chave de API do Gemini para adaptar o currículo.',
-    'Adaptação concluída. Prévia da exportação atualizada. Confira os números que não constavam no currículo original: {numbers}'],
+    'Adaptação concluída. Prévia da exportação atualizada. Confira os números que não constavam no currículo original: {numbers}',
+    'Mostrar quebras de página A4 (estimadas)',
+    'Layout A4 estimado (210 × 297 mm, margens de 12 mm / 16 mm). As quebras finais do PDF dependem das configurações de impressão do navegador.',
+    'Extensão A4 estimada: 1 página',
+    'Extensão A4 estimada: {count} páginas',
+    'Página {page} · A4 (estimada)'],
   'es-MX': ['Datos de contacto para exportación local',
     'Los datos de contacto quedan en la memoria de esta pestaña. Se eliminan del mensaje de Gemini y se restauran en las exportaciones locales en Markdown y PDF.',
     'Adaptando el currículum con Gemini…', 'Adaptación completa. Vista previa de exportación actualizada.', 'No se pudieron eliminar los datos de forma segura. Gemini está bloqueado.',
@@ -68,7 +79,12 @@ const extra = {
     'Borrar clave de Gemini',
     'Se borró la clave de API de Gemini de esta sesión.',
     'Ingresa tu clave de API de Gemini para adaptar el currículum.',
-    'Adaptación completa. Vista previa de exportación actualizada. Verifica los números que no estaban en tu currículum original: {numbers}'],
+    'Adaptación completa. Vista previa de exportación actualizada. Verifica los números que no estaban en tu currículum original: {numbers}',
+    'Mostrar saltos de página A4 (estimados)',
+    'Diseño A4 estimado (210 × 297 mm, márgenes de 12 mm / 16 mm). Los saltos finales del PDF dependen de la configuración de impresión del navegador.',
+    'Extensión A4 estimada: 1 página',
+    'Extensión A4 estimada: {count} páginas',
+    'Página {page} · A4 (estimada)'],
 };
 const t = key => extra[get('locale').value][extraKeys.indexOf(key)] ?? messages[get('locale').value][keys.indexOf(key)];
 const maxChars = 60000;
@@ -311,6 +327,78 @@ function statusBanner(id, message = '', tone = 'info') {
   renderStatusBanner(get(id), message, tone);
 }
 
+const A4_PRINT_WIDTH_PX = (178 * 96) / 25.4;
+const A4_PRINT_HEIGHT_PX = (273 * 96) / 25.4;
+
+export function computeA4PageBreaks(blocks, pageHeightPx) {
+  if (!Array.isArray(blocks) || !blocks.length || !Number.isFinite(pageHeightPx) || pageHeightPx <= 0) {
+    return {pageCount: 0, breaks: []};
+  }
+  let page = 1;
+  let used = 0;
+  const breaks = [];
+  for (let index = 0; index < blocks.length; index++) {
+    const height = Math.max(0, Number(blocks[index]?.height) || 0);
+    const nextHeight = index + 1 < blocks.length ? Math.max(0, Number(blocks[index + 1]?.height) || 0) : 0;
+    const needed = blocks[index]?.keepWithNext && nextHeight > 0 ? height + nextHeight : height;
+    if (used > 0 && used + needed > pageHeightPx) {
+      page++;
+      breaks.push({index, page});
+      used = height;
+    } else {
+      used += height;
+    }
+  }
+  return {pageCount: page, breaks};
+}
+
+function clearA4Markers(sheet) {
+  if (!sheet) return;
+  delete sheet.dataset.a4FirstLabel;
+  for (const node of sheet.querySelectorAll('[data-a4-break-label]')) delete node.dataset.a4BreakLabel;
+}
+
+function updateA4Pagination() {
+  const sheet = get('ats-sheet');
+  const toggle = get('a4-preview-toggle');
+  const countNode = get('a4-page-count');
+  if (!sheet) return;
+  const enabled = toggle ? toggle.checked : true;
+  sheet.dataset.a4Preview = enabled ? 'true' : 'false';
+  clearA4Markers(sheet);
+  const nodes = [...sheet.querySelectorAll(':scope > header, :scope > section > h3, :scope > section > h4, :scope > section > p, :scope > section > ul > li')];
+  if (!nodes.length) {
+    if (countNode) countNode.textContent = '';
+    return;
+  }
+  const style = getComputedStyle(sheet);
+  const innerWidth = Math.max(1, sheet.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+  const scale = innerWidth < A4_PRINT_WIDTH_PX ? A4_PRINT_WIDTH_PX / innerWidth : 1;
+  const pageHeightPx = A4_PRINT_HEIGHT_PX * scale;
+  const blocks = nodes.map(node => {
+    const cs = getComputedStyle(node);
+    const marginY = (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    return {
+      height: node.getBoundingClientRect().height + marginY,
+      keepWithNext: /^H[2-4]$/u.test(node.tagName),
+    };
+  });
+  const {pageCount, breaks} = computeA4PageBreaks(blocks, pageHeightPx);
+  if (pageCount > 0) {
+    sheet.dataset.a4FirstLabel = t('a4PageLabel').replace('{page}', '1');
+    for (const item of breaks) {
+      nodes[item.index].dataset.a4BreakLabel = t('a4PageLabel').replace('{page}', String(item.page));
+    }
+    if (countNode) {
+      countNode.textContent = pageCount === 1
+        ? t('a4PagesOne')
+        : t('a4PagesMany').replace('{count}', String(pageCount));
+    }
+  } else if (countNode) {
+    countNode.textContent = '';
+  }
+}
+
 function clear() {
   revision++;
   request?.abort();
@@ -322,7 +410,9 @@ function clear() {
   get('review').checked = false;
   get('gemini-prompt-preview').value = '';
   get('draft').value = '';
+  clearA4Markers(get('ats-sheet'));
   get('ats-sheet').replaceChildren();
+  if (get('a4-page-count')) get('a4-page-count').textContent = '';
   get('review').disabled = true;
   get('tailor').disabled = true;
   statusBanner('diagnostic-panel');
@@ -339,6 +429,7 @@ function terms(text) {
 function preview() {
   get('draft').value = [contactVault, body.join('\n').trim()].filter(Boolean).join('\n\n') + '\n';
   renderAtsSheet(get('ats-sheet'), contactVault, body, get('locale').value);
+  updateA4Pagination();
 }
 
 const sheetLabels = {
@@ -550,12 +641,21 @@ function analyze() {
   get('gaps').textContent = report.gaps.join(', ') || t('none');
   statusBanner('diagnostic-panel', `${t('diagnostics')} — ${report.counts.join(' / ')}` +
     (report.hazard ? ` — ${t('hazard')}` : ''), report.hazard ? 'warning' : 'info');
-  preview();
   renderSessionKey();
   get('results').hidden = false;
+  preview();
 }
 
 get('analyze')?.addEventListener('click', analyze);
+get('a4-preview-toggle')?.addEventListener('change', updateA4Pagination);
+let resizeFrame = 0;
+if (standalone) window.addEventListener('resize', () => {
+  if (get('results').hidden || resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    updateA4Pagination();
+  });
+});
 get('ats-job')?.addEventListener('input', clear);
 get('resume-text')?.addEventListener('input', () => {
   extractContact();
@@ -679,6 +779,7 @@ function translate() {
   for (const element of document.querySelectorAll('[data-copy]')) element.textContent = t(element.dataset.copy);
   renderSessionKey();
   if (prompt) analyze();
+  else if (!get('results').hidden) updateA4Pagination();
 }
 get('locale')?.addEventListener('change', translate);
 if (standalone) translate();

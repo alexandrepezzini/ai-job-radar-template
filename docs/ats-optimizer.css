@@ -15,14 +15,37 @@ main textarea, #results { display: block; width: 100%; min-width: 0; box-sizing:
 .ats-sheet h4, .ats-sheet p, .ats-sheet ul { margin-block: .3em; max-width: none; }
 .ats-sheet p, .ats-sheet li { overflow-wrap: break-word; }
 .ats-sheet ul { padding-inline-start: 1.3em; }
+.a4-preview-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem;
+  margin-block: .5rem .75rem;
+}
+.a4-preview-bar .confirm { margin: 0; }
+.a4-preview-bar .hint { flex: 1 0 100%; margin: 0; }
+.a4-page-count { margin: 0; font-size: .9rem; font-weight: 600; }
+.a4-page-count:empty { display: none; }
+.ats-sheet[data-a4-preview="true"][data-a4-first-label]::before {
+  content: attr(data-a4-first-label);
+  display: block; margin-block-end: .75rem; padding: .2rem .55rem;
+  border: 1px solid #cbd5e1; border-radius: .2rem;
+  background: #f1f5f9; color: #334155; font-size: 8.5pt; font-weight: 600; letter-spacing: .02em;
+}
+.ats-sheet[data-a4-preview="true"] [data-a4-break-label]::before {
+  content: attr(data-a4-break-label);
+  display: block; margin-block: 1rem .65rem; padding: .25rem .55rem;
+  border-top: 2px dashed #64748b; border-bottom: 1px solid #cbd5e1;
+  background: #f1f5f9; color: #334155; font-size: 8.5pt; font-weight: 600;
+  text-transform: none; letter-spacing: .02em; text-align: center;
+}
+.ats-sheet[data-a4-preview="true"] li[data-a4-break-label]::before { margin-inline-start: -1.3em; }
 
-@page { margin: 12mm 16mm; }
+@page { size: A4; margin: 12mm 16mm; }
 @media print {
   body, body > header.nav-shell + main, main, #results {
     background: #fff; color: #111; margin: 0; padding: 0; max-width: none; max-inline-size: none; border: 0; box-shadow: none;
   }
   body > :not(main), main > :not(#results), #results > :not(.ats-sheet) { display: none !important; }
   .ats-sheet { border: 0; padding: 0; box-shadow: none; }
+  .ats-sheet::before, .ats-sheet [data-a4-break-label]::before { display: none !important; content: none !important; }
   .ats-sheet :is(h2, h3, h4) { break-after: avoid; }
   .ats-sheet li { break-inside: avoid; }
 }

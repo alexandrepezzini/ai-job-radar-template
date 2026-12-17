@@ -13,6 +13,13 @@ class ATSOptimizerTests(unittest.TestCase):
         self.assertIn("await requestGemini(", ats)
         self.assertNotIn("generativelanguage.googleapis.com", ats)
         self.assertIn("font-variant-ligatures: none", (docs / "ats-optimizer.css").read_text())
+        self.assertIn("size: A4;", (docs / "ats-optimizer.css").read_text())
+        self.assertIn('id="a4-preview-toggle" checked', (docs / "ats-optimizer.html").read_text())
+        import wizard_i18n
+
+        for locale in ("en-US", "pt-BR", "es-MX"):
+            for key in ("ats_a4_preview", "ats_a4_help", "ats_a4_pages_one", "ats_a4_pages_many", "ats_a4_page_label"):
+                self.assertTrue(wizard_i18n.WIZARD_UI_STRINGS[locale].get(key), f"Missing {locale}.{key}")
 
     def test_guide_navigation_and_single_studio_key(self) -> None:
         from bs4 import BeautifulSoup

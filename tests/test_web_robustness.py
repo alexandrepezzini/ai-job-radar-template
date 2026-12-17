@@ -22,7 +22,7 @@ class WebRobustnessTests(unittest.TestCase):
 import assert from 'node:assert/strict';
 import {geminiMessage, requestGemini} from './docs/profile-gemini.mjs';
 import {
-  analyzeResumeForAts, atsEvidenceIndices, buildAtsPrompt, isPaginationLine,
+  analyzeResumeForAts, atsEvidenceIndices, buildAtsPrompt, computeA4PageBreaks, isPaginationLine,
   parseAtsTailoredResponse, stripPaginationLines,
 } from './docs/ats-optimizer.mjs';
 import {clearAllSessionKeys, clearSessionKey, getSessionKey, setSessionKey} from './docs/session-keys.mjs';
@@ -97,6 +97,20 @@ assert.equal(isPaginationLine('Page 2 of 5'), true);
 assert.equal(isPaginationLine('Página 3 de 5'), true);
 assert.equal(isPaginationLine('Synthetic page 01'), false);
 assert.equal(stripPaginationLines('A\nPage 1 of 3\nB\n- 2 -\nC'), 'A\nB\nC');
+assert.deepEqual(computeA4PageBreaks([], 1000), {pageCount: 0, breaks: []});
+assert.deepEqual(
+  computeA4PageBreaks([{height: 300, keepWithNext: false}, {height: 400, keepWithNext: false}], 1000),
+  {pageCount: 1, breaks: []},
+);
+assert.deepEqual(
+  computeA4PageBreaks([
+    {height: 960, keepWithNext: false},
+    {height: 30, keepWithNext: true},
+    {height: 40, keepWithNext: false},
+    {height: 200, keepWithNext: false},
+  ], 1000),
+  {pageCount: 2, breaks: [{index: 1, page: 2}]},
+);
 const parsedTailor = parseAtsTailoredResponse(
   {tailored_resume: '```markdown\n## Experience\nPage 2 of 3\n- Led 5 engineers with 40% gain\n```', missing_gaps: []},
   'Experience\n- Led 5 engineers',

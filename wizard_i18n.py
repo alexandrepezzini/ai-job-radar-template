@@ -572,6 +572,34 @@ for _key, _values in {
                     "Não foi possível remover os dados com segurança. O Gemini está bloqueado.",
                     "No se pudieron eliminar los datos de forma segura. Gemini está bloqueado."),
     "ats_print": ("Print / Save as PDF", "Imprimir / Salvar como PDF", "Imprimir / Guardar como PDF"),
+    "ats_a4_preview": (
+        "Show A4 page breaks (estimated)",
+        "Mostrar quebras de página A4 (estimadas)",
+        "Mostrar saltos de página A4 (estimados)",
+    ),
+    "ats_a4_help": (
+        "Estimated A4 layout (210 × 297 mm, 12 mm / 16 mm margins). "
+        "Final PDF breaks depend on your browser’s print settings.",
+        "Layout A4 estimado (210 × 297 mm, margens de 12 mm / 16 mm). "
+        "As quebras finais do PDF dependem das configurações de impressão do navegador.",
+        "Diseño A4 estimado (210 × 297 mm, márgenes de 12 mm / 16 mm). "
+        "Los saltos finales del PDF dependen de la configuración de impresión del navegador.",
+    ),
+    "ats_a4_pages_one": (
+        "Estimated A4 length: 1 page",
+        "Extensão A4 estimada: 1 página",
+        "Extensión A4 estimada: 1 página",
+    ),
+    "ats_a4_pages_many": (
+        "Estimated A4 length: {count} pages",
+        "Extensão A4 estimada: {count} páginas",
+        "Extensión A4 estimada: {count} páginas",
+    ),
+    "ats_a4_page_label": (
+        "Page {page} · A4 (estimated)",
+        "Página {page} · A4 (estimada)",
+        "Página {page} · A4 (estimada)",
+    ),
     "session_key_gemini": (
         "Gemini API key is saved for this tab until you clear it or close the tab.",
         "A chave de API do Gemini está salva nesta aba até você limpá-la ou fechar a aba.",

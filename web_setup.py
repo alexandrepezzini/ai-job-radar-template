@@ -373,6 +373,7 @@ function setLang(locale){
   if(operation)operation.button.textContent=d[operation.label];
   if(currentStatus)statusBox.textContent=currentStatus.text||d[currentStatus.key];
   renderError();
+  if(typeof updateAtsA4Pagination==='function'&&!byId('ats-result').hidden)updateAtsA4Pagination();
 }
 function updateScheduleLabels(locale){
   const byFreq=SCHEDULE_LABELS[locale][byId('utc_offset').value];
@@ -813,7 +814,48 @@ function clearAts(){
   byId('ats-feedback').dataset.tone='info';
   byId('ats-feedback').querySelector('[role=status]').textContent='';
   byId('ats-feedback').querySelector('[role=alert]').textContent='';
+  clearAtsA4Markers();
   byId('ats-sheet').replaceChildren();
+  byId('ats-a4-count').textContent='';
+}
+const A4_PRINT_W_PX=(178*96)/25.4;
+const A4_PRINT_H_PX=(273*96)/25.4;
+function clearAtsA4Markers(){
+  const sheet=byId('ats-sheet');
+  delete sheet.dataset.a4FirstLabel;
+  for(const node of sheet.querySelectorAll('[data-a4-break-label]'))delete node.dataset.a4BreakLabel;
+}
+function updateAtsA4Pagination(){
+  const sheet=byId('ats-sheet');
+  const toggle=byId('ats-a4-toggle');
+  const countNode=byId('ats-a4-count');
+  const enabled=toggle?toggle.checked:true;
+  sheet.dataset.a4Preview=enabled?'true':'false';
+  clearAtsA4Markers();
+  const nodes=[...sheet.querySelectorAll(':scope > header, :scope > section > h3, :scope > section > h4, :scope > section > p, :scope > section > ul > li, :scope > h3, :scope > h4, :scope > p, :scope > ul > li')];
+  if(!nodes.length){countNode.textContent='';return;}
+  const csSheet=getComputedStyle(sheet);
+  const innerW=Math.max(1,sheet.clientWidth-parseFloat(csSheet.paddingLeft)-parseFloat(csSheet.paddingRight));
+  const scale=innerW<A4_PRINT_W_PX?A4_PRINT_W_PX/innerW:1;
+  const pageH=A4_PRINT_H_PX*scale;
+  let page=1,used=0;
+  const breaks=[];
+  const heights=nodes.map(n=>{
+    const cs=getComputedStyle(n);
+    return n.getBoundingClientRect().height+(parseFloat(cs.marginTop)||0)+(parseFloat(cs.marginBottom)||0);
+  });
+  for(let i=0;i<nodes.length;i++){
+    const h=heights[i];
+    const keep=/^H[2-4]$/u.test(nodes[i].tagName)&&i+1<nodes.length;
+    const needed=keep?h+heights[i+1]:h;
+    if(used>0&&used+needed>pageH){page++;breaks.push({index:i,page});used=h;}
+    else used+=h;
+  }
+  sheet.dataset.a4FirstLabel=format('ats_a4_page_label',{page:1});
+  for(const item of breaks){
+    nodes[item.index].dataset.a4BreakLabel=format('ats_a4_page_label',{page:item.page});
+  }
+  countNode.textContent=page===1?t('ats_a4_pages_one'):format('ats_a4_pages_many',{count:page});
 }
 function atsFeedback(tone,message){
   const banner=byId('ats-feedback');
@@ -935,6 +977,7 @@ async function runAts(tailor){
     byId('ats-status').textContent=t('ats_counts')+' — '+result.counts.join(' / ')+
       (result.hazards?' — '+t('ats_hazard'):'');
     byId('ats-result').hidden=false;
+    updateAtsA4Pagination();
   }catch{
     if(revision===atsRevision)atsFeedback('error',t('request_failed'));
   }finally{
@@ -943,6 +986,12 @@ async function runAts(tailor){
 }
 for(const id of ['ats-job','ats-contact'])byId(id).addEventListener('input',clearAts);
 byId('ats-resume').addEventListener('input',updateAtsContact);
+byId('ats-a4-toggle').addEventListener('change',updateAtsA4Pagination);
+let atsResizeFrame=0;
+window.addEventListener('resize',()=>{
+  if(byId('ats-result').hidden||atsResizeFrame)return;
+  atsResizeFrame=requestAnimationFrame(()=>{atsResizeFrame=0;updateAtsA4Pagination();});
+});
 byId('ats-print').addEventListener('click',()=>{
   document.body.classList.add('ats-printing');
   const article=byId('ats-sheet').cloneNode(true);
@@ -1214,13 +1263,26 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 #ats-feedback:has([role=status]:empty):has([role=alert]:empty){{display:none}}
 .session-bar{{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-block:8px;padding:8px 12px;border-radius:var(--radius-control);background:var(--trust);border:1px solid var(--edge)}}
 .session-bar .hint{{flex:1 1 12rem;margin:0;color:var(--ink)}}
+.a4-preview-bar{{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-block:8px 10px}}
+.a4-preview-bar .check{{margin:0}}
+.a4-preview-bar .hint{{flex:1 0 100%;margin:0}}
+.a4-page-count{{margin:0;font-size:.9rem;font-weight:600}}
+.a4-page-count:empty{{display:none}}
+.ats-sheet{{width:100%;max-width:210mm;margin-inline:auto;padding:clamp(.8rem,4vw,16mm);border:1px solid var(--edge);border-radius:.25rem;background:#fff;color:#111;font:10pt/1.35 Arial,sans-serif;font-variant-ligatures:none;overflow-wrap:anywhere}}
+.ats-sheet :is(h2,h3,h4,p,li){{color:#111}}
 .ats-sheet h3{{border-bottom:1px solid currentColor;text-transform:uppercase}}
+.ats-sheet[data-a4-preview="true"][data-a4-first-label]::before{{content:attr(data-a4-first-label);display:block;margin-block-end:.75rem;padding:.2rem .55rem;border:1px solid #cbd5e1;border-radius:.2rem;background:#f1f5f9;color:#334155;font-size:8.5pt;font-weight:600;letter-spacing:.02em}}
+.ats-sheet[data-a4-preview="true"] [data-a4-break-label]::before{{content:attr(data-a4-break-label);display:block;margin-block:1rem .65rem;padding:.25rem .55rem;border-top:2px dashed #64748b;border-bottom:1px solid #cbd5e1;background:#f1f5f9;color:#334155;font-size:8.5pt;font-weight:600;text-transform:none;letter-spacing:.02em;text-align:center}}
+.ats-sheet[data-a4-preview="true"] li[data-a4-break-label]::before{{margin-inline-start:-1.3em}}
 #ats-print-sheet{{display:none}}
+@page {{size:A4;margin:12mm 16mm}}
 @media print {{
   body.ats-printing > :not(#ats-print-sheet){{display:none!important}}
-  body.ats-printing #ats-print-sheet{{display:block;margin:12mm 16mm;color:#111;background:#fff;font:10pt/1.35 Arial,sans-serif}}
+  body.ats-printing #ats-print-sheet{{display:block;margin:0;padding:0;border:0;color:#111;background:#fff;font:10pt/1.35 Arial,sans-serif}}
   #ats-print-sheet{{font-variant-ligatures:none}}
-  #ats-print-sheet :is(h2,h3){{break-after:avoid}}
+  #ats-print-sheet::before,#ats-print-sheet [data-a4-break-label]::before{{display:none!important;content:none!important}}
+  #ats-print-sheet :is(h2,h3,h4){{break-after:avoid}}
+  #ats-print-sheet li{{break-inside:avoid}}
 }}
 </style></head>
 <body><main><header class="hero"><div class="hero-tools">
@@ -1297,7 +1359,12 @@ footer a{{display:inline-flex;min-inline-size:24px;min-block-size:24px;align-ite
 </div>
 <p><button type="button" id="ats-tailor" {copy_attrs('ats_tailor')}></button></p>
 <div id="ats-feedback" class="status-banner" data-tone="info"><span role="status"></span><span role="alert"></span></div>
-<article id="ats-sheet" class="ats-sheet"></article>
+<div class="a4-preview-bar" id="ats-a4-bar">
+  <label class="check"><input id="ats-a4-toggle" type="checkbox" checked aria-describedby="ats-a4-help"><span {copy_attrs('ats_a4_preview')}</span></label>
+  <p class="a4-page-count" id="ats-a4-count" role="status" aria-live="polite"></p>
+  <p class="hint" id="ats-a4-help" {copy_attrs('ats_a4_help')}</p>
+</div>
+<article id="ats-sheet" class="ats-sheet" data-a4-preview="true"></article>
 <p><button type="button" id="ats-print" {copy_attrs('ats_print')}></button></p>
 <p><button type="button" id="ats-download" {copy_attrs('ats_download')}></button></p>
 </div><p id="ats-status" role="status"></p></details>
