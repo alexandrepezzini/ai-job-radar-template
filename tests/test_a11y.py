@@ -985,6 +985,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             "/profile-data.mjs": "text/javascript",
             "/profile-suggestions.mjs": "text/javascript",
             "/pdf-extract.mjs": "text/javascript",
+            "/session-keys.mjs": "text/javascript",
         }
 
         def serve(route: Route) -> None:
@@ -1011,8 +1012,9 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                     });
                     return new Response(JSON.stringify({
                         candidates: [{finishReason: 'STOP', content: {parts: [{text: JSON.stringify({
-                            summary: [], skills: [], experience: [4], education: [],
-                            certifications: [], missing_gaps: []
+                            tailored_resume: 'Experience\\n- Delivered Python automation for cloud reliability' +
+                                '\\n- Used SQL\\n- Supported a fixture.',
+                            missing_gaps: []
                         })}]}}]
                     }));
                 };
@@ -1024,20 +1026,24 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                 "name": "fixture.txt", "mimeType": "text/plain",
                 "buffer": (
                     b"Contact\nFixture Candidate\nfixture@example.invalid\n(LinkedIn)\nTop Skills\n"
+                    b"Page 1 of 5\n"
                     b"Summary\nSenior engineer with 11+ years of hands-\n"
                     b"on experience specializing in high-severity incident management,\n"
                     b"cloud troubleshooting, observability, and cyber defense. Throughout\n"
                     b"a career in enterprise cloud reliability, delivered measurable uptime.\n"
+                    b"page 2 of 5\n"
                     b"Certifications\nSpring Boot 3: best practices\nand REST API security\n"
                     b"CCNA: Introduction to Networks\nBlockchain Advanced\n"
                     b"Experience\n- Used Python\n"
                 ),
             })
+            expect(page.locator("#resume-text")).not_to_contain_text("Page 1 of 5")
+            expect(page.locator("#resume-text")).not_to_contain_text("page 2 of 5")
             expect(page.locator("#contact")).to_have_value("Fixture Candidate\nfixture@example.invalid")
             page.locator("#analyze").click()
             sheet = page.locator(".ats-sheet")
             expect(sheet.get_by_role("heading", name="Fixture Candidate")).to_be_visible()
-            for artifact in ("Contact", "(LinkedIn)", "Top Skills"):
+            for artifact in ("Contact", "(LinkedIn)", "Top Skills", "Page 1 of 5", "page 2 of 5"):
                 expect(sheet).not_to_contain_text(artifact)
             summary_paragraphs = sheet.locator("section:has(h3:text-is('Summary')) p")
             expect(summary_paragraphs).to_have_count(1)
@@ -1060,7 +1066,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             self.assertGreaterEqual(summary_fill, 0.85)
             page.set_viewport_size({"width": 375, "height": 812})
             page.locator("#resume-text").fill(
-                "Sample Person\nsample@example.com\nExperience\n- Used SQL\n- Used Python\n"
+                "Sample Person\nsample@example.com\nPage 1 of 2\nExperience\n- Used SQL\n- Used Python\n"
                 "- SAMPLE\nPERSON supported a fixture.\n"
             )
             contact = page.locator("#contact")
@@ -1071,7 +1077,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                 "Sample Person\nsample@example.com\n\nExperience\n- Used SQL\n- Used Python\n"
                 "- SAMPLE\nPERSON supported a fixture.\n"
             )
-            for value in ("sample", "person", "sample@example.com"):
+            for value in ("sample", "person", "sample@example.com", "page 1 of 2"):
                 self.assertNotIn(value, page.locator("#gemini-prompt-preview").input_value().lower())
             article = page.locator("article.ats-sheet")
             expect(article.get_by_role("heading", name="Sample Person")).to_be_visible()
@@ -1085,6 +1091,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             self.assertEqual(page.locator("img").count(), 0)
             exact_prompt = page.locator("#gemini-prompt-preview").input_value()
             page.locator("#key").fill("synthetic")
+            expect(page.locator("#gemini-session")).to_be_visible()
             expect(page.locator("#tailor")).to_be_disabled()
             page.locator("#tailor").dispatch_event("click")
             self.assertEqual(page.evaluate("globalThis.geminiRequests.length"), 0)
@@ -1110,9 +1117,13 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             page.evaluate("globalThis.finishTailor()")
             expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "success")
             expect(page.locator("#draft")).to_have_value(
-                "Sample Person\nsample@example.com\n\nExperience\n- Used Python\n- Used SQL\n"
-                "- SAMPLE\nPERSON supported a fixture.\n"
+                "Sample Person\nsample@example.com\n\nExperience\n"
+                "- Delivered Python automation for cloud reliability\n- Used SQL\n- Supported a fixture.\n"
             )
+            expect(article).to_contain_text("Delivered Python automation for cloud reliability")
+            expect(page.locator("#key")).to_have_value("")
+            expect(page.locator("#gemini-session")).to_be_visible()
+            self.assertEqual(page.evaluate("localStorage.length"), 0)
             sent = page.evaluate("JSON.parse(globalThis.geminiRequests[0].body).contents[0].parts[0].text")
             self.assertEqual(sent, exact_prompt)
             for value in ("sample", "person", "sample@example.com"):
@@ -1125,11 +1136,31 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             self.assertEqual(len(pdf.pages), 1)
             printed = pdf.pages[0].extract_text()
             self.assertIn("sample@example.com", printed)
-            self.assertIn("supported a fixture.", printed)
+            self.assertIn("Delivered Python automation", printed)
             self.assertNotIn("Tailor with Gemini", printed)
+            self.assertNotIn("A4 (estimated)", printed)
             page.emulate_media(media="screen")
+            # Verify default-on A4 pagination preview and multi-page break indicators without leaking textContent.
+            page.set_viewport_size({"width": 1280, "height": 812})
+            expect(page.locator("#a4-preview-toggle")).to_be_checked()
+            expect(article).to_have_attribute("data-a4-preview", "true")
+            expect(page.locator("#a4-page-count")).to_contain_text("1 page")
+            long_resume = "Sample Person\nsample@example.com\nExperience\n" + "\n".join(
+                f"- Delivered enterprise cloud reliability milestone {i} across multi-region clusters with 99.9% SLA."
+                for i in range(1, 55)
+            )
+            page.locator("#resume-text").fill(long_resume)
+            page.locator("#analyze").click()
+            expect(page.locator("#a4-page-count")).to_contain_text("pages")
+            self.assertGreaterEqual(article.locator("[data-a4-break-label]").count(), 1)
+            expect(article).not_to_contain_text("Page 2")
+            page.locator("#a4-preview-toggle").uncheck()
+            expect(article).to_have_attribute("data-a4-preview", "false")
+            page.locator("#a4-preview-toggle").check()
+            expect(article).to_have_attribute("data-a4-preview", "true")
+            page.set_viewport_size({"width": 375, "height": 812})
+            # Reuse the session-stored Gemini key without re-entering #key.
             page.evaluate("globalThis.failTailor = true")
-            page.locator("#key").fill("synthetic")
             page.locator("#review").check()
             page.locator("#tailor").click()
             expect(page.locator("#tailor-status")).to_have_attribute("data-tone", "error")
@@ -1138,6 +1169,9 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                 page.locator("#tailor-status [role=alert]").evaluate("node => node.getBoundingClientRect().width"),
                 200,
             )
+            page.locator("#clear-gemini-key").click()
+            expect(page.locator("#gemini-session")).to_be_hidden()
+            self.assertIsNone(page.evaluate("sessionStorage.getItem('ai-job-radar:session-key:gemini')"))
             page.evaluate(AXE_PATH.read_text())
             for locale in ("en-US", "pt-BR", "es-MX"):
                 page.locator("#locale").select_option(locale)
@@ -1177,6 +1211,13 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                 expect(page.locator("#ats-gaps")).to_have_text("kubernetes")
                 expect(page.locator("#ats-sheet h2")).to_have_text("Sample Person")
                 expect(page.locator("#ats-sheet ul li")).to_have_text("Used Python")
+                expect(page.locator("#ats-a4-toggle")).to_be_checked()
+                expect(page.locator("#ats-sheet")).to_have_attribute("data-a4-preview", "true")
+                expect(page.locator("#ats-a4-count")).to_contain_text("1 page")
+                page.locator("#ats-a4-toggle").uncheck()
+                expect(page.locator("#ats-sheet")).to_have_attribute("data-a4-preview", "false")
+                page.locator("#ats-a4-toggle").check()
+                expect(page.locator("#ats-sheet")).to_have_attribute("data-a4-preview", "true")
                 self.assertNotIn("sample@example.invalid", page.locator("#ats-prompt").input_value())
                 page.evaluate(AXE_PATH.read_text())
                 for locale in ("en-US", "pt-BR", "es-MX"):

@@ -379,8 +379,8 @@ class BrowserExportTests(unittest.TestCase):
         self.assertEqual(
             {tag.parent.get('id') for tag in page.select('.status-banner > [role=status]') if tag.parent},
             {'status', 'parsed-repository', 'verified-destination', 'token-copy-status', 'session-token-status',
-             'gemini-session-status', 'gemini-status', 'gemini-action-status', 'ats-status', 'publication-status',
-             'scan-progress'},
+             'notify-session-status', 'gemini-session-status', 'gemini-status', 'gemini-action-status',
+             'ats-status', 'publication-status', 'scan-progress'},
         )
         self.assertIsNotNone(page.select_one('#profile-step #ats-status > [role="status"]'))
         self.assertIsNotNone(page.select_one('#scan-step #scan-progress > [role="status"]'))

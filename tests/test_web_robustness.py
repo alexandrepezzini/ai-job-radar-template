@@ -21,7 +21,11 @@ class WebRobustnessTests(unittest.TestCase):
         script = r"""
 import assert from 'node:assert/strict';
 import {geminiMessage, requestGemini} from './docs/profile-gemini.mjs';
-import {analyzeResumeForAts, atsEvidenceIndices, buildAtsPrompt} from './docs/ats-optimizer.mjs';
+import {
+  analyzeResumeForAts, atsEvidenceIndices, buildAtsPrompt, computeA4PageBreaks, isPaginationLine,
+  parseAtsTailoredResponse, stripPaginationLines,
+} from './docs/ats-optimizer.mjs';
+import {clearAllSessionKeys, clearSessionKey, getSessionKey, setSessionKey} from './docs/session-keys.mjs';
 const send = () => requestGemini({key: 'fixture', contents: [{role: 'user', parts: [{text: 'fixture'}]}]});
 let calls = [];
 const response = data => Response.json({candidates: [{
@@ -85,8 +89,48 @@ assert.deepEqual(atsEvidenceIndices({summary: [0], experience: [2, 5, 99]}, 5), 
 assert.equal(atsEvidenceIndices({summary: [99]}, 5), null);
 assert.equal(atsEvidenceIndices({summary: [0], missing_gaps: [1]}, 5), null);
 assert.equal(atsEvidenceIndices({summary: [0], unknown_section: [1]}, 5), null);
-const numberedPrompt = buildAtsPrompt(analyzeResumeForAts('Experience\n- Used Python\n', 'Python'));
-assert.match(numberedPrompt, /0: Experience\n1: - Used Python/);
+const atsPrompt = buildAtsPrompt(analyzeResumeForAts('Experience\nPage 1 of 5\n- Used Python\n', 'Python'));
+assert.match(atsPrompt, /tailored_resume/);
+assert.match(atsPrompt, /Experience\n- Used Python/);
+assert.doesNotMatch(atsPrompt, /Page 1 of 5/);
+assert.equal(isPaginationLine('Page 2 of 5'), true);
+assert.equal(isPaginationLine('Página 3 de 5'), true);
+assert.equal(isPaginationLine('Synthetic page 01'), false);
+assert.equal(stripPaginationLines('A\nPage 1 of 3\nB\n- 2 -\nC'), 'A\nB\nC');
+assert.deepEqual(computeA4PageBreaks([], 1000), {pageCount: 0, breaks: []});
+assert.deepEqual(
+  computeA4PageBreaks([{height: 300, keepWithNext: false}, {height: 400, keepWithNext: false}], 1000),
+  {pageCount: 1, breaks: []},
+);
+assert.deepEqual(
+  computeA4PageBreaks([
+    {height: 960, keepWithNext: false},
+    {height: 30, keepWithNext: true},
+    {height: 40, keepWithNext: false},
+    {height: 200, keepWithNext: false},
+  ], 1000),
+  {pageCount: 2, breaks: [{index: 1, page: 2}]},
+);
+const parsedTailor = parseAtsTailoredResponse(
+  {tailored_resume: '```markdown\n## Experience\nPage 2 of 3\n- Led 5 engineers with 40% gain\n```', missing_gaps: []},
+  'Experience\n- Led 5 engineers',
+  'fixture-secret-key',
+);
+assert.ok(parsedTailor);
+assert.doesNotMatch(parsedTailor.text, /Page 2 of 3/);
+assert.deepEqual(parsedTailor.unverifiedNumbers, ['40%']);
+assert.equal(
+  parseAtsTailoredResponse({tailored_resume: 'fixture-secret-key', missing_gaps: []}, '', 'fixture-secret-key'),
+  null,
+);
+assert.equal(parseAtsTailoredResponse({tailored_resume: 'ok', missing_gaps: ['K8s']}, '', ''), null);
+assert.equal(setSessionKey('gemini', 'fixture-gemini-key'), true);
+assert.equal(getSessionKey('gemini'), 'fixture-gemini-key');
+clearSessionKey('gemini');
+assert.equal(getSessionKey('gemini'), '');
+assert.equal(setSessionKey('github', 'ghp_fixturetoken12345'), true);
+clearAllSessionKeys();
+assert.equal(getSessionKey('github'), '');
 const multiRole = [
   'Sample Person | sample@example.invalid | linkedin.com/in/sample',
   'Work Experience',

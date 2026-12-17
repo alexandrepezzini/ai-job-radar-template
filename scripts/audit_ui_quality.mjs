@@ -24,6 +24,7 @@ const paths = [
   'index.html', 'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
   'ats-optimizer.html', 'ats-optimizer.mjs', 'ats-optimizer.css', 'favicon.svg',
   'status-banner.css', 'status-banner.mjs', 'nav-shell.css', 'nav-shell.mjs', 'feedback-modal.mjs', 'feedback-config.mjs',
+  'session-keys.mjs',
   'profile.mjs', 'profile-data.mjs', 'profile-gemini.mjs', 'profile-publication.mjs', 'profile-suggestions.mjs',
   'github-provisioning.mjs', 'github-publication.mjs', 'github-scan-tracking.mjs', 'seal-secret.mjs',
   'pdf-extract.mjs', 'pdf-extract-worker.mjs',

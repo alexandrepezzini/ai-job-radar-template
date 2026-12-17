@@ -3,6 +3,7 @@ import { extractPdf } from './pdf-extract.mjs';
 import { makeProfile, prepareReviewText, readConnectionsFile, redactionMarkers } from './profile-data.mjs';
 import { setupPublication } from './profile-publication.mjs';
 import { setupGemini } from './profile-gemini.mjs';
+import { clearAllSessionKeys, clearSessionKey, getSessionKey, setSessionKey } from './session-keys.mjs';
 import {
   buildLinkedInSearch,
   newRoleTitles,
@@ -739,14 +740,14 @@ for (const id of ['review', 'titles', 'region', 'skills', 'schedule', 'utc-offse
   if (id === 'review') renderReview();
   resetReview();
 });
-// Tab-only credential state. No storage, URL, event payload or rendered value carries a key.
-let geminiKey = '';
+// Same-tab session credential state via sessionStorage (never localStorage or URLs).
 const geminiSession = {
-  get: () => geminiKey,
+  get: () => getSessionKey('gemini'),
   set(value) {
-    geminiKey = value.trim();
-    if (geminiKey.length > 512 || /\s/u.test(geminiKey)) geminiKey = '';
-    get('gemini-session').hidden = !geminiKey;
+    const cleaned = typeof value === 'string' ? value.trim() : '';
+    if (cleaned) setSessionKey('gemini', cleaned);
+    else clearSessionKey('gemini');
+    get('gemini-session').hidden = !getSessionKey('gemini');
     publication.resetGeminiOptIn();
   },
 };
@@ -768,8 +769,13 @@ function clearGemini() {
   gemini.reset();
 }
 function clearSession() {
+  clearAllSessionKeys();
   clearGemini();
   publication.clearSession();
+}
+function clearVolatile() {
+  gemini.reset();
+  publication.reset();
 }
 get('clear-gemini-key').addEventListener('click', () => {
   clearGemini();
@@ -782,11 +788,12 @@ for (const id of ['clear-session-tokens', 'clear-secrets-session', 'clear-scan-s
     if (id !== 'clear-session-tokens') get('github-token').focus();
   });
 }
-window.addEventListener('pagehide', clearSession);
-window.addEventListener('beforeunload', clearSession);
+window.addEventListener('pagehide', clearVolatile);
+window.addEventListener('beforeunload', clearVolatile);
 get('confirmed').addEventListener('change', () => { publication.reset(); updateButtons(); });
 get('extract').addEventListener('click', extract);
 get('download-profile').addEventListener('click', () => download('profile'));
 get('download-resume').addEventListener('click', () => download('markdown'));
+get('gemini-session').hidden = !getSessionKey('gemini');
 render();
 updateButtons();

@@ -295,13 +295,17 @@
 <label for="gmail-app-password" data-t="gmailPassword">Gmail app password</label>
 <input id="gmail-app-password" type="password" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="gmail-credential-help">
 </fieldset>
+<div id="notify-session" hidden>
+<div id="notify-session-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+<button id="clear-notify-credentials" type="button" data-t="clearNotifyCredentials">Clear notification credentials</button>
+</div>
 <p id="secrets-token-help" data-t="secretsTokenHelp">Use a short-lived token scoped to this private repository with Metadata: Read and Contents: Read. Grant Contents: Read and write to change the channel, and Secrets: Read and write to save credentials.</p>
 <div id="secrets-token-entry">
 <label for="secrets-github-token" data-t="githubToken">Fine-grained GitHub token</label>
 <input id="secrets-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="secrets-token-help">
 </div>
 <div id="secrets-token-session" hidden>
-<p data-t="githubSessionActive">Using active session GitHub token (in memory only)</p>
+<p data-t="githubSessionActive">Using active session GitHub token (this tab only)</p>
 <button id="change-secrets-token" type="button" aria-controls="secrets-token-entry" aria-expanded="false" data-t="changeToken">Change token</button>
 <button id="clear-secrets-session" type="button" data-t="clearSessionTokens">Clear session tokens</button>
 </div>
@@ -331,7 +335,7 @@
 <input id="scan-github-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="scan-token-help">
 </div>
 <div id="scan-token-session" hidden>
-<p data-t="githubSessionActive">Using active session GitHub token (in memory only)</p>
+<p data-t="githubSessionActive">Using active session GitHub token (this tab only)</p>
 <button id="change-scan-token" type="button" aria-controls="scan-token-entry" aria-expanded="false" data-t="changeToken">Change token</button>
 <button id="clear-scan-session" type="button" data-t="clearSessionTokens">Clear session tokens</button>
 </div>

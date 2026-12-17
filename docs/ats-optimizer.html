@@ -75,13 +75,25 @@
 <textarea id="gemini-prompt-preview" readonly rows="8"></textarea>
 <label class="confirm"><input type="checkbox" id="review"> <span data-copy="review">I reviewed the prompt and consent to sending it to Gemini.</span></label>
 <label for="key" data-copy="key">Gemini API key</label>
-<input id="key" type="password" autocomplete="off">
+<p class="hint" id="key-help" data-copy="keyHelp">Stays in this tab’s session storage so you can reuse it across pages until you click Clear or close the tab.</p>
+<input id="key" type="password" autocomplete="off" aria-describedby="key-help">
+<div id="gemini-session" class="session-key-bar" hidden>
+  <div id="gemini-session-status" class="status-banner" data-tone="">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span>
+  </div>
+  <button type="button" class="secondary" id="clear-gemini-key" data-copy="clearKey">Clear Gemini key</button>
+</div>
 <p><button type="button" id="tailor" data-copy="tailor">Tailor with Gemini</button></p>
 <div id="tailor-status" class="status-banner" data-tone="">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span>
 </div>
 <h2 id="ats-export-title" data-copy="draft">Export preview</h2>
-<article class="ats-sheet" id="ats-sheet"></article>
+<div class="a4-preview-bar" id="a4-preview-bar">
+  <label class="confirm"><input type="checkbox" id="a4-preview-toggle" checked aria-describedby="a4-preview-help"> <span data-copy="a4Preview">Show A4 page breaks (estimated)</span></label>
+  <p class="a4-page-count" id="a4-page-count" role="status" aria-live="polite"></p>
+  <p class="hint" id="a4-preview-help" data-copy="a4Help">Estimated A4 layout (210 × 297 mm, 12 mm / 16 mm margins). Final PDF breaks depend on your browser’s print settings.</p>
+</div>
+<article class="ats-sheet" id="ats-sheet" data-a4-preview="true"></article>
 <textarea id="draft" hidden readonly aria-labelledby="ats-export-title"></textarea>
 <p><button type="button" id="download" data-copy="download">Download Markdown</button></p>
 <p><button type="button" id="print" data-copy="print">Print / Save as PDF</button></p>

@@ -557,11 +557,72 @@ for _key, _values in {
                          "Los datos de contacto quedan en la sesión local y se eliminan de los mensajes de Gemini."),
     "ats_progress": ("Tailoring résumé with Gemini…", "Adaptando o currículo com o Gemini…",
                      "Adaptando el currículum con Gemini…"),
-    "ats_success": ("Tailoring complete.", "Adaptação concluída.", "Adaptación completa."),
+    "ats_success": ("Tailoring complete. Export preview updated.",
+                    "Adaptação concluída. Prévia da exportação atualizada.",
+                    "Adaptación completa. Vista previa de exportación actualizada."),
+    "ats_success_verify": (
+        "Tailoring complete. Export preview updated. "
+        "Verify numbers not found in your source résumé: {numbers}",
+        "Adaptação concluída. Prévia da exportação atualizada. "
+        "Confira os números que não constavam no currículo original: {numbers}",
+        "Adaptación completa. Vista previa de exportación actualizada. "
+        "Verifica los números que no estaban en tu currículum original: {numbers}",
+    ),
     "ats_blocked": ("Contact details could not be safely removed. Gemini is blocked.",
                     "Não foi possível remover os dados com segurança. O Gemini está bloqueado.",
                     "No se pudieron eliminar los datos de forma segura. Gemini está bloqueado."),
     "ats_print": ("Print / Save as PDF", "Imprimir / Salvar como PDF", "Imprimir / Guardar como PDF"),
+    "ats_a4_preview": (
+        "Show A4 page breaks (estimated)",
+        "Mostrar quebras de página A4 (estimadas)",
+        "Mostrar saltos de página A4 (estimados)",
+    ),
+    "ats_a4_help": (
+        "Estimated A4 layout (210 × 297 mm, 12 mm / 16 mm margins). "
+        "Final PDF breaks depend on your browser’s print settings.",
+        "Layout A4 estimado (210 × 297 mm, margens de 12 mm / 16 mm). "
+        "As quebras finais do PDF dependem das configurações de impressão do navegador.",
+        "Diseño A4 estimado (210 × 297 mm, márgenes de 12 mm / 16 mm). "
+        "Los saltos finales del PDF dependen de la configuración de impresión del navegador.",
+    ),
+    "ats_a4_pages_one": (
+        "Estimated A4 length: 1 page",
+        "Extensão A4 estimada: 1 página",
+        "Extensión A4 estimada: 1 página",
+    ),
+    "ats_a4_pages_many": (
+        "Estimated A4 length: {count} pages",
+        "Extensão A4 estimada: {count} páginas",
+        "Extensión A4 estimada: {count} páginas",
+    ),
+    "ats_a4_page_label": (
+        "Page {page} · A4 (estimated)",
+        "Página {page} · A4 (estimada)",
+        "Página {page} · A4 (estimada)",
+    ),
+    "session_key_gemini": (
+        "Gemini API key is saved for this tab until you clear it or close the tab.",
+        "A chave de API do Gemini está salva nesta aba até você limpá-la ou fechar a aba.",
+        "La clave de API de Gemini está guardada en esta pestaña hasta que la borres o cierres la pestaña.",
+    ),
+    "session_key_github": (
+        "GitHub token is saved for this tab until you clear it or close the tab.",
+        "O token do GitHub está salvo nesta aba até você limpá-lo ou fechar a aba.",
+        "El token de GitHub está guardado en esta pestaña hasta que lo borres o cierres la pestaña.",
+    ),
+    "session_key_notify": (
+        "Notification credentials are saved for this tab until you clear them or close the tab.",
+        "As credenciais de notificação estão salvas nesta aba até você limpá-las ou fechar a aba.",
+        "Las credenciales de notificación están guardadas en esta pestaña hasta que las borres o cierres la pestaña.",
+    ),
+    "clear_gemini_key": ("Clear Gemini key", "Limpar chave do Gemini", "Borrar clave de Gemini"),
+    "clear_github_token": ("Clear GitHub token", "Limpar token do GitHub", "Borrar token de GitHub"),
+    "clear_notify_keys": (
+        "Clear notification credentials", "Limpar credenciais de notificação", "Borrar credenciales de notificación",
+    ),
+    "session_keys_cleared": (
+        "Saved session key cleared.", "Chave salva na sessão removida.", "Se borró la clave guardada en la sesión.",
+    ),
 }.items():
     for _locale, _value in zip(LOCALE_OPTIONS, _values, strict=True):
         WIZARD_UI_STRINGS[_locale][_key] = _value

@@ -1,6 +1,7 @@
 import {renderStatusBanner} from './status-banner.mjs';
 import { publishProfile, repositoryName, verifyRepository } from './github-publication.mjs';
 import { dispatchFirstScan, saveNotificationSecrets } from './github-provisioning.mjs';
+import { clearSessionKey, getSessionKey, setSessionKey } from './session-keys.mjs';
 
 import {trackFirstScan} from './github-scan-tracking.mjs';
 
@@ -127,9 +128,11 @@ const scheduleCopy = {
 
 const sessionCopy = {
   'en-US': {
-    combinedTokenHelp: 'Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab. To use different permissions for a later step, enter a replacement token there.',
-    tokenHelp: 'Publication needs Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab.',
-    githubSessionActive: 'Using active session GitHub token (in memory only)',
+    combinedTokenHelp: 'Use a short-lived token scoped to this private repository. The wizard reuses it only in this tab until you clear it or close the tab. To use different permissions for a later step, enter a replacement token there.',
+    tokenHelp: 'Publication needs Contents: Read and write and Metadata: Read. No Secrets or Actions permission is needed for this step. After verification, the same token is available in this tab until cleared.',
+    githubSessionActive: 'Using active session GitHub token (this tab only)',
+    notifySessionActive: 'Notification credentials are saved for this tab until you clear them or close the tab.',
+    clearNotifyCredentials: 'Clear notification credentials',
     privateCopyHelp: 'Select Private, never Public, when creating your copy. The wizard automatically blocks public repositories.',
     telegramCredentialHelp: 'Send /newbot to @BotFather and copy your bot token. Open a private chat with your new bot and send /start or another message. From a trusted local client, call getUpdates on the official Telegram Bot API (api.telegram.org) and copy the numeric message.chat.id from your message. Never give the bot token to a third-party bot or site to find your chat ID.',
     gmailCredentialHelp: 'Enable 2-Step Verification in your Google Account, then create a 16-character App Password. Use that password here, not your usual Google Account password.',
@@ -140,9 +143,11 @@ const sessionCopy = {
     geminiSecretHelp: 'Optional. This encrypts and saves the key in this private repository, replacing any existing GEMINI_API_KEY. Clearing this tab does not delete saved secrets. Remove the secret in GitHub or revoke the key in Google to stop using it.',
   },
   'pt-BR': {
-    combinedTokenHelp: 'Use um token de curta duração limitado a este repositório privado. O assistente o reutiliza apenas nesta aba. Se precisar de outras permissões numa etapa posterior, informe outro token nessa etapa.',
-    tokenHelp: 'A publicação exige Contents: Read and write e Metadata: Read. Esta etapa não precisa de Secrets ou Actions. Após a verificação, o mesmo token fica disponível nesta aba.',
-    githubSessionActive: 'Usando o token ativo do GitHub (apenas em memória)',
+    combinedTokenHelp: 'Use um token de curta duração limitado a este repositório privado. O assistente o reutiliza apenas nesta aba até você limpar ou fechar a aba. Se precisar de outras permissões numa etapa posterior, informe outro token nessa etapa.',
+    tokenHelp: 'A publicação exige Contents: Read and write e Metadata: Read. Esta etapa não precisa de Secrets ou Actions. Após a verificação, o mesmo token fica disponível nesta aba até ser limpo.',
+    githubSessionActive: 'Usando o token ativo do GitHub (apenas nesta aba)',
+    notifySessionActive: 'As credenciais de notificação estão salvas nesta aba até você limpá-las ou fechar a aba.',
+    clearNotifyCredentials: 'Limpar credenciais de notificação',
     privateCopyHelp: 'Selecione Private (privado), nunca Public (público), ao criar sua cópia. O assistente bloqueia repositórios públicos automaticamente.',
     telegramCredentialHelp: 'Envie /newbot para @BotFather e copie o token do bot. Abra uma conversa privada com o novo bot e envie /start ou outra mensagem. Em um cliente local de confiança, chame getUpdates na API oficial de bots do Telegram (api.telegram.org) e copie o message.chat.id numérico da sua mensagem. Nunca informe o token a bots ou sites de terceiros para descobrir o ID do chat.',
     gmailCredentialHelp: 'Ative a verificação em duas etapas na sua Conta do Google e crie uma senha de app de 16 caracteres. Use essa senha aqui, não a senha normal da sua conta.',
@@ -153,9 +158,11 @@ const sessionCopy = {
     geminiSecretHelp: 'Opcional. A chave é criptografada e salva neste repositório privado, substituindo qualquer GEMINI_API_KEY existente. Limpar a aba não apaga os secrets salvos. Remova o secret no GitHub ou revogue a chave no Google para deixar de usá-la.',
   },
   'es-MX': {
-    combinedTokenHelp: 'Usa un token de corta duración limitado a este repositorio privado. El asistente solo lo reutiliza en esta pestaña. Si necesitas otros permisos en un paso posterior, ingresa otro token en ese paso.',
-    tokenHelp: 'La publicación requiere Contents: Read and write y Metadata: Read. Este paso no necesita permisos de Secrets ni Actions. Tras la verificación, el mismo token queda disponible en esta pestaña.',
-    githubSessionActive: 'Se usa el token activo de GitHub (solo en memoria)',
+    combinedTokenHelp: 'Usa un token de corta duración limitado a este repositorio privado. El asistente solo lo reutiliza en esta pestaña hasta que lo borres o cierres la pestaña. Si necesitas otros permisos en un paso posterior, ingresa otro token en ese paso.',
+    tokenHelp: 'La publicación requiere Contents: Read and write y Metadata: Read. Este paso no necesita permisos de Secrets ni Actions. Tras la verificación, el mismo token queda disponible en esta pestaña hasta que lo borres.',
+    githubSessionActive: 'Se usa el token activo de GitHub (solo en esta pestaña)',
+    notifySessionActive: 'Las credenciales de notificación están guardadas en esta pestaña hasta que las borres o cierres la pestaña.',
+    clearNotifyCredentials: 'Borrar credenciales de notificación',
     privateCopyHelp: 'Selecciona Private (privado), nunca Public (público), al crear tu copia. El asistente bloquea automáticamente los repositorios públicos.',
     telegramCredentialHelp: 'Envía /newbot a @BotFather y copia el token del bot. Abre un chat privado con el bot nuevo y envía /start u otro mensaje. Desde un cliente local de confianza, llama a getUpdates en la API oficial de bots de Telegram (api.telegram.org) y copia el message.chat.id numérico de tu mensaje. Nunca compartas el token con bots ni sitios de terceros para averiguar el ID del chat.',
     gmailCredentialHelp: 'Activa la verificación en dos pasos en tu Cuenta de Google y crea una contraseña de aplicación de 16 caracteres. Usa esa contraseña aquí, no la contraseña habitual de tu cuenta.',
@@ -246,7 +253,13 @@ const alertCopy = {
 };
 
 export function setupPublication({get, reviewed, files, geminiSession}) {
-  let githubToken = '';
+  const notifyKeyMap = {
+    'telegram-token': 'telegramToken',
+    'telegram-chat-id': 'telegramChatId',
+    'gmail-email': 'gmailUser',
+    'gmail-app-password': 'gmailPassword',
+  };
+  let githubToken = getSessionKey('github');
   let actionController;
   let editingToken = null;
   const tokenSteps = ['secrets', 'scan'];
@@ -265,8 +278,14 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     });
   }
   const githubFields = ['github-token', 'secrets-github-token', 'scan-github-token'].map(get);
+  function setGithubToken(value) {
+    githubToken = typeof value === 'string' ? value.trim() : '';
+    if (githubToken) setSessionKey('github', githubToken);
+    else clearSessionKey('github');
+  }
   function readCredential(field) {
-    if (field.value) githubToken = field.value.trim();
+    if (field.value) setGithubToken(field.value);
+    else if (!githubToken) githubToken = getSessionKey('github');
     for (const input of githubFields) input.value = '';
     editingToken = null;
     return githubToken;
@@ -274,8 +293,22 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   const saveGemini = get('save-gemini-key');
   const setupGeminiKey = get('setup-gemini-key');
   for (const input of githubFields) input.addEventListener('input', () => {
-    githubToken = input.value.trim();
+    setGithubToken(input.value);
     for (const other of githubFields) if (other !== input) other.value = '';
+    render();
+  });
+  for (const [id, storageKey] of Object.entries(notifyKeyMap)) {
+    get(id)?.addEventListener('input', () => {
+      const val = get(id).value.trim();
+      if (val) setSessionKey(storageKey, val);
+      render();
+    });
+  }
+  get('clear-notify-credentials')?.addEventListener('click', () => {
+    for (const [id, storageKey] of Object.entries(notifyKeyMap)) {
+      clearSessionKey(storageKey);
+      if (get(id)) get(id).value = '';
+    }
     render();
   });
   saveGemini.addEventListener('change', () => { setupGeminiKey.value = ''; render(); });
@@ -425,6 +458,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
 
   function renderCredentialStatus(text, showSecrets) {
     const hasGemini = Boolean(geminiSession.get());
+    const hasNotify = Object.values(notifyKeyMap).some(key => Boolean(getSessionKey(key)));
     const sessionStatus = get('session-token-status');
     const announcement = githubToken ? text.githubSessionActive : '';
     for (const step of tokenSteps) {
@@ -440,6 +474,11 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     // Once shown, keep this card in the layout. Collapsing it while focus moves
     // can shift a pointer target between pointerdown and pointerup.
     if (announcement) get('session-credentials').hidden = false;
+    const notifyBar = get('notify-session');
+    if (notifyBar) {
+      notifyBar.hidden = !showSecrets || !hasNotify;
+      renderStatusBanner(get('notify-session-status'), hasNotify ? text.notifySessionActive : '', 'info');
+    }
     saveGemini.disabled = busy || !showSecrets;
     get('setup-gemini-field').hidden = !showSecrets || !saveGemini.checked || hasGemini;
     if (get('setup-gemini-field').hidden) setupGeminiKey.value = '';
@@ -447,7 +486,8 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
   }
 
   function clearSession() {
-    githubToken = '';
+    setGithubToken('');
+    clearSessionKey('githubRepo');
     editingToken = null;
     actionController?.abort();
     destination = null;
@@ -520,6 +560,7 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
       return verifyRepository(name, credential, signal);
     }, target => {
       destination = target;
+      setSessionKey('githubRepo', target.name);
       message = '';
     }, failure, field);
   });
@@ -546,15 +587,22 @@ export function setupPublication({get, reviewed, files, geminiSession}) {
     const channel = selectedChannel();
     if (busy || !canProvision() || !channel || (secretsSaved && channel === published.channel) || !secretsConsent.checked) return;
     const source = published;
-    const [identifier, secret] = channelFields[channel].map(id => get(id).value.trim());
+    const [identifier, secret] = channelFields[channel].map(id => get(id).value.trim() || getSessionKey(notifyKeyMap[id]));
     const tokenField = get('secrets-github-token');
     const credential = readCredential(tokenField);
-    const geminiKey = saveGemini.checked ? (geminiSession.get() || setupGeminiKey.value.trim()) : null;
+    const enteredGemini = setupGeminiKey.value.trim();
+    const geminiKey = saveGemini.checked ? (geminiSession.get() || enteredGemini) : null;
     if (geminiKey !== null && (!geminiKey || geminiKey.length > 512 || /\s/u.test(geminiKey))) {
       message = 'missingGeminiKey';
       render();
       setupGeminiKey.focus();
       return;
+    }
+    if (enteredGemini && geminiKey === enteredGemini) geminiSession.set(enteredGemini);
+    if (channel !== 'none') {
+      const [idField, secField] = channelFields[channel];
+      if (identifier) setSessionKey(notifyKeyMap[idField], identifier);
+      if (secret) setSessionKey(notifyKeyMap[secField], secret);
     }
     clearSecretInputs();
     if (!credential || (channel === 'none' ? geminiKey === null && channel === source.channel : !identifier || !secret)) {
