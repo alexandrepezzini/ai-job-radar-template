@@ -825,3 +825,13 @@ JOB_LINK_HELP = {
     "pt-BR": "Esta ferramenta não abre links de vagas. Cole a descrição da vaga. Alguns sites exigem login.",
     "es-MX": "No se pueden abrir enlaces aquí. Pega la descripción. Algunos sitios requieren iniciar sesión."
 }
+
+
+COACH_COPY = {
+    "en-US": ("Include a recognized job skill such as Python or SQL.",
+              "Send this interview prompt to Gemini? [y/N] ", "Check GEMINI_API_KEY and the response."),
+    "pt-BR": ("Inclua uma habilidade reconhecida na vaga, como Python ou SQL.",
+              "Enviar esta solicitação de entrevista ao Gemini? [s/N] ", "Verifique GEMINI_API_KEY e a resposta."),
+    "es-MX": ("Incluye una habilidad reconocida en la vacante, como Python o SQL.",
+              "¿Enviar esta solicitud de entrevista a Gemini? [s/N] ", "Verifica GEMINI_API_KEY y la respuesta."),
+}

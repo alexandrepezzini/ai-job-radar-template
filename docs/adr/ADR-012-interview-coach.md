@@ -1,0 +1,2 @@
+# ADR-012 · Interview preparation (trunk)
+Accepted 2026-12-18. Extend ADR-007 with an independent, optional request in the optimizer and CLI. Reuse Gemini deadlines and fallback. Limit data to enumerated features and validate exactly five referenced questions. This trades detail for privacy. Unsupported skills yield no prompt. Never reuse tailoring consent, change matching, or write questions to résumé exports.
