@@ -28,8 +28,10 @@ class JobsViewerMarkupTests(unittest.TestCase):
         csp = page.select_one('meta[http-equiv="Content-Security-Policy"]')
         if csp is None:
             self.fail('Missing Content Security Policy')
-        directives = dict(item.strip().split(maxsplit=1) for item in str(csp["content"]).split(";"))
-        self.assertEqual(directives["connect-src"].split(), ["https://api.github.com", "https://api.web3forms.com"])
+        directives = (item.split() for item in str(csp["content"]).split(";"))
+        connections = [parts[1:] for parts in directives if parts and parts[0].lower() == "connect-src"]
+        self.assertEqual(len(connections), 1)
+        self.assertEqual(connections[0], ["https://api.github.com", "https://api.web3forms.com"])
         self.assertEqual([tag.get('src') for tag in page.select('script')], ['jobs-viewer.mjs', 'nav-shell.mjs'])
         self.assertIsNotNone(page.select_one('#token[type=password][autocomplete=off]'))
 
