@@ -163,6 +163,16 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#session-status')).to_contain_text('token')
         self.assertEqual(len(self.gets), 3)
 
+    def test_staffing_context_preserves_apply(self) -> None:
+        self.jobs['matches'] = [self.job('Engineer', 'Crossover, Inc.', 80, datetime.now(UTC))]
+        self.load()
+        for locale, phrase in [('en-US', 'may be undisclosed'), ('pt-BR', 'empregador final'),
+                               ('es-MX', 'empleador final')]:
+            self.page.select_option('#language', locale)
+            self.page.get_by_text(phrase).wait_for()
+            self.assertEqual(self.page.locator('.card-actions a').first.get_attribute('href'),
+                             'https://jobs.example.invalid/role')
+
     def test_reviews_require_verified_identity_and_safe_url(self) -> None:
         from playwright.sync_api import expect
 
@@ -174,8 +184,8 @@ class JobsViewerBrowserTests(unittest.TestCase):
             {**self.job('Unsafe role', 'Atlassian', 80, now), 'glassdoor_url': verified + '?next=elsewhere'},
         ]
         self.load()
-        for locale, label in (('en-US', 'Company reviews'), ('pt-BR', 'Avaliações da empresa'),
-                              ('es-MX', 'Reseñas de la empresa')):
+        for locale, label in (('en-US', 'Learn more about the company'), ('pt-BR', 'Saiba mais sobre a empresa'),
+                              ('es-MX', 'Conoce más sobre la empresa')):
             self.page.locator('#language').select_option(locale)
             links = self.page.locator('#job-results a[href*="glassdoor"]')
             expect(links).to_have_count(1)

@@ -45,7 +45,8 @@ const strings = {
     complete: 'Finished loading private results.', noJobs: 'No jobs in the latest snapshot.', noFilter: 'No jobs match these filters.',
     count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
     fit: 'Fit', salary: 'Salary', sources: 'Source health', status: 'Status', details: 'Detail mode', fetched: 'Fetched', matched: 'Matched',
-    skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', glassdoor: 'Company reviews (Glassdoor)', connections: 'LinkedIn connections',
+    skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', disclosed: 'Listed company',
+    undisclosed_staffing: 'End employer may be undisclosed', glassdoor: 'Learn more about the company (Glassdoor)', connections: 'LinkedIn connections',
   },
   'pt-BR': {
     tailorAts: 'Adaptar currículo para ATS', apply: 'Candidatar-se / Ver vaga',
@@ -85,7 +86,8 @@ const strings = {
     complete: 'Carregamento dos resultados privados concluído.', noJobs: 'Não há vagas no registro mais recente.', noFilter: 'Nenhuma vaga corresponde aos filtros.',
     count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidade', salary: 'Salário', sources: 'Estado das fontes', status: 'Status', details: 'Nível de detalhes', fetched: 'Coletadas', matched: 'Correspondências',
-    skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', glassdoor: 'Avaliações da empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
+    skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', disclosed: 'Empresa anunciada',
+    undisclosed_staffing: 'O empregador final pode não ter sido divulgado', glassdoor: 'Saiba mais sobre a empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
   },
   'es-MX': {
     tailorAts: 'Adaptar currículum para ATS', apply: 'Postularse / Ver vacante',
@@ -125,7 +127,8 @@ const strings = {
     complete: 'Terminó la carga de los resultados privados.', noJobs: 'No hay vacantes en el registro más reciente.', noFilter: 'Ninguna vacante coincide con los filtros.',
     count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidad', salary: 'Sueldo', sources: 'Estado de las fuentes', status: 'Estado', details: 'Nivel de detalle', fetched: 'Recopiladas', matched: 'Coincidencias',
-    skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva', glassdoor: 'Reseñas de la empresa (Glassdoor)', connections: 'Contactos de LinkedIn',
+    skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva', disclosed: 'Empresa anunciada',
+    undisclosed_staffing: 'Es posible que no se indique el empleador final', glassdoor: 'Conoce más sobre la empresa (Glassdoor)', connections: 'Contactos de LinkedIn',
   },
 };
 
@@ -201,6 +204,12 @@ const glassdoorEmployers = new Map(Object.entries({
   cloudflare: '430862', stripe: '671932', elastic: '751551', okta: '444756',
   splunk: '117313', 'palo alto networks': '115142',
 }));
+function companyDisclosure(company) {
+  const name = company.trim().toLowerCase().replace(/\s+/gu, ' ').replace(/,? (?:inc|llc|ltd|corp|ltda)\.?$/u, '');
+  return ['', 'toptal', 'crossover', 'crossover for work', 'wwr', 'remotive', 'himalayas',
+    'confidential', 'undisclosed', 'unknown', 'confidencial'].includes(name) ? 'undisclosed_staffing' : 'disclosed';
+}
+
 function glassdoorURL(value, company) {
   if (typeof value !== 'string' || value.length > 512) return null;
   const path = /^https:\/\/glassdoor\.(?:com|com\.br)\/(?:Overview\/Working-at|Vis%C3%A3o-geral\/Trabalhar-na)-([A-Za-z0-9-]+)-EI_IE([1-9][0-9]*)\.[0-9]+,[0-9]+\.htm/u;
@@ -462,7 +471,7 @@ function renderJobs() {
     const card = make('li');
     const heading = make('h2');
     appendLink(heading, job.title, job.url);
-    card.append(heading, make('p', job.company));
+    card.append(heading, make('p', job.company), make('p', t(companyDisclosure(job.company))));
     if (job.location) labeled(card, 'location', job.location);
     labeled(card, 'source', job.source);
     labeled(card, 'fit', percent.format(job.fit / 100));
