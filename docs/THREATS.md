@@ -11,3 +11,6 @@
 
 ### Posting links
 A pasted URL can carry credentials or instructions. Strip links locally before keyword extraction and prompt review. Reject link-only input without navigation, logging, persistence or network access. Regression cases include credentials and query tokens in mixed text.
+
+### Company context
+Untrusted names can imply a false employer. Use exact aliases and advisory language only. Reuse verified HTTPS reviews without query parameters, automatic requests or additional data storage. Reject mismatched and query-bearing links in the viewer.

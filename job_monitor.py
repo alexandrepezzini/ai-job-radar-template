@@ -2072,6 +2072,15 @@ def job_rank_key(fit_percent: float, company: str) -> tuple[float, int]:
     return fit_percent, referral_count(company)
 
 
+def company_disclosure(company: str) -> Literal["disclosed", "undisclosed_staffing"]:
+    name = " ".join(company.lower().split())
+    name = re.sub(r",? (?:inc|llc|ltd|corp|ltda)\.?$", "", name)
+    if name in {"", "toptal", "crossover", "crossover for work", "wwr", "remotive", "himalayas",
+                "confidential", "undisclosed", "unknown", "confidencial"}:
+        return "undisclosed_staffing"
+    return "disclosed"
+
+
 def send_telegram(
     token: str, chat_id: str, job: Mapping[str, object], fit: Mapping[str, Any], sal: str, tz: object, *,
     locale: str = "en-US", connection_names: object = None,
@@ -2094,6 +2103,10 @@ def send_telegram(
     if len(msg.encode("utf-16-le")) // 2 > TELEGRAM_TEXT_LIMIT:
         # Preserve the job message cap. Oversized records go to the run digest.
         return False
+    context = html_lib.escape(labels[company_disclosure(c)])
+    extended = f"{msg}\n{context}"
+    if len(extended.encode("utf-16-le")) // 2 <= TELEGRAM_TEXT_LIMIT:
+        msg = extended
     if (reviews := resolve_glassdoor_url(c)) is not None:
         extended = f"{msg}\n<a href='{html_lib.escape(reviews)}'>{html_lib.escape(labels['glassdoor'])}</a>"
         if len(extended.encode("utf-16-le")) // 2 <= TELEGRAM_TEXT_LIMIT:
@@ -2393,13 +2406,17 @@ def _job_digest_line(
     line = f"[{fit_pct}% FIT] {company} - {title} ({job.get('location', '')}) | Salary: {salary} | Apply: {job['url']}"
     if referral := _referral_label(company, locale, connection_names, names_only=True):
         line += f" | {referral}"
+    labels = JOB_ALERT_LABELS.get(locale, JOB_ALERT_LABELS["en-US"])
+    line += f" | {labels[company_disclosure(company)]}"
     if (reviews := resolve_glassdoor_url(company)) is not None:
-        label = JOB_ALERT_LABELS.get(locale, JOB_ALERT_LABELS["en-US"])["glassdoor"]
+        label = labels["glassdoor"]
         line += f" | {label}: {reviews}"
     return line
 
 
-def _persist_telegram_digest(items, strings):
+def _persist_telegram_digest(
+    items: list[tuple[float, str, str, str, dict, dict, str, str]], strings: Mapping[str, str], locale: str,
+) -> str:
     repo, run_id = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_RUN_ID", "")
     if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo, re.ASCII):
         return ""
@@ -2407,7 +2424,7 @@ def _persist_telegram_digest(items, strings):
         return ""
     # Indented code lines render scraped data literally (no Markdown, HTML, or mentions).
     # Flatten newlines and controls supplied by the source so they cannot escape the block.
-    lines = ["    " + " ".join(_job_digest_line(item).split()) for item in items]
+    lines = ["    " + " ".join(_job_digest_line(item, locale=locale).split()) for item in items]
     text = f"\n## {strings['digest_heading']}\n\n" + "\n".join(lines) + "\n"
     return f"{PROTO}github.com/{repo}/actions/runs/{run_id}" if _append_step_summary(text) else ""
 
@@ -2426,7 +2443,8 @@ def _export_matches(
         if isinstance(history, dict):
             first_seen = utc_timestamp(history.get("first_seen")) or utc_timestamp(history.get("ts"))
         rows.append({
-            "id": key, "title": posting.title, "company": posting.company, "location": posting.location,
+            "id": key, "title": posting.title, "company": posting.company.strip() or "Undisclosed",
+            "location": posting.location,
             "source": posting.job.get("source"), "url": posting.url, "fit_percent": fit["fit_percent"],
             "salary_info": assess_salary(posting.description)[1], "matched_at": first_seen,
             "description_excerpt": job_description_excerpt(posting.description),
@@ -2517,7 +2535,7 @@ def run_monitor(*, export_local: bool = False) -> None:
                 else:
                     undelivered.append(item)
             undelivered.extend(approved_jobs[limit:])
-            digest_url = _persist_telegram_digest(undelivered, strings) if undelivered else ""
+            digest_url = _persist_telegram_digest(undelivered, strings, locale) if undelivered else ""
             if undelivered:
                 key = "overflow" if digest_url else "deferred"
                 messages.append(strings[key].format(count=len(undelivered), url=digest_url))
@@ -2970,7 +2988,7 @@ def run_dispatch(
                 else:
                     undelivered.append(item)
             undelivered.extend(approved_jobs[limit:])
-            digest_url = _persist_telegram_digest(undelivered, strings) if undelivered else ""
+            digest_url = _persist_telegram_digest(undelivered, strings, locale) if undelivered else ""
             if undelivered:
                 key = "overflow" if digest_url else "deferred"
                 messages.append(strings[key].format(count=len(undelivered), url=digest_url))
