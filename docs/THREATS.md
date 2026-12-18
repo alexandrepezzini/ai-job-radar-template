@@ -8,3 +8,6 @@
 | Session credentials across pages | Credentials leak across browser sessions or into another repository | Store keys strictly in same-origin, same-tab `sessionStorage` (never `localStorage` or URLs) with explicit Clear buttons on every page. Clear GitHub tokens automatically whenever the target repository changes. |
 | Uploads and contact details → local export | Malicious PDFs, pagination clutter, unexpected markup, or sticky contact state | Use the bounded PDF worker with standalone pagination filtering. Render via text nodes and form values under strict CSP. Clear volatile résumé/contact inputs on pagehide, keep requests bounded, and persist only an explicitly downloaded export. |
 | Wizard → Gemini | Cross-site calls or credential-bearing redirects | Require the setup token and origin checks. Use Gemini-only DNS-pinned HTTPS with redirects disabled and localized fixed-reason error handling. Discovery and generation share a budget. |
+
+### Posting links
+A pasted URL can carry credentials or instructions. Strip links locally before keyword extraction and prompt review. Reject link-only input without navigation, logging, persistence or network access. Regression cases include credentials and query tokens in mixed text.
