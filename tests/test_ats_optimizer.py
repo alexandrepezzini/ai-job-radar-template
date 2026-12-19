@@ -313,3 +313,31 @@ class ATSOptimizerTests(unittest.TestCase):
         self.assertEqual(excerpt, "Kubernetes, Python, SQL")
         self.assertEqual(job_description_excerpt(excerpt), excerpt)
         self.assertEqual(job_description_excerpt("private raw posting data"), "")
+
+
+class PostingInputTests(unittest.TestCase):
+    def test_posting_links_never_become_job_terms(self) -> None:
+        for link in ("https://jobs.invalid/a?token=secret", "http://jobs.invalid", "javascript:alert(1)",
+                     "https://user:secret@jobs.invalid", "www.jobs.invalid", "https:/bad"):
+            self.assertTrue(optimizer.link_only(link))
+            self.assertEqual(optimizer.analyze_ats("Python", link)["redacted_job"], "")
+        mixed = "Python developer https://jobs.invalid/?token=secret"
+        self.assertFalse(optimizer.link_only(mixed))
+        self.assertEqual(optimizer.analyze_ats("Python", mixed)["redacted_job"].strip(), "Python developer")
+
+    def test_browser_removes_job_tokens(self) -> None:
+        import subprocess
+
+        import shutil
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node required")
+        subprocess.run(  # noqa: S603 - fixed inline test with no external input
+            [node, "--input-type=module", "-e", """
+import assert from 'node:assert/strict';
+import {analyzeResumeForAts, buildAtsPrompt} from './docs/ats-optimizer.mjs';
+const report = analyzeResumeForAts('Python', 'Python https://jobs.invalid/?token=secret');
+assert.deepEqual(report.matched, ['python']);
+assert.ok(!buildAtsPrompt(report).includes('secret'));
+"""], check=True)

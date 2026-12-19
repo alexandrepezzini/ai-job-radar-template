@@ -21,7 +21,7 @@ from core_setup import (
     sanitize_untrusted_text,
     strip_pagination_lines,
 )
-from i18n import RESUME_OPTIMIZER_STRINGS
+from i18n import JOB_LINK_HELP, RESUME_OPTIMIZER_STRINGS
 from outbound_https import DirectHTTPSClient, HostPolicy, OutboundPolicyError, https_target
 
 logger = logging.getLogger(__name__)
@@ -671,6 +671,13 @@ _MD_FENCE = re.compile(r"^```(?:markdown|md)?[ \t]*\r?\n(.*?)\r?\n```$", re.IGNO
 _TAILORED_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u061c]")
 
 
+_JOB_LINK = re.compile(r"(?:https?:|[a-z][a-z0-9+.-]{0,31}://|javascript:|data:|file:|mailto:|//|www\.)\S*", re.I)
+
+
+def link_only(text: str) -> bool:
+    return bool(text.strip()) and not _JOB_LINK.sub("", text).strip()
+
+
 def analyze_ats(resume: str, job: str, edited_contact: str = "") -> ATSAnalysis:
     """Keep contact details local and report job vocabulary separately from evidence."""
     lines = strip_pagination_lines(resume[:RESUME_MAX_CHARS]).splitlines()
@@ -708,7 +715,7 @@ def analyze_ats(resume: str, job: str, edited_contact: str = "") -> ATSAnalysis:
     patterns = _ats_contact_patterns(contact_values)
     first = next((_normalize_heading(line) for line in lines if line.strip()), "")
     redacted = _ats_redact("\n".join(draft), patterns, detect_name=first not in _HEADINGS)
-    safe_job = _ats_redact(job[:RESUME_MAX_CHARS], patterns, detect_name=False)
+    safe_job = _ats_redact(_JOB_LINK.sub("", job[:RESUME_MAX_CHARS]), patterns, detect_name=False)
     prompt_safe = not any(pattern.search(value) for pattern in patterns for value in (redacted, safe_job))
     evidence = {word.casefold().rstrip(".") for word in _WORD.findall(redacted)}
     terms = {word.casefold().rstrip(".") for word in _WORD.findall(re.sub(r"\[[A-Z_]+_REMOVED\]", "", safe_job))}
@@ -844,6 +851,7 @@ def main() -> int:
     parser.add_argument("--company", default="")
     parser.add_argument("--output-md", type=Path)
     parser.add_argument("--gemini", action="store_true")
+    parser.add_argument("--locale", choices=tuple(JOB_LINK_HELP), default="en-US")
     args = parser.parse_args()
     with args.resume.open(encoding="utf-8") as source:
         resume = source.read(RESUME_MAX_CHARS)
@@ -851,6 +859,9 @@ def main() -> int:
     if args.job_file:
         with args.job_file.open(encoding="utf-8") as source:
             job = source.read(RESUME_MAX_CHARS)
+    if link_only(job):
+        print(JOB_LINK_HELP[args.locale])
+        return 2
     analysis = analyze_ats(resume, "\n".join((args.job_title, args.company, job)))
     print("Headings / employment date ranges / measurable bullets:",
           analysis["headings"], analysis["dated_lines"], analysis["measurable_bullets"])

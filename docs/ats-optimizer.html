@@ -56,7 +56,8 @@
 <label for="resume-text" data-copy="resume">Résumé text</label>
 <textarea id="resume-text" rows="8" maxlength="60000"></textarea>
 <label for="ats-job" data-copy="job">Target job description</label>
-<textarea id="ats-job" rows="5" maxlength="60000"></textarea>
+<textarea id="ats-job" aria-describedby="job-link-help" rows="5" maxlength="60000"></textarea>
+<p id="job-link-help" role="status"></p>
 <details id="ats-contact">
 <summary data-copy="contactTitle">Contact details for local export</summary>
 <p id="contact-help" data-copy="contactHelp">Contact details stay in this tab’s memory. They are removed from the Gemini prompt and restored in local Markdown and PDF exports.</p>

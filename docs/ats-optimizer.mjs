@@ -571,7 +571,7 @@ export function analyzeResumeForAts(resume, target = '', editedContact = '') {
   const scrub = (text, detectName) => vaults.reduce((value, vault) => redactForGemini(value, vault, detectName), text);
   const first = lines.find(line => line.trim()) ? normalizeHeading(lines.find(line => line.trim())) : '';
   const redacted = scrub(safe.join('\n'), !headings.test(first));
-  const job = scrub(target.slice(0, maxChars), false);
+  const job = scrub(withoutLinks(target.slice(0, maxChars)), false);
   const containsContact = text => vaults.some(vault => containsContactPii(text, vault));
   const evidence = terms(redacted);
   const keywords = [...terms(job)].sort();
@@ -625,8 +625,27 @@ function renderSessionKey() {
   statusBanner('gemini-session-status', active ? t('sessionKeyActive') : '', 'info');
 }
 
+const jobLinkHelp = {
+  "en-US": "This tool cannot fetch a job link. Paste the job description instead. Some sites require sign-in.",
+  "pt-BR": "Esta ferramenta não abre links de vagas. Cole a descrição da vaga. Alguns sites exigem login.",
+  "es-MX": "Esta herramienta no abre enlaces de vacantes. Pega la descripción de la vacante. Algunos sitios requieren iniciar sesión."
+};
+const withoutLinks = text => text.replace(/(?:https?:|[a-z][a-z0-9+.-]{0,31}:\/\/|javascript:|data:|file:|mailto:|\/\/|www\.)\S*/gi, '');
+
+function checkJob() {
+  const field = get('ats-job');
+  const blocked = Boolean(field.value.trim()) && !withoutLinks(field.value).trim();
+  field.setAttribute('aria-invalid', String(blocked));
+  get('job-link-help').textContent = blocked ? jobLinkHelp[get('locale').value] : '';
+  return !blocked;
+}
+
 function analyze() {
   clear();
+  if (!checkJob()) {
+    get('ats-job').focus();
+    return;
+  }
   const report = analyzeResumeForAts(get('resume-text').value, get('ats-job').value, get('contact').value);
   contactVault = get('contact').value;
   body = report.body;
@@ -656,7 +675,7 @@ if (standalone) window.addEventListener('resize', () => {
     updateA4Pagination();
   });
 });
-get('ats-job')?.addEventListener('input', clear);
+get('ats-job')?.addEventListener('input', () => { clear(); checkJob(); });
 get('resume-text')?.addEventListener('input', () => {
   extractContact();
   clear();
@@ -774,6 +793,7 @@ if (standalone) window.addEventListener('pagehide', () => {
 });
 
 function translate() {
+  checkJob();
   document.documentElement.lang = get('locale').value;
   document.title = t('title');
   for (const element of document.querySelectorAll('[data-copy]')) element.textContent = t(element.dataset.copy);

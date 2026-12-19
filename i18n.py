@@ -812,3 +812,10 @@ BOARD_HEALTH_LABELS = {
         ),
     },
 }
+
+
+JOB_LINK_HELP = {
+    "en-US": "This tool cannot fetch a job link. Paste the job description instead. Some sites require sign-in.",
+    "pt-BR": "Esta ferramenta não abre links de vagas. Cole a descrição da vaga. Alguns sites exigem login.",
+    "es-MX": "No se pueden abrir enlaces aquí. Pega la descripción. Algunos sitios requieren iniciar sesión."
+}
