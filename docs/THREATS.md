@@ -14,3 +14,6 @@ A pasted URL can carry credentials or instructions. Strip links locally before k
 
 ### Company context
 Untrusted names can imply a false employer. Use exact aliases and advisory language only. Reuse verified HTTPS reviews without query parameters, automatic requests or additional data storage. Reject mismatched and query-bearing links in the viewer.
+
+### Interview preparation
+Local redaction alone can miss identifiers. Only approved skill, role, level, locale and persona codes enter the reviewed Gemini prompt. No free-form source, employer, contact fields or links. The provider can infer skill interests. Use the existing bounded client and key handling, require fresh consent, reject unsupported skills, markup and reflected keys. Keep output in memory, never merge it into exports. Test tag injection, stale responses and malformed answers offline.
