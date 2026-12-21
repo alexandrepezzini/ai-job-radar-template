@@ -28,7 +28,7 @@ class ATSOptimizerTests(unittest.TestCase):
         guide = BeautifulSoup((docs / "index.html").read_text(), "html.parser")
         links = guide.select("body > header.nav-shell nav a")
         self.assertEqual([link["href"] for link in links],
-                         ["index.html", "profile.html", "jobs.html", "ats-optimizer.html"])
+                         ["profile.html", "jobs.html", "ats-optimizer.html", "setup.html"])
         profile = BeautifulSoup((docs / "profile.html").read_text(), "html.parser")
         self.assertEqual(len(profile.select("#profile-step input#gemini-key")), 1)
         for selector in ("#suggest-titles", "#gemini-roles", "#ats-check", "#ats-job"):

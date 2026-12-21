@@ -65,6 +65,54 @@
 }
 
 .nav-shell-feedback { align-self: end; }
+.nav-shell a.nav-shell-github {
+  align-self: end;
+  gap: .35rem;
+  border: 1px solid var(--nav-edge);
+  background: var(--nav-surface);
+  text-decoration: none;
+  font-weight: 600;
+}
+.nav-shell a.nav-shell-github:hover { background: var(--nav-active); text-decoration: underline; }
+.nav-shell a.nav-shell-github svg { width: 1rem; height: 1rem; flex: none; }
+
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem 1rem;
+  margin-block: 0 .85rem;
+  padding: .65rem 1rem;
+  border: 1px solid light-dark(#0f6c5a, #63d7b9);
+  border-radius: .75rem;
+  background: light-dark(#e6f7f2, #11302a);
+  color: light-dark(#0b3028, #e8fff8);
+  font-size: .92rem;
+  font-weight: 600;
+}
+.demo-banner[hidden] { display: none; }
+.demo-banner p { margin: 0; }
+.demo-banner button {
+  min-height: 36px;
+  padding: .35rem .8rem;
+  border: 1px solid light-dark(#0a594a, #7fe7cb);
+  border-radius: .5rem;
+  background: light-dark(#0a594a, #7fe7cb);
+  color: light-dark(#fff, #08231d);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.demo-banner button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.demo-banner button:focus-visible { outline: 3px solid light-dark(#7235ac, #e0b5ff); outline-offset: 2px; }
+
+main > header.hero p.privacy-microcopy {
+  margin-block: .65rem 0;
+  font-size: .84rem;
+  color: #b7f5ef;
+  font-weight: 600;
+}
 
 @media screen {
   body > header.nav-shell + main {

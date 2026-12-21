@@ -2,7 +2,6 @@ import hashlib
 import os
 import re
 import unittest
-from base64 import b64encode
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -15,11 +14,16 @@ if TYPE_CHECKING:
     from playwright.sync_api import Route
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "docs/index.html"
+PAGE = ROOT / "docs/setup.html"
 ORIGIN = "https://onboarding-test.invalid/"
 ASSETS = {
-    "index.html": "text/html",
+    "setup.html": "text/html",
+    "setup.css": "text/css",
+    "setup.mjs": "text/javascript",
+    "locale-pref.mjs": "text/javascript",
+    "demo-data.mjs": "text/javascript",
     "favicon.svg": "image/svg+xml",
+    "og-image.png": "image/png",
     "status-banner.css": "text/css",
     "nav-shell.css": "text/css",
     "nav-shell.mjs": "text/javascript",
@@ -53,7 +57,7 @@ class OnboardingPageTests(unittest.TestCase):
         self.assertEqual([link.get('href') for link in page.select('.modes a')], ['profile.html'])
         self.assertEqual(
             [link.get('href') for link in page.select('body > .nav-shell nav a')],
-            ['index.html', 'profile.html', 'jobs.html', 'ats-optimizer.html'],
+            ['profile.html', 'jobs.html', 'ats-optimizer.html', 'setup.html'],
         )
         self.assertIsNone(cta.find_parent('details'))
         self.assertNotIn('open', terminal.attrs)
@@ -81,17 +85,17 @@ class OnboardingPageTests(unittest.TestCase):
         self.assertIsNone(page.find(re.compile(r"^(iframe|img|form)$")))
         self.assertEqual([(node.get("rel"), node.get("href")) for node in page.select("link")],
                          [(["icon"], "favicon.svg"), (["stylesheet"], "status-banner.css"),
-                          (["stylesheet"], "nav-shell.css")])
-        self.assertEqual([node["src"] for node in page.select("[src]")], ["nav-shell.mjs"])
+                          (["stylesheet"], "setup.css"), (["stylesheet"], "nav-shell.css")])
+        self.assertEqual([node["src"] for node in page.select("[src]")], ["setup.mjs", "nav-shell.mjs"])
+        self.assertEqual(page.select("style, script:not([src])"), [])
         for node in page.find_all(True):
             self.assertFalse(any(attr.startswith("on") for attr in node.attrs))
         policy = page.select_one('meta[http-equiv="Content-Security-Policy"]')
         if policy is None:
             self.fail("Missing Content-Security-Policy meta tag")
         directives = dict(item.strip().split(maxsplit=1) for item in str(policy["content"]).split(";"))
-        for asset in page.select("style, script:not([src])"):
-            digest = b64encode(hashlib.sha256(asset.get_text().encode()).digest()).decode()
-            self.assertEqual(directives[f"{asset.name}-src"], f"'sha256-{digest}' 'self'")
+        self.assertEqual(directives["script-src"], "'self'")
+        self.assertEqual(directives["style-src"], "'self'")
         self.assertEqual(directives["connect-src"], "https://api.web3forms.com")
 
     def test_local_destination_never_falls_back_when_explicit_value_is_invalid(self) -> None:
@@ -140,7 +144,7 @@ class OnboardingPageTests(unittest.TestCase):
         with sync_playwright() as playwright, playwright.chromium.launch() as browser:
             page = browser.new_page(viewport={"width": 375, "height": 812}, reduced_motion="reduce")
             page.route("**/*", serve_onboarding)
-            page.goto(ORIGIN + "index.html")
+            page.goto(ORIGIN + "setup.html")
             radar = page.locator(".hero svg")
             self.assertEqual(radar.count(), 1, "A decorative radar belongs in the onboarding hero")
             self.assertTrue(radar.is_visible())
@@ -221,7 +225,7 @@ class OnboardingPageTests(unittest.TestCase):
                 page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
                     value: {writeText: async text => { window.copiedCommand = text; }}
                 });""")
-                page.goto(ORIGIN + "index.html")
+                page.goto(ORIGIN + "setup.html")
                 axe = ROOT / "tests/vendor/axe-4.11.1.min.js"
                 self.assertEqual(hashlib.sha256(axe.read_bytes()).hexdigest(),
                                  "7dbfabdfc6062936d79c873ddbb5f811a1219fca3928bd8cc9dd81f1e65f4720")

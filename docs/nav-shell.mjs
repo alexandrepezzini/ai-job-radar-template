@@ -1,18 +1,23 @@
+import {resolveInitialLocale, saveLocalePreference} from './locale-pref.mjs';
+
 const copy = {
   'en-US': {
     primary: 'Primary', menu: 'Menu', feedback: 'Feedback', language: 'Language', theme: 'Theme',
+    githubLabel: 'GitHub (Open Source, opens in a new tab)',
     themes: ['Auto', 'Light', 'Dark'],
-    links: ['Setup Guide', 'Profile Builder', 'Jobs & Audit', 'ATS Optimizer'],
+    links: ['Profile Builder', 'Jobs & Audit', 'ATS Optimizer', 'Setup Guide'],
   },
   'pt-BR': {
     primary: 'Principal', menu: 'Menu', feedback: 'Feedback', language: 'Idioma', theme: 'Tema',
+    githubLabel: 'GitHub (Código aberto, abre em uma nova aba)',
     themes: ['Automático', 'Claro', 'Escuro'],
-    links: ['Guia de instalação', 'Criador de perfil', 'Vagas e auditoria', 'Otimizador ATS'],
+    links: ['Criador de perfil', 'Vagas e auditoria', 'Otimizador ATS', 'Guia de instalação'],
   },
   'es-MX': {
     primary: 'Principal', menu: 'Menú', feedback: 'Comentarios', language: 'Idioma', theme: 'Tema',
+    githubLabel: 'GitHub (Código abierto, abre en una pestaña nueva)',
     themes: ['Automático', 'Claro', 'Oscuro'],
-    links: ['Guía de instalación', 'Creador de perfiles', 'Empleos y auditoría', 'Optimizador ATS'],
+    links: ['Creador de perfiles', 'Empleos y auditoría', 'Optimizador ATS', 'Guía de instalación'],
   },
 };
 
@@ -22,6 +27,7 @@ const nav = shell.querySelector('nav');
 const toggle = shell.querySelector('button');
 const language = shell.querySelector('#locale, #language');
 const theme = shell.querySelector('#theme');
+const githubLink = shell.querySelector('.nav-shell-github');
 const mobile = matchMedia('(width < 768px)');
 const feedback = document.createElement('button');
 feedback.type = 'button';
@@ -33,7 +39,8 @@ feedback.addEventListener('click', async () => {
   feedback.setAttribute('aria-busy', 'true');
   try {
     const {openFeedback} = await import('./feedback-modal.mjs');
-    openFeedback(feedback, language.value, nav.querySelector('[aria-current="page"]').getAttribute('href'));
+    const currentHref = shell.querySelector('[aria-current="page"]')?.getAttribute('href') || 'index.html';
+    openFeedback(feedback, language.value, currentHref);
   } finally {
     feedback.removeAttribute('aria-busy');
   }
@@ -44,17 +51,17 @@ function translate() {
   nav.setAttribute('aria-label', strings.primary);
   toggle.textContent = strings.menu;
   feedback.textContent = strings.feedback;
+  if (githubLink) githubLink.setAttribute('aria-label', strings.githubLabel);
   language.labels[0].textContent = strings.language;
   theme.labels[0].textContent = strings.theme;
   for (const [index, link] of [...nav.querySelectorAll('a')].entries()) {
-    link.textContent = strings.links[index];
+    if (strings.links[index]) link.textContent = strings.links[index];
   }
   for (const [index, option] of [...theme.options].entries()) {
-    option.textContent = strings.themes[index];
+    if (strings.themes[index]) option.textContent = strings.themes[index];
   }
 }
 
-// The guide initializes its theme in its existing CSP-hashed script.
 if (root.dataset.navTheme !== 'page') {
   const themeKey = 'ai_job_radar_theme';
   function applyTheme(value) {
@@ -75,7 +82,15 @@ function setExpanded(expanded) {
   toggle.setAttribute('aria-expanded', String(expanded));
 }
 
-language.addEventListener('change', translate);
+const initialLocale = resolveInitialLocale();
+if (language.value !== initialLocale) {
+  language.value = initialLocale;
+  language.dispatchEvent(new Event('change'));
+}
+language.addEventListener('change', () => {
+  saveLocalePreference(language.value);
+  translate();
+});
 translate();
 toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true'));
 shell.addEventListener('keydown', event => {

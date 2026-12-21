@@ -1,5 +1,9 @@
 import {clearAllSessionKeys, clearSessionKey, getSessionKey, setSessionKey} from './session-keys.mjs';
 import {renderStatusBanner} from './status-banner.mjs';
+import {resolveInitialLocale, saveLocalePreference} from './locale-pref.mjs';
+import {
+  DEMO_COPY, buildDemoAuditSnapshot, buildDemoJobsSnapshot, clearDemoQueryParam, isDemoRequested,
+} from './demo-data.mjs';
 
 const UPSTREAM = 'alexandrepezzini/ai-job-radar-template';
 const API = 'https://api.github.com';
@@ -361,8 +365,8 @@ async function github(repo, token, signal, file = '') {
 
 const element = id => document.getElementById(id);
 const tabs = ['jobs', 'audit'];
-let locale = navigator.languages.map(value => ({en: 'en-US', pt: 'pt-BR', es: 'es-MX'})[value.split('-')[0]])
-  .find(Boolean) || 'en-US';
+let locale = resolveInitialLocale();
+let demoMode = false;
 let session = '';
 let active = null;
 let artifacts = {};
@@ -390,7 +394,18 @@ if (!hadHandoff && !element('repo').value) {
   }
 }
 let lastRepo = element('repo').value;
-const t = key => strings[locale][key];
+const t = key => strings[locale][key] ?? (DEMO_COPY[locale] ?? DEMO_COPY['en-US'])[key];
+
+function renderDemoBanner() {
+  const banner = element('demo-banner');
+  if (!banner) return;
+  const dc = DEMO_COPY[locale] ?? DEMO_COPY['en-US'];
+  banner.hidden = !demoMode;
+  const textNode = element('demo-banner-text');
+  if (textNode) textNode.textContent = dc.banner;
+  const exitBtn = element('exit-demo');
+  if (exitBtn) exitBtn.textContent = dc.exit;
+}
 
 function make(tag, label) {
   const node = document.createElement(tag);
@@ -415,6 +430,7 @@ function translate() {
   element('language').value = locale;
   for (const node of document.querySelectorAll('[data-t]')) node.textContent = t(node.dataset.t);
   for (const node of document.querySelectorAll('[data-label]')) node.setAttribute('aria-label', t(node.dataset.label));
+  renderDemoBanner();
   render();
 }
 
@@ -506,7 +522,7 @@ function renderJobs() {
       } catch {
         // The optimizer supports manual entry when storage is unavailable.
       }
-      window.location.assign('ats-optimizer.html');
+      window.location.assign(demoMode ? 'ats-optimizer.html?demo=1' : 'ats-optimizer.html');
     });
     actions.append(tailor);
     const simulate = make('button', t('simulateInterview'));
@@ -521,7 +537,7 @@ function renderJobs() {
       } catch {
         // The simulator supports manual entry when storage is unavailable.
       }
-      window.location.assign('ats-optimizer.html#simulator');
+      window.location.assign(demoMode ? 'ats-optimizer.html?demo=1#simulator' : 'ats-optimizer.html#simulator');
     });
     actions.append(simulate);
     if (job.glassdoor) {
@@ -632,17 +648,42 @@ function render() {
 function clearView(message = '') {
   active?.abort();
   active = null;
+  demoMode = false;
   artifacts = {};
   for (const id of ['token', 'search', 'source', 'location']) element(id).value = '';
   element('age').value = 'all';
   element('sort').value = 'date';
   session = message;
+  renderDemoBanner();
   render();
 }
 
 function clear(message = '') {
   clearAllSessionKeys();
+  clearDemoQueryParam();
   clearView(message);
+}
+
+function enterDemoMode() {
+  active?.abort();
+  active = null;
+  demoMode = true;
+  const nowMs = Date.now();
+  artifacts = {
+    jobs: {data: buildDemoJobsSnapshot(nowMs)},
+    audit: {data: buildDemoAuditSnapshot(nowMs)},
+  };
+  for (const id of ['search', 'source', 'location']) element(id).value = '';
+  element('age').value = 'all';
+  element('sort').value = 'fit';
+  session = '';
+  renderDemoBanner();
+  render();
+}
+
+function exitDemoMode() {
+  clearDemoQueryParam();
+  clearView();
 }
 
 async function getArtifact(repo, token, signal, kind, file) {
@@ -658,6 +699,7 @@ async function load(event) {
   if (active) return;
   const tokenInput = element('token');
   let token = tokenInput.value.trim() || getSessionKey('github');
+  clearDemoQueryParam();
   clearView();
   let controller;
   let timer;
@@ -708,7 +750,11 @@ element('tabs').addEventListener('keydown', event => {
 });
 element('language').addEventListener('change', event => {
   const value = event.currentTarget.value;
-  if (Object.hasOwn(strings, value)) { locale = value; translate(); }
+  if (Object.hasOwn(strings, value)) {
+    locale = value;
+    saveLocalePreference(value);
+    translate();
+  }
 });
 for (const event of ['input', 'change']) element('repo').addEventListener(event, () => {
   const value = element('repo').value;
@@ -736,6 +782,9 @@ element('search').addEventListener('input', renderJobs);
 for (const id of ['source', 'location', 'age', 'sort']) element(id).addEventListener('change', renderJobs);
 element('access-form').addEventListener('submit', load);
 element('clear').addEventListener('click', () => clear('cleared'));
+element('start-demo')?.addEventListener('click', enterDemoMode);
+element('exit-demo')?.addEventListener('click', exitDemoMode);
 window.addEventListener('pagehide', () => clearView());
 window.addEventListener('beforeunload', () => clearView());
 translate();
+if (isDemoRequested()) enterDemoMode();

@@ -11,6 +11,8 @@ import {
   reviewHeading,
   suggestProfile,
 } from './profile-suggestions.mjs';
+import {resolveInitialLocale, saveLocalePreference} from './locale-pref.mjs';
+import {DEMO_COPY, DEMO_PROFILE, clearDemoQueryParam, isDemoRequested} from './demo-data.mjs';
 
 const interfaceCopy = {
   'en-US': {
@@ -673,10 +675,55 @@ function resetReview() {
   updateButtons();
 }
 
+let demoMode = false;
+
+function renderDemoUi() {
+  const dc = DEMO_COPY[get('locale').value] ?? DEMO_COPY['en-US'];
+  const privacyEl = get('profile-privacy-microcopy');
+  if (privacyEl) privacyEl.textContent = dc.privacyMicrocopy;
+  const banner = get('demo-banner');
+  if (!banner) return;
+  banner.hidden = !demoMode;
+  const bannerText = get('demo-banner-text');
+  if (bannerText) bannerText.textContent = dc.banner;
+  const exitBtn = get('exit-demo');
+  if (exitBtn) exitBtn.textContent = dc.exit;
+}
+
+function enterDemoMode() {
+  demoMode = true;
+  get('titles').value = DEMO_PROFILE.titles;
+  get('skills').value = DEMO_PROFILE.skills;
+  get('region').value = DEMO_PROFILE.region;
+  if (get('salary')) get('salary').value = DEMO_PROFILE.salary;
+  get('review').value = DEMO_PROFILE.review;
+  ready = true;
+  renderDemoUi();
+  updateButtons();
+}
+
+function exitDemoMode() {
+  demoMode = false;
+  clearDemoQueryParam();
+  get('titles').value = '';
+  get('skills').value = '';
+  get('region').value = '';
+  if (get('salary')) get('salary').value = '';
+  ready = false;
+  clearReviewText();
+  resetReview();
+  renderDemoUi();
+}
+
 // Keep the same preference key and values as the standalone setup guide.
-const preference = navigator.language.toLowerCase();
-get('locale').value = preference.startsWith('pt') ? 'pt-BR' : preference.startsWith('es') ? 'es-MX' : 'en-US';
-get('locale').addEventListener('change', () => { resetReview(); render(); });
+get('locale').value = resolveInitialLocale();
+get('locale').addEventListener('change', () => {
+  saveLocalePreference(get('locale').value);
+  resetReview();
+  render();
+  renderDemoUi();
+});
+get('exit-demo')?.addEventListener('click', exitDemoMode);
 for (const id of fileInputs) {
   const input = get(id);
   const zone = get(`${id}-drop`);
@@ -797,3 +844,5 @@ get('download-resume').addEventListener('click', () => download('markdown'));
 get('gemini-session').hidden = !getSessionKey('gemini');
 render();
 updateButtons();
+renderDemoUi();
+if (isDemoRequested()) enterDemoMode();

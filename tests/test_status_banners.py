@@ -14,7 +14,8 @@ if TYPE_CHECKING:
 
 DOCS = Path(__file__).resolve().parents[1] / 'docs'
 BANNERS = {
-    'index.html': {'status', 'repo-preview', 'input-error'},
+    'index.html': {'privacy-status'},
+    'setup.html': {'status', 'repo-preview', 'input-error'},
     'jobs.html': {'session-status', 'jobs-status', 'audit-status', 'token-session-status'},
     'profile.html': {'status', 'publication-status', 'gemini-status', 'gemini-action-status',
                      'gemini-session-status', 'ats-status', 'token-copy-status', 'parsed-repository',
@@ -86,7 +87,7 @@ class StatusBannerBrowserTests(unittest.TestCase):
             page.route('**/*', serve)
             page.add_init_script("window.cspViolations = []; addEventListener('securitypolicyviolation', "
                                  "event => window.cspViolations.push(event.violatedDirective));")
-            page.goto(f'{origin}index.html')
+            page.goto(f'{origin}setup.html')
             page.locator('#local-setup > summary').click()
             banner = page.locator('#input-error')
             repo = page.locator('#repo')
@@ -108,11 +109,11 @@ class StatusBannerBrowserTests(unittest.TestCase):
 
             # Exercise the shared renderer against every real page, including tones that need a network fixture.
             axe = (DOCS.parent / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8')
-            for path, target in (('index.html', '#status'), ('jobs.html', '#session-status'),
+            for path, target in (('setup.html', '#status'), ('jobs.html', '#session-status'),
                                  ('profile.html', '#status'), ('ats-optimizer.html', '#diagnostic-panel')):
                 with self.subTest(page=path):
                     page.goto(f'{origin}{path}')
-                    if path == 'index.html':
+                    if path == 'setup.html':
                         page.locator('#local-setup > summary').click()
                     page.evaluate(axe)
                     banner = page.locator(target)
