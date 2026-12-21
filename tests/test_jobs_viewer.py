@@ -201,32 +201,49 @@ class JobsViewerBrowserTests(unittest.TestCase):
         self.jobs['matches'] = [
             {**self.job('Role', 'BeyondTrust', 80, now), 'glassdoor_url': review},
             {**self.job('Other role', 'BeyondTrust Consulting', 80, now), 'glassdoor_url': review},
+            self.job('Agency role', 'Crossover, Inc.', 80, now),
         ]
         self.load()
         self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text())
-        for locale, label, sim_label in (
-            ('en-US', 'Apply / View job', 'Simulate interview'),
-            ('pt-BR', 'Candidatar-se / Ver vaga', 'Simular entrevista'),
-            ('es-MX', 'Postularse / Ver vacante', 'Simular entrevista'),
+        for locale, label, sim_label, search_label in (
+            ('en-US', 'Apply / View job', 'Simulate interview', 'Learn more about the company (search)'),
+            ('pt-BR', 'Candidatar-se / Ver vaga', 'Simular entrevista', 'Saiba mais sobre a empresa (pesquisa)'),
+            ('es-MX', 'Postularse / Ver vacante', 'Simular entrevista', 'Conoce más sobre la empresa (búsqueda)'),
         ):
             self.page.locator('#language').select_option(locale)
             for theme in ('light', 'dark'):
                 with self.subTest(locale=locale, theme=theme):
                     self.page.locator('#theme').select_option(theme)
                     actions = self.page.locator('.card-actions')
-                    expect(actions).to_have_count(2)
-                    expect(actions.first.locator(':scope > *')).to_have_count(4)
-                    expect(actions.last.locator(':scope > *')).to_have_count(3)
-                    apply = actions.first.get_by_role('link', name=label)
-                    expect(actions.first.get_by_role('button', name=sim_label)).to_be_visible()
+                    expect(actions).to_have_count(3)
+                    expect(actions.nth(0).locator(':scope > *')).to_have_count(4)
+                    expect(actions.nth(1).locator(':scope > *')).to_have_count(4)
+                    expect(actions.nth(2).locator(':scope > *')).to_have_count(3)
+                    apply = actions.nth(0).get_by_role('link', name=label)
+                    expect(actions.nth(0).get_by_role('button', name=sim_label)).to_be_visible()
                     expect(apply).to_have_attribute('href', 'https://jobs.example.invalid/role')
                     expect(apply).to_have_attribute('target', '_blank')
                     expect(apply).to_have_attribute('rel', 'noopener noreferrer')
-                    self.assertEqual(actions.first.evaluate("node => getComputedStyle(node).gap"), '8px')
-                    for control in actions.first.locator(':scope > *').all():
-                        self.assertTrue(control.evaluate("node => Math.min(node.offsetWidth, node.offsetHeight) >= 24"))
+                    # Card 2 rejected spoofed Glassdoor URL and fell back to safe Google company search.
+                    fallback = actions.nth(1).get_by_role('link', name=search_label)
+                    expect(fallback).to_be_visible()
+                    fallback_href = fallback.get_attribute('href') or ''
+                    self.assertTrue(fallback_href.startswith('https://www.google.com/search?q='))
+                    self.assertIn('BeyondTrust+Consulting', fallback_href)
+                    expect(fallback).to_have_attribute('target', '_blank')
+                    expect(fallback).to_have_attribute('rel', 'noopener noreferrer')
+                    expect(actions.nth(1).locator('a[href*="glassdoor.com"]')).to_have_count(0)
+                    # Card 3 (undisclosed staffing) omits both Glassdoor and company search links.
+                    expect(actions.nth(2).locator('a[href*="google.com/search"]')).to_have_count(0)
+                    expect(actions.nth(2).locator('a[href*="glassdoor"]')).to_have_count(0)
+                    self.assertEqual(actions.nth(0).evaluate("node => getComputedStyle(node).gap"), '8px')
+                    for idx in (0, 1, 2):
+                        for control in actions.nth(idx).locator(':scope > *').all():
+                            self.assertTrue(
+                                control.evaluate("node => Math.min(node.offsetWidth, node.offsetHeight) >= 24")
+                            )
                     self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
-                    self.assertEqual(actions.first.evaluate("""async node => (await axe.run(node)).violations
+                    self.assertEqual(actions.nth(1).evaluate("""async node => (await axe.run(node)).violations
                         .map(item => item.id)"""), [])
 
     def test_handoff_prefills_repository_without_loading_or_retaining_token(self) -> None:
