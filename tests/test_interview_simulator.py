@@ -335,6 +335,43 @@ console.log(JSON.stringify({
             self.assertEqual(unexpected, [])
             browser.close()
 
+    @unittest.skipUnless(os.getenv("RUN_A11Y") == "1", "requires Chromium")
+    def test_simulate_handoff_auto_analyzes_and_opens_simulator(self) -> None:
+        from playwright.sync_api import Route, sync_playwright
+
+        origin = "https://fixture.invalid/"
+
+        def serve(route: Route) -> None:
+            url = route.request.url
+            clean_path = url.removeprefix(origin).split("#", 1)[0]
+            path = Path("docs") / clean_path
+            if url.startswith(origin) and path.parent == Path("docs") and path.is_file():
+                route.fulfill(path=path, content_type="text/javascript" if path.suffix == ".mjs" else None)
+            else:
+                route.abort()
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 375, "height": 812})
+            page.set_default_timeout(5000)
+            page.route("**/*", serve)
+            page.add_init_script("""(() => {
+              sessionStorage.setItem('ats-job-context', JSON.stringify({
+                title: 'Senior Support Engineer',
+                company: 'SyntheticCorp',
+                description_excerpt: 'Splunk Linux Python SQL troubleshooting',
+                intent: 'simulate'
+              }));
+            })();""")
+            page.goto(origin + "ats-optimizer.html#simulator")
+            # Auto-analyzed & simulator expanded with one-shot handoff key cleared
+            self.assertFalse(page.is_hidden("#results"))
+            self.assertTrue(page.evaluate("document.getElementById('simulator').open"))
+            self.assertFalse(page.is_disabled("#sim-disclaimer-ack"))
+            self.assertIsNone(page.evaluate("sessionStorage.getItem('ats-job-context')"))
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
