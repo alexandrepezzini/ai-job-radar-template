@@ -75,7 +75,6 @@ _GENERIC_PLACEHOLDER_SLUGS: frozenset[str] = frozenset(
 
 _RELOC_PROBE_PROVIDERS: tuple[company_catalog.SupportedAts, ...] = (
     "greenhouse",
-    "greenhouse_eu",
     "ashby",
     "lever",
     "lever_eu",
@@ -659,6 +658,7 @@ def relocate_rotten_entry(
     http_get: ats_adapters.HttpGetFn | None = None,
     http_post: ats_adapters.HttpPostFn | None = None,
     robots_allow: Callable[[str, str], bool] | None = None,
+    deadline: float | None = None,
     now: datetime | None = None,
 ) -> tuple[company_catalog.CatalogEntry, RelocationEvent]:
     """Verify reachability and deterministically relocate or quarantine a flagged/rotten board."""
@@ -669,6 +669,19 @@ def relocate_rotten_entry(
     )
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
     now_iso = now_utc.isoformat()
+
+    def _budget_expired() -> bool:
+        return deadline is not None and time.monotonic() >= deadline
+
+    def _skip_budget() -> tuple[company_catalog.CatalogEntry, RelocationEvent]:
+        return company_catalog._copy_entry(entry), RelocationEvent(
+            old_id=entry["id"],
+            new_id=None,
+            company=entry["company"],
+            action="skipped_budget",
+            reason="time_budget_exceeded",
+            job_count=0,
+        )
 
     current = probe_target(
         entry["ats"],
@@ -708,6 +721,8 @@ def relocate_rotten_entry(
     slug_candidates = generate_slug_candidates(entry["company"], entry["slug"])
     for cand_slug in slug_candidates[:8]:
         for provider in _RELOC_PROBE_PROVIDERS:
+            if _budget_expired():
+                return _skip_budget()
             cand_id = company_catalog.entry_id(provider, cand_slug)
             if cand_id == entry["id"] or cand_id in existing_ids:
                 continue
@@ -738,7 +753,11 @@ def relocate_rotten_entry(
                     job_count=outcome["job_count"],
                 )
 
+    if _budget_expired():
+        return _skip_budget()
     for page_url in _find_official_career_pages(entry["company"], entry.get("careers_url"), http_get=get_fn):
+        if _budget_expired():
+            return _skip_budget()
         try:
             canonical_page, host, _ = https_target(page_url)
         except OutboundPolicyError:
@@ -749,6 +768,8 @@ def relocate_rotten_entry(
         if resp is None or resp.status_code != 200:
             continue
         for target in extract_ats_targets_from_html(resp.text, canonical_page, entry["company"]):
+            if _budget_expired():
+                return _skip_budget()
             cand_id = company_catalog.entry_id(target["ats"], target["slug"])
             if cand_id == entry["id"] or cand_id in existing_ids:
                 continue
@@ -886,9 +907,10 @@ def run_health_and_relocation_sweep(
     events: list[RelocationEvent] = []
     recovered = relocated = quarantined = rate_limited = skipped = checked = 0
     started = time.monotonic()
+    deadline = started + max(1, int(max_seconds))
 
     for entry in due:
-        if len(events) >= max_relocations or (time.monotonic() - started) >= max_seconds:
+        if len(events) >= max_relocations or time.monotonic() >= deadline:
             skipped += 1
             continue
         checked += 1
@@ -920,8 +942,13 @@ def run_health_and_relocation_sweep(
             http_get=get_fn,
             http_post=post_fn,
             robots_allow=effective_robots,
+            deadline=deadline,
             now=now_utc,
         )
+        if ev["action"] == "skipped_budget":
+            by_id[entry["id"]] = new_entry
+            skipped += 1
+            continue
         events.append(ev)
         if ev["action"] == "relocated" and new_entry["id"] != entry["id"]:
             by_id.pop(entry["id"], None)
