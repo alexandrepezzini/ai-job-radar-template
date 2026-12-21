@@ -1,2 +1,5 @@
 # ADR-011 · Company context (branch)
 Accepted 2026-12-18. Derive disclosure in delivery and the viewer. Keep snapshot v1, ranking and the verified review registry. The alias list is advisory and cannot identify every intermediary. Prefer application links when space is limited.
+
+## Amendment — 2026-12-21 (Safe external company search fallback)
+When a posting names a `disclosed` company without a verified entry in the Glassdoor review registry, both the private jobs viewer (`docs/jobs.html`) and delivery notifications (Telegram / digest) may render an explicit secondary link (`Learn more about the company (search)` / `Saiba mais sobre a empresa (pesquisa)` / `Conoce más sobre la empresa (búsqueda)`) targeting the fixed static origin `https://www.google.com/search` with the sanitized, length-bounded, URL-encoded company name. Verified Glassdoor profile URLs remain strictly gated to exact verified employer IDs and are never guessed; `undisclosed_staffing` intermediaries and blank company names omit both links.

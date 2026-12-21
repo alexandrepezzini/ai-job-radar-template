@@ -46,7 +46,8 @@ const strings = {
     count: '{shown} of {total} jobs shown.', auditReady: 'Audit loaded.', generated: 'Snapshot generated (UTC)', foundOn: 'Found',
     fit: 'Fit', salary: 'Salary', sources: 'Source health', status: 'Status', details: 'Detail mode', fetched: 'Fetched', matched: 'Matched',
     skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', disclosed: 'Listed company',
-    undisclosed_staffing: 'End employer may be undisclosed', glassdoor: 'Learn more about the company (Glassdoor)', connections: 'LinkedIn connections',
+    undisclosed_staffing: 'End employer may be undisclosed', glassdoor: 'Learn more about the company (Glassdoor)',
+    companySearch: 'Learn more about the company (search)', connections: 'LinkedIn connections',
   },
   'pt-BR': {
     tailorAts: 'Adaptar currículo para ATS', simulateInterview: 'Simular entrevista', apply: 'Candidatar-se / Ver vaga',
@@ -87,7 +88,8 @@ const strings = {
     count: '{shown} de {total} vagas exibidas.', auditReady: 'Auditoria carregada.', generated: 'Registro gerado em (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidade', salary: 'Salário', sources: 'Estado das fontes', status: 'Status', details: 'Nível de detalhes', fetched: 'Coletadas', matched: 'Correspondências',
     skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', disclosed: 'Empresa anunciada',
-    undisclosed_staffing: 'O empregador final pode não ter sido divulgado', glassdoor: 'Saiba mais sobre a empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
+    undisclosed_staffing: 'O empregador final pode não ter sido divulgado', glassdoor: 'Saiba mais sobre a empresa (Glassdoor)',
+    companySearch: 'Saiba mais sobre a empresa (pesquisa)', connections: 'Conexões no LinkedIn',
   },
   'es-MX': {
     tailorAts: 'Adaptar currículum para ATS', simulateInterview: 'Simular entrevista', apply: 'Postularse / Ver vacante',
@@ -128,7 +130,8 @@ const strings = {
     count: '{shown} de {total} vacantes visibles.', auditReady: 'Auditoría cargada.', generated: 'Registro generado (UTC)', foundOn: 'Encontrada',
     fit: 'Compatibilidad', salary: 'Sueldo', sources: 'Estado de las fuentes', status: 'Estado', details: 'Nivel de detalle', fetched: 'Recopiladas', matched: 'Coincidencias',
     skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva', disclosed: 'Empresa anunciada',
-    undisclosed_staffing: 'Es posible que no se indique el empleador final', glassdoor: 'Conoce más sobre la empresa (Glassdoor)', connections: 'Contactos de LinkedIn',
+    undisclosed_staffing: 'Es posible que no se indique el empleador final', glassdoor: 'Conoce más sobre la empresa (Glassdoor)',
+    companySearch: 'Conoce más sobre la empresa (búsqueda)', connections: 'Contactos de LinkedIn',
   },
 };
 
@@ -221,6 +224,15 @@ function glassdoorURL(value, company) {
   const id = glassdoorEmployers.get(name);
   // Unknown employers come from the private snapshot; also check their canonical slug here.
   return name && name === normalized(match[1]) && (!id || match[2] === id) ? value : null;
+}
+
+function companySearchURL(company) {
+  if (typeof company !== 'string') return null;
+  const cleaned = company.replace(/[\x00-\x1f\x7f-\x9f<>"']/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 120).trim();
+  if (!cleaned || companyDisclosure(cleaned) !== 'disclosed') return null;
+  const url = new URL('https://www.google.com/search');
+  url.searchParams.set('q', `${cleaned} company reviews`);
+  return url.href;
 }
 
 function count(value) {
@@ -512,7 +524,12 @@ function renderJobs() {
       window.location.assign('ats-optimizer.html#simulator');
     });
     actions.append(simulate);
-    if (job.glassdoor) appendLink(actions, t('glassdoor'), job.glassdoor);
+    if (job.glassdoor) {
+      appendLink(actions, t('glassdoor'), job.glassdoor);
+    } else {
+      const searchUrl = companySearchURL(job.company);
+      if (searchUrl) appendLink(actions, t('companySearch'), searchUrl);
+    }
     card.append(actions);
     fragment.append(card);
   }

@@ -2115,6 +2115,15 @@ def company_disclosure(company: str) -> Literal["disclosed", "undisclosed_staffi
     return "disclosed"
 
 
+def company_search_url(company: str) -> str | None:
+    """Build a safe fixed-origin external search link for disclosed companies without a verified Glassdoor profile."""
+    cleaned = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f<>\"']", " ", company).split())[:120].strip()
+    if not cleaned or company_disclosure(cleaned) != "disclosed":
+        return None
+    query = urllib.parse.quote_plus(f"{cleaned} company reviews")
+    return f"{PROTO}www.google.com/search?q={query}"
+
+
 def send_telegram(
     token: str, chat_id: str, job: Mapping[str, object], fit: Mapping[str, Any], sal: str, tz: object, *,
     locale: str = "en-US", connection_names: object = None,
@@ -2143,6 +2152,10 @@ def send_telegram(
         msg = extended
     if (reviews := resolve_glassdoor_url(c)) is not None:
         extended = f"{msg}\n<a href='{html_lib.escape(reviews)}'>{html_lib.escape(labels['glassdoor'])}</a>"
+        if len(extended.encode("utf-16-le")) // 2 <= TELEGRAM_TEXT_LIMIT:
+            msg = extended
+    elif (search := company_search_url(c)) is not None:
+        extended = f"{msg}\n<a href='{html_lib.escape(search)}'>{html_lib.escape(labels['company_search'])}</a>"
         if len(extended.encode("utf-16-le")) // 2 <= TELEGRAM_TEXT_LIMIT:
             msg = extended
     return _telegram_post(token, chat_id, msg, parse_mode="HTML")
@@ -2471,6 +2484,9 @@ def _job_digest_line(
     if (reviews := resolve_glassdoor_url(company)) is not None:
         label = labels["glassdoor"]
         line += f" | {label}: {reviews}"
+    elif (search := company_search_url(company)) is not None:
+        label = labels["company_search"]
+        line += f" | {label}: {search}"
     return line
 
 

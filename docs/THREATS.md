@@ -13,7 +13,7 @@
 A pasted URL can carry credentials or instructions. Strip links locally before keyword extraction and prompt review. Reject link-only input without navigation, logging, persistence or network access. Regression cases include credentials and query tokens in mixed text.
 
 ### Company context
-Untrusted names can imply a false employer. Use exact aliases and advisory language only. Reuse verified HTTPS reviews without query parameters, automatic requests or additional data storage. Reject mismatched and query-bearing links in the viewer.
+Untrusted names can imply a false employer or attempt URL/markup injection. Use exact aliases and advisory language only. Reuse verified HTTPS reviews without query parameters, automatic requests or additional data storage; reject mismatched and query-bearing Glassdoor links in the viewer. For disclosed companies without a verified Glassdoor profile, emit only a fixed-origin `https://www.google.com/search` link with control-stripped, length-bounded (≤ 120 chars), percent-encoded query text (`target="_blank"`, `rel="noopener noreferrer"`), and omit it for `undisclosed_staffing` or blank names.
 
 ### Interview preparation
 Local redaction alone can miss identifiers. Only approved skill, role, level, locale and persona codes enter the reviewed Gemini prompt. No free-form source, employer, contact fields or links. The provider can infer skill interests. Use the existing bounded client and key handling, require fresh consent, reject unsupported skills, markup and reflected keys. Keep output in memory, never merge it into exports. Test tag injection, stale responses and malformed answers offline.
