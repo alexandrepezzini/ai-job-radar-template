@@ -16,7 +16,7 @@ jobs:
   audit-funnel:
     if: github.event.repository.private == true && github.repository != 'alexandrepezzini/ai-job-radar-template' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     permissions:
       contents: write # Persist audit output and discovery state.
     steps:
@@ -41,7 +41,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           LINKEDIN_POST_LEADS: ${{ vars.LINKEDIN_POST_LEADS }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: python weekly_audit.py
+        run: python weekly_audit.py --mode finalize-or-full
       - name: Persist audit results
         if: steps.audit.outcome == 'success'
         env:
@@ -50,4 +50,4 @@ jobs:
           scripts/commit_state.sh 'docs: update weekly funnel audit results' \
             weekly_audit_report.md state/ats_registry.json state/discovered_career_pages.json \
             state/pending_roles.json state/glassdoor_registry.json data/latest_audit.json \
-            state/company_catalog.json state/board_health_report.json
+            state/company_catalog.json state/board_health_report.json state/audit_staging.json

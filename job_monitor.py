@@ -111,35 +111,49 @@ DOMAIN_DELAYS = {
     "jobs.deel.com": (0.35, 0.70),
 }
 MAX_CONSECUTIVE_429_PER_HOST = 4
+MAX_TOTAL_429_PER_HOST = 10
 _DOMAIN_LOCKS: dict[str, LockType] = {}
 _DOMAIN_LAST_CALL: dict[str, float] = {}
 _GLOBAL_LOCK = threading.Lock()
 RATE_LIMIT_STATS: Counter[str] = Counter()
 _HOST_CONSECUTIVE_429: Counter[str] = Counter()
+_HOST_TOTAL_429: Counter[str] = Counter()
 _CIRCUIT_OPEN_HOSTS: set[str] = set()
 _JITTER = SystemRandom()  # Timing only, never used for security decisions.
 
 
 def reset_host_circuit_breakers() -> None:
-    """Clear per-host consecutive-429 circuit breakers between independent runs/batches."""
+    """Clear per-host consecutive and cumulative 429 circuit breakers between runs/batches."""
     with _GLOBAL_LOCK:
         _HOST_CONSECUTIVE_429.clear()
+        _HOST_TOTAL_429.clear()
         _CIRCUIT_OPEN_HOSTS.clear()
 
 
-def _record_host_status(host: str, status_code: int) -> None:
+def _record_host_status(host: str, status_code: int) -> bool:
+    """Record host HTTP status; return True if this call leaves the host circuit breaker open."""
     with _GLOBAL_LOCK:
         if status_code in (429, 999):
             RATE_LIMIT_STATS[f"{host}:{status_code}"] += 1
             _HOST_CONSECUTIVE_429[host] += 1
-            if _HOST_CONSECUTIVE_429[host] >= MAX_CONSECUTIVE_429_PER_HOST and host not in _CIRCUIT_OPEN_HOSTS:
+            _HOST_TOTAL_429[host] += 1
+            consecutive_hit = _HOST_CONSECUTIVE_429[host] >= MAX_CONSECUTIVE_429_PER_HOST
+            cumulative_hit = _HOST_TOTAL_429[host] >= MAX_TOTAL_429_PER_HOST
+            if (consecutive_hit or cumulative_hit) and host not in _CIRCUIT_OPEN_HOSTS:
                 _CIRCUIT_OPEN_HOSTS.add(host)
+                reason = (
+                    f"{MAX_CONSECUTIVE_429_PER_HOST} consecutive"
+                    if consecutive_hit
+                    else f"{_HOST_TOTAL_429[host]} cumulative"
+                )
                 logger.warning(
-                    "[CIRCUIT BREAKER] %s suspended after %d consecutive %d responses",
-                    host, MAX_CONSECUTIVE_429_PER_HOST, status_code,
+                    "[CIRCUIT BREAKER] %s suspended after %s %d responses",
+                    host, reason, status_code,
                 )
         else:
+            # Intermittent 200s clear only the consecutive streak, never the cumulative run cap.
             _HOST_CONSECUTIVE_429.pop(host, None)
+        return host in _CIRCUIT_OPEN_HOSTS
 
 
 def safe_get(
@@ -185,10 +199,12 @@ def safe_get(
                 url, headers=req_headers, timeout=timeout, host_policy=allowed,
                 allow_redirects=allow_redirects, same_origin=same_origin,
             )
-            _record_host_status(host, r.status_code)
+            breaker_open = _record_host_status(host, r.status_code)
             if r.status_code not in (429, 999, 500, 502, 503, 504):
                 return r
             if r.status_code in (429, 999):
+                if breaker_open:
+                    return r if return_rate_limit_response else None
                 # Preserve the existing rate-limit backoff for retries, including LinkedIn.
                 backoff = min(30.0, backoff + _JITTER.uniform(1.5, 3.5))
                 if attempt + 1 < attempts:
@@ -254,10 +270,12 @@ def safe_post(
                 host_policy=allowed,
                 allow_redirects=False,
             )
-            _record_host_status(host, r.status_code)
+            breaker_open = _record_host_status(host, r.status_code)
             if r.status_code not in (429, 999, 500, 502, 503, 504):
                 return r
             if r.status_code in (429, 999):
+                if breaker_open:
+                    return r
                 backoff = min(30.0, backoff + _JITTER.uniform(1.5, 3.5))
                 if attempt + 1 < attempts:
                     logger.warning("[RATE LIMIT %s] %s: waiting %.1fs", r.status_code, host, backoff)
@@ -932,7 +950,7 @@ class BoardFailure(TypedDict):
 
 _BOARD_FAILURE_LIMIT = 10
 _INCOMPLETE_STOPS = frozenset({
-    "page_cap", "query_cap", "detail_cap", "result_cap", "repeated_page", "repeated_cursor", "no_total",
+    "page_cap", "query_cap", "detail_cap", "result_cap", "time_cap", "repeated_page", "repeated_cursor", "no_total",
 })
 
 
@@ -1848,8 +1866,15 @@ def _linkedin_publication_date(raw: str) -> datetime | None:
         return None
 
 
-def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
+def fetch_linkedin(
+    q: str | tuple[str, ...],
+    loc: str,
+    *,
+    max_seconds: float = 90.0,
+    max_details: int = _LINKEDIN_DETAIL_LIMIT,
+) -> SourceJobs:
     out = SourceJobs()
+    deadline = time.monotonic() + max_seconds
     origin = f"{PROTO}{ATS_API_HOSTS['linkedin']}"
     guest = f"{origin}/jobs-guest/jobs/api"
     queries = (q,) if isinstance(q, str) else q[:_LINKEDIN_BATCH_LIMIT]
@@ -1857,7 +1882,13 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
         out.pagination_stops["query_cap"] = 1
     cards: dict[str, dict] = {}
     for keywords in queries:
+        if time.monotonic() >= deadline:
+            out.pagination_stops["time_cap"] = 1
+            break
         for start in (0, _LINKEDIN_PAGE_SIZE):
+            if time.monotonic() >= deadline:
+                out.pagination_stops["time_cap"] = 1
+                break
             query = urllib.parse.urlencode({
                 "keywords": keywords, "location": loc, "f_WT": "2", "f_TPR": "r2592000", "start": start,
             })
@@ -1931,7 +1962,10 @@ def fetch_linkedin(q: str | tuple[str, ...], loc: str) -> SourceJobs:
 
     detail_attempts = 0
     for job_id, job in cards.items():
-        if detail_attempts >= _LINKEDIN_DETAIL_LIMIT:
+        if time.monotonic() >= deadline:
+            out.pagination_stops["time_cap"] = 1
+            break
+        if detail_attempts >= max_details:
             out.pagination_stops["detail_cap"] = 1
             break
         title_reason = cfg.title_rejection_reason(_source_text(job["title"]))
@@ -2193,74 +2227,100 @@ def _tally(counts: dict[str, int], reason: str, amount: int = 1) -> None:
         counts[reason] = counts.get(reason, 0) + amount
 
 
-def collect_sources(prof: Mapping[str, object]) -> tuple[list[dict], dict[str, SourceHealth]]:
+def collect_sources(
+    prof: Mapping[str, object],
+    *,
+    tasks: Iterable[tuple[str, Any, tuple[Any, ...]]] | None = None,
+    max_seconds: float | None = None,
+) -> tuple[list[dict], dict[str, SourceHealth]]:
     """Collect postings and report coverage independently of matching and alerts."""
     raw_jobs: list[dict] = []
     health: dict[str, SourceHealth] = {}
     available: set[str] = set()
-    with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as pool:
+    deadline = (time.monotonic() + max_seconds) if max_seconds is not None else None
+    task_items = list(iter_source_tasks(prof)) if tasks is None else list(tasks)
+    pool = ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS)
+    budget_exceeded = False
+    try:
         futures = {}
-        for label, fetch, args in iter_source_tasks(prof):
+        for label, fetch, args in task_items:
             health.setdefault(label, {
                 "jobs": 0, "errors": 0, "collection_status": "complete",
                 "description_counts": {"description": 0, "title_location_only": 0, "missing": 0},
                 "failure_counts": {}, "pagination_stops": {},
             })
             futures[pool.submit(fetch, *args)] = label
-        for future in as_completed(futures):
-            label = futures[future]
-            metrics = health[label]
-            try:
-                jobs = future.result()
-                if not isinstance(jobs, list):
-                    raise TypeError("Unexpected source result")
-            except Exception as exc:
-                logger.warning("[SOURCE] %s failed (%s)", label, type(exc).__name__)
-                metrics["errors"] += 1
-                _tally(metrics["failure_counts"], "task_error")
-                continue
-            valid = [j for j in jobs if isinstance(j, dict)]
-            errors = len(jobs) - len(valid)
-            _tally(metrics["failure_counts"], "invalid_payload", errors)
-            if valid or (not isinstance(jobs, SourceJobs) and not errors):
-                available.add(label)
-            if isinstance(jobs, SourceJobs):
-                if jobs.valid_listings:
+        remaining_timeout = max(0.1, deadline - time.monotonic()) if deadline is not None else None
+        try:
+            for future in as_completed(futures, timeout=remaining_timeout):
+                label = futures[future]
+                metrics = health[label]
+                try:
+                    jobs = future.result()
+                    if not isinstance(jobs, list):
+                        raise TypeError("Unexpected source result")
+                except Exception as exc:
+                    logger.warning("[SOURCE] %s failed (%s)", label, type(exc).__name__)
+                    metrics["errors"] += 1
+                    _tally(metrics["failure_counts"], "task_error")
+                    continue
+                valid = [j for j in jobs if isinstance(j, dict)]
+                errors = len(jobs) - len(valid)
+                _tally(metrics["failure_counts"], "invalid_payload", errors)
+                if valid or (not isinstance(jobs, SourceJobs) and not errors):
                     available.add(label)
-                errors += jobs.errors
-                for reason, count in jobs.failure_counts.items():
-                    _tally(metrics["failure_counts"], reason, count)
-                _tally(metrics["failure_counts"], "unknown", jobs.errors - sum(jobs.failure_counts.values()))
-                stops = jobs.pagination_stops.copy()
-                if jobs.query_stops:
-                    stops.update(jobs.query_stops.values())
-                elif jobs.pagination_stop and not stops[jobs.pagination_stop]:
-                    stops[jobs.pagination_stop] = 1
-                for reason, count in stops.items():
-                    _tally(metrics["pagination_stops"], reason, count)
-                if jobs.board_failures:
-                    metrics["board_failures"] = sorted(
-                        metrics.get("board_failures", []) + jobs.board_failures,
-                        key=lambda item: (item["slug"], item["status"]),
-                    )[:_BOARD_FAILURE_LIMIT]
-                if stops:
-                    logger.info("[SOURCE] %s: %d listing pages, %d postings, stops: %s",
-                                label, jobs.pages, len(valid), dict(sorted(stops.items())))
-            for job in valid:
-                kind: DescriptionKind = "missing"
-                if _source_text(job.get("description")).strip():
-                    if job.get("source") in ("Workday", "SmartRecruiters"):
-                        kind = "title_location_only"
-                    else:
-                        kind = jobs.description_kinds.get(id(job), "description") if isinstance(jobs, SourceJobs) else (
-                            "description"
-                        )
-                metrics["description_counts"][kind] += 1
-            if errors:
-                logger.warning("[SOURCE] %s encountered %d errors", label, errors)
-            metrics["errors"] += errors
-            metrics["jobs"] += len(valid)
-            raw_jobs.extend(valid)
+                if isinstance(jobs, SourceJobs):
+                    if jobs.valid_listings:
+                        available.add(label)
+                    errors += jobs.errors
+                    for reason, count in jobs.failure_counts.items():
+                        _tally(metrics["failure_counts"], reason, count)
+                    _tally(metrics["failure_counts"], "unknown", jobs.errors - sum(jobs.failure_counts.values()))
+                    stops = jobs.pagination_stops.copy()
+                    if jobs.query_stops:
+                        stops.update(jobs.query_stops.values())
+                    elif jobs.pagination_stop and not stops[jobs.pagination_stop]:
+                        stops[jobs.pagination_stop] = 1
+                    for reason, count in stops.items():
+                        _tally(metrics["pagination_stops"], reason, count)
+                    if jobs.board_failures:
+                        metrics["board_failures"] = sorted(
+                            metrics.get("board_failures", []) + jobs.board_failures,
+                            key=lambda item: (item["slug"], item["status"]),
+                        )[:_BOARD_FAILURE_LIMIT]
+                    if stops:
+                        logger.info("[SOURCE] %s: %d listing pages, %d postings, stops: %s",
+                                    label, jobs.pages, len(valid), dict(sorted(stops.items())))
+                for job in valid:
+                    kind: DescriptionKind = "missing"
+                    if _source_text(job.get("description")).strip():
+                        if job.get("source") in ("Workday", "SmartRecruiters"):
+                            kind = "title_location_only"
+                        else:
+                            kind = (
+                                jobs.description_kinds.get(id(job), "description")
+                                if isinstance(jobs, SourceJobs)
+                                else "description"
+                            )
+                    metrics["description_counts"][kind] += 1
+                if errors:
+                    logger.warning("[SOURCE] %s encountered %d errors", label, errors)
+                metrics["errors"] += errors
+                metrics["jobs"] += len(valid)
+                raw_jobs.extend(valid)
+                if deadline is not None and time.monotonic() >= deadline:
+                    budget_exceeded = True
+                    break
+        except TimeoutError:
+            budget_exceeded = True
+        if budget_exceeded:
+            for fut, label in futures.items():
+                if not fut.done():
+                    fut.cancel()
+                    _tally(health[label]["pagination_stops"], "time_cap")
+            logger.warning("[SOURCE] Collection reached max_seconds budget (%.0fs)", max_seconds or 0.0)
+    finally:
+        pool.shutdown(wait=not budget_exceeded, cancel_futures=budget_exceeded)
     for label, metrics in health.items():
         if _INCOMPLETE_STOPS.intersection(metrics["pagination_stops"]):
             metrics["collection_status"] = "partial"
