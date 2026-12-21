@@ -1,0 +1,74 @@
+name: Weekly Funnel Audit Collect Batches
+
+on:
+  schedule:
+    - cron: '17 1 * * 0'
+    - cron: '17 4 * * 0'
+    - cron: '17 7 * * 0'
+    - cron: '17 10 * * 0'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: 'Audit batch slice k/N'
+        required: true
+        default: '1/4'
+        type: choice
+        options:
+          - '1/4'
+          - '2/4'
+          - '3/4'
+          - '4/4'
+
+permissions: {}
+
+concurrency:
+  group: repo-state-writer
+  cancel-in-progress: false
+
+jobs:
+  audit-collect-batch:
+    if: github.event.repository.private == true && github.repository != 'alexandrepezzini/ai-job-radar-template' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: Install runtime dependencies
+        run: python -m pip install --require-hashes -r requirements.lock
+      - name: Collect weekly audit batch
+        id: audit_batch
+        if: hashFiles('user_profile.json') != ''
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          INPUT_BATCH: ${{ inputs.batch }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BATCH="1/4"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            case "$EVENT_SCHEDULE" in
+              "17 1 * * 0")  BATCH="1/4" ;;
+              "17 4 * * 0")  BATCH="2/4" ;;
+              "17 7 * * 0")  BATCH="3/4" ;;
+              "17 10 * * 0") BATCH="4/4" ;;
+            esac
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_BATCH" ]; then
+            BATCH="$INPUT_BATCH"
+          fi
+          python weekly_audit.py --mode collect --batch "$BATCH"
+      - name: Persist staged weekly audit slice
+        if: steps.audit_batch.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/commit_state.sh 'chore: update staged weekly audit batch' state/audit_staging.json state/company_catalog.json
