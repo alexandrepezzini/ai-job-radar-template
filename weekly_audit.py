@@ -16,6 +16,7 @@ from html import unescape
 from urllib.parse import urlencode, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from requests import RequestException
+import audit_staging
 import board_health
 import company_catalog
 import config as cfg
@@ -502,6 +503,7 @@ def _rotate_companies(names: list[str], now: datetime) -> list[str]:
 def _weekly_discovery(
     profile: Mapping[str, object], raw_jobs: list[dict[str, Any]], *, now: datetime,
     resume_text: str, target_region: str | None, min_fit: float, board_hints: Mapping[str, list[str]],
+    page_match_counts: Mapping[str, int] | None = None,
 ) -> DiscoverySummary:
     pages = load_career_pages()
     board_names = {
@@ -519,10 +521,13 @@ def _weekly_discovery(
     for page in pages:
         url = page["careers_url"]
         if url in active_urls and weekly_scan_due(page, now):
-            postings, _, _ = mv.assess_unique_postings(
-                by_page[url], resume_text=resume_text, target_region=target_region, now=now,
-            )
-            relevant = sum(row.fit is not None and row.fit["fit_percent"] >= min_fit for row in postings.values())
+            if page_match_counts is not None:
+                relevant = int(page_match_counts.get(url, 0))
+            else:
+                postings, _, _ = mv.assess_unique_postings(
+                    by_page[url], resume_text=resume_text, target_region=target_region, now=now,
+                )
+                relevant = sum(row.fit is not None and row.fit["fit_percent"] >= min_fit for row in postings.values())
             page = record_outcome(page, now, relevant)
             if page["paused_until"] is not None:
                 paused.append(page["company"])
@@ -971,43 +976,53 @@ def _export_audit(
     write_audit(AUDIT_PATH, rows, skills[:100], now=now, discovery=discovery)
 
 
-def run_weekly_audit(*, export_local: bool = False) -> None:
-    enforce_private_actions_guard()
-    profile = cfg.load_runtime_profile()
-    run_time = datetime.now(UTC)
-    resume_text = mv.get_full_resume_text()
-    age_days, min_fit = cfg.MAX_JOB_AGE_DAYS, cfg.MIN_FIT_PERCENT
-    age_limit = f"{age_days} {'day' if age_days == 1 else 'days'}"
-    raw_jobs, collected_health = mv.collect_sources(profile)
-    health: dict[str, mv.SourceHealth | _LegacySourceHealth] = {**collected_health}
+MAX_AUDIT_COLLECT_SECONDS = 360
+
+
+def _collect_direct_career_pages(
+    health: dict[str, mv.SourceHealth | _LegacySourceHealth],
+    raw_jobs: list[dict[str, Any]],
+) -> None:
     with ThreadPoolExecutor(max_workers=cfg.MAX_WORKERS) as ex:
         direct_tasks = [
             ex.submit(extract_jsonld_jobs, cp.get("company", ""), cp.get("url", ""))
             for cp in getattr(cfg, "DIRECT_CAREER_URLS", [])
         ]
-        if direct_tasks:
-            direct: _LegacySourceHealth = {"jobs": 0, "errors": 0, "collection_status": "complete"}
-            health["CareerPage (JSON-LD)"] = direct
-            direct_available = False
-            for future in as_completed(direct_tasks):
-                try:
-                    jobs = future.result()
-                    if not isinstance(jobs, list):
-                        raise TypeError("Unexpected career page result")
-                except Exception as exc:
-                    logger.warning("[SOURCE] CareerPage (JSON-LD) failed (%s)", type(exc).__name__)
-                    direct["errors"] += 1
-                    continue
-                if isinstance(jobs, mv.SourceJobs):
-                    direct["errors"] += jobs.errors
-                    direct_available |= bool(jobs.valid_listings)
-                else:
-                    direct_available = True
-                raw_jobs.extend(jobs)
-                direct["jobs"] += len(jobs)
-            if direct["errors"]:
-                direct["collection_status"] = "partial" if direct_available else "unavailable"
+        if not direct_tasks:
+            return
+        direct: _LegacySourceHealth = {"jobs": 0, "errors": 0, "collection_status": "complete"}
+        health["CareerPage (JSON-LD)"] = direct
+        direct_available = False
+        for future in as_completed(direct_tasks):
+            try:
+                jobs = future.result()
+                if not isinstance(jobs, list):
+                    raise TypeError("Unexpected career page result")
+            except Exception as exc:
+                logger.warning("[SOURCE] CareerPage (JSON-LD) failed (%s)", type(exc).__name__)
+                direct["errors"] += 1
+                continue
+            if isinstance(jobs, mv.SourceJobs):
+                direct["errors"] += jobs.errors
+                direct_available |= bool(jobs.valid_listings)
+            else:
+                direct_available = True
+            raw_jobs.extend(jobs)
+            direct["jobs"] += len(jobs)
+        if direct["errors"]:
+            direct["collection_status"] = "partial" if direct_available else "unavailable"
 
+
+def _evaluate_audit_raw_jobs(
+    raw_jobs: list[dict[str, Any]],
+    health: Mapping[str, mv.SourceHealth | _LegacySourceHealth],
+    *,
+    profile: Mapping[str, object],
+    resume_text: str,
+    run_time: datetime,
+) -> dict[str, Any]:
+    age_days, min_fit = cfg.MAX_JOB_AGE_DAYS, cfg.MIN_FIT_PERCENT
+    age_limit = f"{age_days} {'day' if age_days == 1 else 'days'}"
     reasons: Counter[str] = Counter()
     sources: dict[str, SourceFunnel] = defaultdict(SourceFunnel)
     for label in health:
@@ -1020,9 +1035,12 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     description_role_pattern = _description_role_pattern()
     skill_candidates: list[SkillCandidate] = []
     profile_skill_patterns = _profile_skill_patterns()
-    target_region = profile.get("target_region")
+    raw_region = profile.get("target_region")
+    target_region = raw_region if isinstance(raw_region, str) else None
     best_fit: float | None = None
     salary_counts: Counter[bool | None] = Counter()
+    career_page_matches: Counter[str] = Counter()
+
     for j in raw_jobs:
         sources[mv._source_text(j.get("source")).strip() or "Unknown source"].fetched += 1
     postings, duplicates, malformed = mv.assess_unique_postings(
@@ -1079,31 +1097,85 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
             best_fit = fit_percent
         if fit_percent >= min_fit:
             source.eligible += 1
+            cp_url = posting.job.get("career_page_url")
+            if isinstance(cp_url, str) and cp_url:
+                career_page_matches[cp_url] += 1
             continue
         reason = f"Fit below {min_fit}%"
         reasons[reason] += 1
         sample = fit_misses if fit_percent >= FIT_NEAR_MISS_FLOOR else low_fit_misses
-        # The fit engine already computed lexical overlap for this posting.
         _keep_best(sample, NearMiss(company, title, location, reason, url, fit["tfidf_percent"], fit_percent))
 
+    return {
+        "fetched_count": len(raw_jobs),
+        "unique_count": len(postings),
+        "duplicates": duplicates,
+        "malformed": malformed,
+        "best_fit": best_fit,
+        "salary_counts": salary_counts,
+        "sources": sources,
+        "reasons": reasons,
+        "filter_misses": filter_misses,
+        "fit_misses": fit_misses,
+        "title_misses": title_misses,
+        "low_fit_misses": low_fit_misses,
+        "description_candidates": description_candidates,
+        "skill_candidates": skill_candidates,
+        "new_boards": discover_new_ats_boards(raw_jobs),
+        "career_page_matches": dict(career_page_matches),
+    }
+
+
+def _emit_audit_outputs(
+    *,
+    profile: Mapping[str, object],
+    run_time: datetime,
+    resume_text: str,
+    fetched_count: int,
+    unique_count: int,
+    duplicates: int,
+    malformed: int,
+    health: Mapping[str, mv.SourceHealth | _LegacySourceHealth],
+    sources: Mapping[str, SourceFunnel],
+    reasons: Counter[str],
+    rate_limit_stats: Mapping[str, int],
+    filter_misses: list[NearMiss],
+    fit_misses: list[NearMiss],
+    title_misses: list[NearMiss],
+    low_fit_misses: list[NearMiss],
+    description_candidates: list[DescriptionRoleCandidate],
+    skill_candidates: list[SkillCandidate],
+    new_boards: dict[str, list[str]],
+    best_fit: float | None,
+    salary_counts: Mapping[bool | None, int],
+    raw_jobs: list[dict[str, Any]],
+    page_match_counts: Mapping[str, int] | None = None,
+    degraded_banner: str = "",
+    export_local: bool = False,
+) -> None:
+    age_days, min_fit = cfg.MAX_JOB_AGE_DAYS, cfg.MIN_FIT_PERCENT
+    age_limit = f"{age_days} {'day' if age_days == 1 else 'days'}"
+    raw_region = profile.get("target_region")
+    target_region = raw_region if isinstance(raw_region, str) else None
     passed_age = sum(source.recent for source in sources.values())
     passed_filters = sum(source.mandatory for source in sources.values())
     met_fit = sum(source.eligible for source in sources.values())
-    new_boards = discover_new_ats_boards(raw_jobs)
     funnel = [
-        f"Fetched postings: {len(raw_jobs)}",
-        f"Unique complete postings: {len(postings)} ({duplicates} duplicates, {malformed} incomplete excluded)",
+        f"Fetched postings: {fetched_count}",
+        f"Unique complete postings: {unique_count} ({duplicates} duplicates, {malformed} incomplete excluded)",
         f"Passed age filter ({age_limit}): {passed_age}",
         f"Passed mandatory filters: {passed_filters}",
         f"Met fit threshold ({min_fit}%): {met_fit}",
         "Individual job alerts sent by this audit: 0 (the audit does not send job alerts)",
     ]
-    md_lines = [
-        f"# Weekly Funnel Audit & ATS Discovery Report ({run_time:%Y-%m-%d})",
+    md_lines = [f"# Weekly Funnel Audit & ATS Discovery Report ({run_time:%Y-%m-%d})"]
+    if degraded_banner:
+        md_lines.append(f"\n> {degraded_banner}")
+    md_lines.extend([
         "\n## Job Funnel",
         *(f"- {line}" for line in funnel),
         "\n## Source Health",
-    ]
+    ])
     health_start = len(md_lines)
     md_lines.extend([
         "| Configured source | Postings | Recorded errors |",
@@ -1112,7 +1184,7 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     ])
     health_end = len(md_lines)
     md_lines += [
-        f"\n- **Recorded rate limits:** {dict(mv.RATE_LIMIT_STATS) if mv.RATE_LIMIT_STATS else 'None'}",
+        f"\n- **Recorded rate limits:** {dict(rate_limit_stats) if rate_limit_stats else 'None'}",
         "\n## Top Rejection Reasons",
         *([f"- **{reason}:** {count}" for reason, count in reasons.most_common(25)] or ["- None"]),
         "\n## Near-Miss Jobs",
@@ -1132,7 +1204,7 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     proposals = _render_role_proposals(analyze_with_gemini("\n".join(md_lines) + "\n"), profile.get("language"))
     discovery = _weekly_discovery(
         profile, raw_jobs, now=run_time, resume_text=resume_text, target_region=target_region,
-        min_fit=min_fit, board_hints=new_boards,
+        min_fit=min_fit, board_hints=new_boards, page_match_counts=page_match_counts,
     )
     if export_enabled(export_local):
         _export_audit(health, sources, skill_candidates, now=run_time, discovery=discovery)
@@ -1176,7 +1248,8 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
         "\n## Match Diagnostics",
         f"- Best fit after mandatory filters: {best_fit_label}",
         "- Salary preference among scored postings (informational): "
-        f"{salary_counts[True]} meet, {salary_counts[False]} below, {salary_counts[None]} unknown.",
+        f"{salary_counts.get(True, 0)} meet, {salary_counts.get(False, 0)} below, "
+        f"{salary_counts.get(None, 0)} unknown.",
         "\n### Title-scope near misses (ranked by lexical overlap; fit not scored)",
         f"Showing at most {NEAR_MISS_LIMIT} postings with at least {FILTER_NEAR_MISS_MIN_OVERLAP:.0%} lexical overlap. "
         "Title scope rejected them before other mandatory checks. Lexical overlap does not establish eligibility.",
@@ -1213,14 +1286,16 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
     zero_sources = [s for s, counts in sorted(health.items()) if not counts["jobs"]]
     source_errors = sum(counts["errors"] for counts in health.values())
     r_name, r_cnt = next(iter(reasons.most_common(1)), ("N/A", 0))
-    msg_lines = [
-        "WEEKLY FUNNEL AUDIT & ATS DISCOVERY",
+    msg_lines = ["WEEKLY FUNNEL AUDIT & ATS DISCOVERY"]
+    if degraded_banner:
+        msg_lines.append(degraded_banner)
+    msg_lines.extend([
         *funnel,
         f"\nSources with no postings: {', '.join(zero_sources) or 'None'}",
         f"Recorded source errors: {source_errors}",
         f"Top rejection reason: {r_name} ({r_cnt})",
         f"Auto-registered boards: {', '.join(auto_added) or 'None'}",
-    ]
+    ])
     for label, items in (("Filter near misses", filter_misses), ("Fit near misses", fit_misses)):
         msg_lines.append(f"\n{label}:")
         for item in islice(items, 2):
@@ -1249,9 +1324,331 @@ def run_weekly_audit(*, export_local: bool = False) -> None:
         report.write("\n## Notification Status\n" + "\n".join(delivery) + "\n")
 
 
-if __name__ == "__main__":
+def run_weekly_audit(*, export_local: bool = False) -> None:
+    enforce_private_actions_guard()
+    mv.reset_host_circuit_breakers()
+    profile = cfg.load_runtime_profile()
+    run_time = datetime.now(UTC)
+    resume_text = mv.get_full_resume_text()
+    raw_jobs, collected_health = mv.collect_sources(profile)
+    health: dict[str, mv.SourceHealth | _LegacySourceHealth] = {**collected_health}
+    _collect_direct_career_pages(health, raw_jobs)
+    ev = _evaluate_audit_raw_jobs(raw_jobs, health, profile=profile, resume_text=resume_text, run_time=run_time)
+    _emit_audit_outputs(
+        profile=profile,
+        run_time=run_time,
+        resume_text=resume_text,
+        fetched_count=ev["fetched_count"],
+        unique_count=ev["unique_count"],
+        duplicates=ev["duplicates"],
+        malformed=ev["malformed"],
+        health=health,
+        sources=ev["sources"],
+        reasons=ev["reasons"],
+        rate_limit_stats=mv.RATE_LIMIT_STATS,
+        filter_misses=ev["filter_misses"],
+        fit_misses=ev["fit_misses"],
+        title_misses=ev["title_misses"],
+        low_fit_misses=ev["low_fit_misses"],
+        description_candidates=ev["description_candidates"],
+        skill_candidates=ev["skill_candidates"],
+        new_boards=ev["new_boards"],
+        best_fit=ev["best_fit"],
+        salary_counts=ev["salary_counts"],
+        raw_jobs=raw_jobs,
+        export_local=export_local,
+    )
+
+
+def run_audit_collect_batch(
+    batch_index: int,
+    batch_total: int = audit_staging.DEFAULT_AUDIT_BATCH_TOTAL,
+    *,
+    max_seconds: int = MAX_AUDIT_COLLECT_SECONDS,
+    staging_path: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Collect and stage one bounded weekly audit slice (k/N) into state/audit_staging.json."""
+    enforce_private_actions_guard()
+    if batch_total < 1 or batch_index < 1 or batch_index > batch_total:
+        raise ValueError(f"Invalid audit batch {batch_index}/{batch_total}")
+
+    mv.reset_host_circuit_breakers()
+    mv.RATE_LIMIT_STATS.clear()
+    profile = cfg.load_runtime_profile()
+    run_time = (now or datetime.now(UTC)).astimezone(UTC)
+    week_id = audit_staging.week_id_for(run_time)
+    resume_text = mv.get_full_resume_text()
+
+    all_tasks = list(mv.iter_source_tasks(profile))
+    sliced_tasks = [task for idx, task in enumerate(all_tasks) if (idx % batch_total) == (batch_index - 1)]
+    raw_jobs, collected_health = mv.collect_sources(profile, tasks=sliced_tasks, max_seconds=float(max_seconds))
+    health: dict[str, mv.SourceHealth | _LegacySourceHealth] = {**collected_health}
+    if batch_index == 1:
+        _collect_direct_career_pages(health, raw_jobs)
+
+    budget_exceeded = any(
+        "time_cap" in (metrics.get("pagination_stops") or {})
+        for metrics in collected_health.values()
+    )
+    ev = _evaluate_audit_raw_jobs(raw_jobs, health, profile=profile, resume_text=resume_text, run_time=run_time)
+
+    sources_dict = {
+        label: {
+            "fetched": f.fetched,
+            "unique": f.unique,
+            "recent": f.recent,
+            "mandatory": f.mandatory,
+            "eligible": f.eligible,
+        }
+        for label, f in ev["sources"].items()
+    }
+    sal = ev["salary_counts"]
+    gd_samples = [
+        {
+            "company": str(j.get("company") or ""),
+            "url": str(j.get("url") or ""),
+            "source": str(j.get("source") or ""),
+            "posting_board": str(j.get("posting_board") or ""),
+        }
+        for j in raw_jobs
+        if isinstance(j.get("company"), str) and isinstance(j.get("url"), str)
+    ]
+
+    state = audit_staging.load_audit_staging(staging_path)
+    updated = audit_staging.record_audit_batch(
+        state,
+        week_id=week_id,
+        batch_index=batch_index,
+        batch_total=batch_total,
+        fetched_count=ev["fetched_count"],
+        unique_count=ev["unique_count"],
+        duplicates=ev["duplicates"],
+        malformed=ev["malformed"],
+        best_fit=ev["best_fit"],
+        salary_counts={
+            "true": int(sal[True]),
+            "false": int(sal[False]),
+            "none": int(sal[None]),
+        },
+        health=health,
+        sources=sources_dict,
+        reasons=ev["reasons"],
+        rate_limit_stats=mv.RATE_LIMIT_STATS,
+        filter_misses=[item._asdict() for item in ev["filter_misses"]],
+        fit_misses=[item._asdict() for item in ev["fit_misses"]],
+        title_misses=[item._asdict() for item in ev["title_misses"]],
+        low_fit_misses=[item._asdict() for item in ev["low_fit_misses"]],
+        description_candidates=[item._asdict() for item in ev["description_candidates"]],
+        skill_candidates=[item._asdict() for item in ev["skill_candidates"]],
+        new_boards=ev["new_boards"],
+        career_page_matches=ev["career_page_matches"],
+        glassdoor_samples=gd_samples,
+        budget_exceeded=budget_exceeded,
+        now=run_time,
+    )
+    audit_staging.save_audit_staging(updated, staging_path, now=run_time)
+    logger.info(
+        "[AUDIT COLLECT %d/%d] week=%s fetched=%d unique=%d budget_exceeded=%s",
+        batch_index,
+        batch_total,
+        week_id,
+        ev["fetched_count"],
+        ev["unique_count"],
+        budget_exceeded,
+    )
+    return {
+        "week_id": week_id,
+        "batch_index": batch_index,
+        "batch_total": batch_total,
+        "fetched_count": ev["fetched_count"],
+        "unique_count": ev["unique_count"],
+        "budget_exceeded": budget_exceeded,
+    }
+
+
+def run_audit_finalize(
+    *,
+    expected_total: int = audit_staging.DEFAULT_AUDIT_BATCH_TOTAL,
+    export_local: bool = False,
+    staging_path: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Merge staged weekly audit batches, run discovery/health/Gemini, and emit outputs idempotently."""
+    enforce_private_actions_guard()
+    mv.reset_host_circuit_breakers()
+    profile = cfg.load_runtime_profile()
+    run_time = (now or datetime.now(UTC)).astimezone(UTC)
+    week_id = audit_staging.week_id_for(run_time)
+    state = audit_staging.load_audit_staging(staging_path)
+    merged = audit_staging.merge_audit_week(state, week_id, expected_total=expected_total)
+    if merged["already_finalized"]:
+        logger.info("[AUDIT FINALIZE] week=%s already finalized; skipping duplicate run", week_id)
+        return {"status": "already_finalized", "week_id": week_id}
+
+    degraded_banner = ""
+    if merged["is_degraded"]:
+        done_n = len(merged["completed_batches"])
+        exp_n = merged["expected_total"]
+        parts: list[str] = []
+        if merged["missing_batches"]:
+            parts.append(f"missing batches={merged['missing_batches']}")
+        if merged["budget_exceeded_batches"]:
+            parts.append(f"time budget hit={merged['budget_exceeded_batches']}")
+        detail = "; ".join(parts) or "no batches recorded"
+        degraded_banner = f"⚠️ PARTIAL COVERAGE (DEGRADED {done_n}/{exp_n}): {detail}"
+
+    sources: dict[str, SourceFunnel] = {
+        label: SourceFunnel(
+            fetched=f["fetched"],
+            unique=f["unique"],
+            recent=f["recent"],
+            mandatory=f["mandatory"],
+            eligible=f["eligible"],
+        )
+        for label, f in merged["sources"].items()
+    }
+    health: dict[str, mv.SourceHealth | _LegacySourceHealth] = {}
+    for label, raw_h in merged["health"].items():
+        status_raw = str(raw_h.get("collection_status") or "complete")
+        status: SourceStatus
+        if status_raw == "partial":
+            status = "partial"
+        elif status_raw == "unavailable":
+            status = "unavailable"
+        else:
+            status = "complete"
+        desc_raw = raw_h.get("description_counts") or {}
+        health[label] = {
+            "jobs": int(raw_h.get("jobs") or 0),
+            "errors": int(raw_h.get("errors") or 0),
+            "collection_status": status,
+            "description_counts": {
+                "description": int(desc_raw.get("description", 0)),
+                "title_location_only": int(desc_raw.get("title_location_only", 0)),
+                "missing": int(desc_raw.get("missing", 0)),
+            },
+            "failure_counts": dict(raw_h.get("failure_counts") or {}),
+            "pagination_stops": dict(raw_h.get("pagination_stops") or {}),
+        }
+
+    def _to_near_misses(rows: list[audit_staging.StagedNearMiss]) -> list[NearMiss]:
+        return [
+            NearMiss(
+                company=r["company"],
+                title=r["title"],
+                location=r["location"],
+                reason=r["reason"],
+                url=r["url"],
+                lexical_percent=r["lexical_percent"],
+                fit_percent=r["fit_percent"],
+            )
+            for r in rows
+        ]
+
+    desc_candidates = [
+        DescriptionRoleCandidate(
+            company=c["company"],
+            title=c["title"],
+            location=c["location"],
+            evidence=c["evidence"],
+            url=c["url"],
+        )
+        for c in merged["description_candidates"]
+    ]
+    skill_candidates = [
+        SkillCandidate(
+            company=c["company"],
+            title=c["title"],
+            location=c["location"],
+            url=c["url"],
+            matched=tuple(c["matched"]),
+            duration_gaps=tuple(c["duration_gaps"]),
+            required_matches=c["required_matches"],
+        )
+        for c in merged["skill_candidates"]
+    ]
+    sal_map: dict[bool | None, int] = {
+        True: merged["salary_counts"].get("true", 0),
+        False: merged["salary_counts"].get("false", 0),
+        None: merged["salary_counts"].get("none", 0),
+    }
+    gd_jobs: list[dict[str, Any]] = [dict(sample) for sample in merged["glassdoor_samples"]]
+
+    _emit_audit_outputs(
+        profile=profile,
+        run_time=run_time,
+        resume_text=mv.get_full_resume_text(),
+        fetched_count=merged["fetched_count"],
+        unique_count=merged["unique_count"],
+        duplicates=merged["duplicates"],
+        malformed=merged["malformed"],
+        health=health,
+        sources=sources,
+        reasons=merged["reasons"],
+        rate_limit_stats=merged["rate_limit_stats"],
+        filter_misses=_to_near_misses(merged["filter_misses"]),
+        fit_misses=_to_near_misses(merged["fit_misses"]),
+        title_misses=_to_near_misses(merged["title_misses"]),
+        low_fit_misses=_to_near_misses(merged["low_fit_misses"]),
+        description_candidates=desc_candidates,
+        skill_candidates=skill_candidates,
+        new_boards=merged["new_boards"],
+        best_fit=merged["best_fit"],
+        salary_counts=sal_map,
+        raw_jobs=gd_jobs,
+        page_match_counts=merged["career_page_matches"],
+        degraded_banner=degraded_banner,
+        export_local=export_local,
+    )
+
+    finalized = audit_staging.mark_week_finalized(state, week_id, now=run_time)
+    audit_staging.save_audit_staging(finalized, staging_path, now=run_time)
+    return {
+        "status": "degraded" if merged["is_degraded"] else "ok",
+        "week_id": week_id,
+        "completed_batches": merged["completed_batches"],
+        "missing_batches": merged["missing_batches"],
+        "unique_count": merged["unique_count"],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Run the weekly job funnel audit")
+    parser.add_argument(
+        "--mode",
+        choices=("full", "collect", "finalize", "finalize-or-full"),
+        default="full",
+        help="Execution mode (default: full)",
+    )
+    parser.add_argument("--batch", default="1/4", help="Batch slice k/N for --mode collect (default: 1/4)")
+    parser.add_argument(
+        "--max-seconds",
+        type=int,
+        default=MAX_AUDIT_COLLECT_SECONDS,
+        help="Wall-clock budget in seconds for --mode collect",
+    )
     parser.add_argument("--export-local", action="store_true", help="Write the dashboard snapshot to local data/")
-    run_weekly_audit(export_local=parser.parse_args().export_local)
+    args = parser.parse_args(argv)
+
+    if args.mode == "collect":
+        b_idx, b_total = mv.parse_batch_arg(args.batch)
+        run_audit_collect_batch(b_idx, b_total, max_seconds=max(30, args.max_seconds))
+    elif args.mode == "finalize":
+        run_audit_finalize(export_local=args.export_local)
+    elif args.mode == "finalize-or-full":
+        enforce_private_actions_guard()
+        staging_state = audit_staging.load_audit_staging()
+        if audit_staging.has_pending_staged_week(staging_state, audit_staging.week_id_for()):
+            run_audit_finalize(export_local=args.export_local)
+        else:
+            run_weekly_audit(export_local=args.export_local)
+    else:
+        run_weekly_audit(export_local=args.export_local)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

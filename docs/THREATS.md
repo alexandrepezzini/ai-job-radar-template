@@ -17,3 +17,7 @@ Untrusted names can imply a false employer. Use exact aliases and advisory langu
 
 ### Interview preparation
 Local redaction alone can miss identifiers. Only approved skill, role, level, locale and persona codes enter the reviewed Gemini prompt. No free-form source, employer, contact fields or links. The provider can infer skill interests. Use the existing bounded client and key handling, require fresh consent, reject unsupported skills, markup and reflected keys. Keep output in memory, never merge it into exports. Test tag injection, stale responses and malformed answers offline.
+
+### Batched weekly audit and rate-limit circuit breaker
+Staggered weekly audit batches (`state/audit_staging.json`) cross Actions runs via Git state. Persist only compact aggregate counters and bounded near-miss/candidate metadata — never raw HTML, full descriptions, or PII — via atomic `.tmp` + `os.replace` with `.quarantine` recovery and fail-closed `private_export=true` enforcement in `scripts/commit_state.sh`. Prevent double finalization via `finalized_at` and surface missing or time-capped slices via explicit `DEGRADED m/4` banners. Guard against intermittent `429 -> 200 -> 429` hangs with a cumulative per-host breaker (`MAX_TOTAL_429_PER_HOST = 10`) that never resets on `HTTP 200` and explicit wall-clock caps on `fetch_linkedin` and batch collection.
+
