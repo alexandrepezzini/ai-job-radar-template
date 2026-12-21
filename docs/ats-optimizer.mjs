@@ -3,6 +3,12 @@ import {redactText} from './profile-data.mjs';
 import {geminiMessage, requestGemini} from './profile-gemini.mjs';
 import {clearSessionKey, getSessionKey, setSessionKey} from './session-keys.mjs';
 import {renderStatusBanner} from './status-banner.mjs';
+import {
+  INTERVIEW_SKILLS, MAX_REPLY_CHARS, MAX_TOTAL_TURNS,
+  applyInterviewerTurn, buildScorecardRequest, buildTurnRequest, createSimulationContext,
+  formatScorecardMarkdown, newSession, parseScorecardResponse, parseTurnResponse,
+  recordCandidateReply, simulatorCopy,
+} from './interview-simulator.mjs';
 
 const standalone = typeof document !== 'undefined' && Boolean(document.getElementById('analyze'));
 const get = id => standalone ? document.getElementById(id) : null;
@@ -401,6 +407,7 @@ function updateA4Pagination() {
 
 function clear() {
   resetCoach();
+  resetSimulator();
   revision++;
   request?.abort();
   prompt = '';
@@ -649,6 +656,7 @@ function analyze() {
   }
   const report = analyzeResumeForAts(get('resume-text').value, get('ats-job').value, get('contact').value);
   resetCoach(report);
+  resetSimulator(report);
   contactVault = get('contact').value;
   body = report.body;
   evidenceLines = report.redacted.split('\n');
@@ -791,9 +799,19 @@ get('download')?.addEventListener('click', () => {
 get('print')?.addEventListener('click', () => window.print());
 if (standalone) window.addEventListener('pagehide', () => {
   clear();
+  resetSimulator();
   contactVault = autoContact = '';
-  for (const id of ['upload', 'contact', 'resume-text', 'key', 'ats-job']) get(id).value = '';
+  for (const id of ['upload', 'contact', 'resume-text', 'key', 'ats-job', 'sim-reply']) {
+    const el = get(id);
+    if (el) el.value = '';
+  }
 });
+
+let simReport = null;
+let simContext = null;
+let simSession = null;
+let simRequest = null;
+let simRetryAction = null;
 
 function translate() {
   checkJob();
@@ -802,6 +820,7 @@ function translate() {
   for (const element of document.querySelectorAll('[data-copy]')) element.textContent = t(element.dataset.copy);
   renderSessionKey();
   if (!get('results').hidden) analyze();
+  else renderSimulatorLabels();
 }
 get('locale')?.addEventListener('change', translate);
 if (standalone) translate();
@@ -829,9 +848,7 @@ const personas = {
   tech_recruiter: 'Focus on motivation, communication, collaboration, transferable experience and learning.',
   technical_interviewer: 'Focus on implementation, debugging, design trade-offs, testing and practical skills.',
 };
-const skills = new Set(('python sql javascript typescript java react angular node.js docker kubernetes aws azure gcp linux ' +
-  'git terraform rust go excel tableau powerbi salesforce crm support networking security marketing ' +
-  'sales analytics agile scrum figma ux design leadership management communication testing').split(' '));
+const skills = INTERVIEW_SKILLS;
 
 export function coachPrompt(report, persona, locale) {
   if (!report || !Object.hasOwn(personas, persona) || !Object.hasOwn(coachCopy, locale)) return '';
@@ -940,3 +957,368 @@ get('coach-send')?.addEventListener('click', async () => {
     }
   }
 });
+
+// Interactive two-stage Gemini interview simulator controller (ADR-014).
+function simLocale() {
+  return get('locale')?.value || 'en-US';
+}
+
+function renderSimulatorLabels() {
+  if (!get('simulator')) return;
+  const copy = simulatorCopy(simLocale());
+  get('sim-heading').textContent = copy.heading;
+  get('sim-intro').textContent = copy.intro;
+  get('sim-disclaimer').textContent = copy.disclaimer;
+  get('sim-disclaimer-ack-label').textContent = copy.disclaimerAck;
+  get('sim-start').textContent = copy.start;
+  get('sim-reset').textContent = copy.restart;
+  get('sim-reply-label').textContent = copy.replyLabel;
+  get('sim-reply').placeholder = copy.replyPlaceholder;
+  get('sim-send').textContent = copy.send;
+  get('sim-retry').textContent = copy.retry;
+  get('sim-finish').textContent = copy.finish;
+  get('sim-scorecard-heading').textContent = copy.scorecardHeading;
+  get('sim-scorecard-disclaimer').textContent = copy.disclaimer;
+  get('sim-strengths-heading').textContent = copy.strengthsHeading;
+  get('sim-improvements-heading').textContent = copy.improvementsHeading;
+  get('sim-copy').textContent = copy.copyMd;
+  get('sim-download').textContent = copy.downloadMd;
+  updateSimReplyCount();
+  updateSimStageHeader();
+}
+
+function updateSimReplyCount() {
+  const input = get('sim-reply');
+  const count = get('sim-reply-count');
+  if (!input || !count) return;
+  const copy = simulatorCopy(simLocale());
+  count.textContent = copy.replyCount
+    .replace('{count}', String(input.value.length))
+    .replace('{max}', String(MAX_REPLY_CHARS));
+}
+
+function updateSimStageHeader() {
+  const stageEl = get('sim-stage');
+  const progressEl = get('sim-progress');
+  if (!stageEl || !progressEl) return;
+  const copy = simulatorCopy(simLocale());
+  if (!simSession) {
+    stageEl.textContent = copy.stageIdle;
+    progressEl.textContent = '';
+    return;
+  }
+  const stageLabel = simSession.stage === 'recruiter'
+    ? copy.stageRecruiter
+    : simSession.stage === 'technical'
+      ? copy.stageTechnical
+      : copy.stageScorecard;
+  stageEl.textContent = stageLabel;
+  progressEl.textContent = copy.turnProgress
+    .replace('{current}', String(simSession.total_turns))
+    .replace('{max}', String(MAX_TOTAL_TURNS))
+    .replace('{stage}', stageLabel);
+}
+
+function appendSimMessage(kind, meta, text) {
+  const log = get('sim-log');
+  if (!log) return;
+  const article = document.createElement('div');
+  article.className = `sim-msg sim-msg-${kind}`;
+  if (meta) {
+    const label = document.createElement('span');
+    label.className = 'sim-msg-meta';
+    label.textContent = meta;
+    article.append(label);
+  }
+  const bodyEl = document.createElement('p');
+  bodyEl.className = 'sim-msg-body';
+  bodyEl.textContent = text;
+  article.append(bodyEl);
+  log.append(article);
+  log.hidden = false;
+  log.scrollTop = log.scrollHeight;
+}
+
+function setSimBusy(busy) {
+  const log = get('sim-log');
+  if (log) {
+    if (busy) log.setAttribute('aria-busy', 'true');
+    else log.removeAttribute('aria-busy');
+  }
+  if (get('sim-send')) get('sim-send').disabled = busy || !simSession || simSession.stage === 'scorecard';
+  if (get('sim-reply')) get('sim-reply').disabled = busy || !simSession || simSession.stage === 'scorecard';
+  if (get('sim-finish')) get('sim-finish').disabled = busy || !simSession || simSession.total_turns < 1 || Boolean(simSession.scorecard);
+  if (get('sim-retry')) get('sim-retry').disabled = busy;
+}
+
+function resolveSimApiKey() {
+  const typed = get('key')?.value.trim() || '';
+  const key = typed || getSessionKey('gemini');
+  if (!key) {
+    get('sim-status').textContent = t('keyRequired');
+    get('key')?.focus();
+    return '';
+  }
+  if (key.length > 512 || /\s/u.test(key)) {
+    get('sim-status').textContent = geminiMessage(simLocale(), 'invalid_key');
+    get('key')?.focus();
+    return '';
+  }
+  if (typed) {
+    setSessionKey('gemini', key);
+    renderSessionKey();
+    get('key').value = '';
+  }
+  return key;
+}
+
+function renderScorecard(scorecard) {
+  const copy = simulatorCopy(simLocale());
+  const section = get('sim-scorecard');
+  if (!section) return;
+  get('sim-scorecard-overall').textContent =
+    `${copy.overallLabel}: ${scorecard.overall_score.toFixed(1)} / 4.0 — ${copy.bands[scorecard.overall_band]}`;
+  get('sim-scorecard-partial').textContent = copy.partialNote.replace('{turns}', String(simSession.total_turns));
+  get('sim-scorecard-summary').textContent = scorecard.summary;
+
+  const grid = get('sim-scorecard-grid');
+  grid.replaceChildren();
+  for (const item of scorecard.competencies) {
+    const card = document.createElement('article');
+    card.className = 'bars-card';
+    const title = document.createElement('h4');
+    title.className = 'bars-card-title';
+    title.textContent = copy.competencies[item.id] || item.id;
+    const badge = document.createElement('span');
+    badge.className = 'badge bars-card-score';
+    badge.textContent = `${item.score} / 4`;
+    const ev = document.createElement('p');
+    ev.textContent = `${copy.evidenceLabel}: ${item.evidence}`;
+    const tip = document.createElement('p');
+    tip.textContent = `${copy.tipLabel}: ${item.coaching_tip}`;
+    card.append(title, badge, ev, tip);
+    grid.append(card);
+  }
+
+  const sList = get('sim-strengths-list');
+  sList.replaceChildren();
+  for (const text of scorecard.strengths) {
+    const li = document.createElement('li');
+    li.textContent = text;
+    sList.append(li);
+  }
+
+  const iList = get('sim-improvements-list');
+  iList.replaceChildren();
+  for (const text of scorecard.improvements) {
+    const li = document.createElement('li');
+    li.textContent = text;
+    iList.append(li);
+  }
+
+  section.hidden = false;
+  get('sim-reply-panel').hidden = true;
+  get('sim-retry').hidden = true;
+  get('sim-status').textContent = copy.doneStatus;
+}
+
+async function requestNextSimulatorTurn() {
+  if (!simSession || simRequest) return;
+  const key = resolveSimApiKey();
+  if (!key) return;
+  const copy = simulatorCopy(simLocale());
+  const controller = new AbortController();
+  simRequest = controller;
+  simRetryAction = requestNextSimulatorTurn;
+  get('sim-retry').hidden = true;
+  get('sim-status').textContent = copy.thinking;
+  setSimBusy(true);
+  try {
+    const req = buildTurnRequest(simSession);
+    const raw = await requestGemini({
+      key,
+      signal: controller.signal,
+      systemInstruction: req.systemInstruction,
+      contents: req.contents,
+      responseSchema: req.responseSchema,
+    });
+    if (controller.signal.aborted) return;
+    const parsed = parseTurnResponse(raw, key);
+    if (!parsed) throw Object.assign(new Error('Invalid simulator turn'), {reason: 'bad_response'});
+    applyInterviewerTurn(simSession, parsed);
+    const speaker = simSession.stage === 'recruiter' ? copy.interviewerRecruiter : copy.interviewerTechnical;
+    appendSimMessage('interviewer', speaker, parsed.message);
+    simRetryAction = null;
+    get('sim-status').textContent = '';
+    get('sim-reply-panel').hidden = false;
+    updateSimStageHeader();
+    get('sim-reply')?.focus();
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      get('sim-status').textContent = geminiMessage(simLocale(), error?.reason, error?.status);
+      get('sim-retry').hidden = false;
+    }
+  } finally {
+    if (simRequest === controller) {
+      simRequest = null;
+      setSimBusy(false);
+    }
+  }
+}
+
+async function requestSimulatorScorecard() {
+  if (!simSession || simRequest) return;
+  const copy = simulatorCopy(simLocale());
+  if (simSession.total_turns < 1) {
+    get('sim-status').textContent = copy.needOneReply;
+    return;
+  }
+  const key = resolveSimApiKey();
+  if (!key) return;
+  const controller = new AbortController();
+  simRequest = controller;
+  simRetryAction = requestSimulatorScorecard;
+  get('sim-retry').hidden = true;
+  get('sim-status').textContent = copy.evaluating;
+  setSimBusy(true);
+  try {
+    const req = buildScorecardRequest(simSession);
+    const raw = await requestGemini({
+      key,
+      signal: controller.signal,
+      systemInstruction: req.systemInstruction,
+      contents: req.contents,
+      responseSchema: req.responseSchema,
+    });
+    if (controller.signal.aborted) return;
+    const scorecard = parseScorecardResponse(raw, key);
+    if (!scorecard) throw Object.assign(new Error('Invalid BARS scorecard'), {reason: 'bad_response'});
+    simSession.stage = 'scorecard';
+    simSession.scorecard = scorecard;
+    simRetryAction = null;
+    updateSimStageHeader();
+    renderScorecard(scorecard);
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      get('sim-status').textContent = geminiMessage(simLocale(), error?.reason, error?.status);
+      get('sim-retry').hidden = false;
+    }
+  } finally {
+    if (simRequest === controller) {
+      simRequest = null;
+      setSimBusy(false);
+    }
+  }
+}
+
+function resetSimulator(report = null) {
+  simRequest?.abort();
+  simRequest = null;
+  simSession = null;
+  simRetryAction = null;
+  simReport = report ? {matched: report.matched, gaps: report.gaps, job: report.job} : null;
+  const locale = simLocale();
+  simContext = simReport ? createSimulationContext(simReport, locale) : null;
+  if (!get('simulator')) return;
+  renderSimulatorLabels();
+  const copy = simulatorCopy(locale);
+  get('sim-disclaimer-ack').checked = false;
+  get('sim-disclaimer-ack').disabled = !simContext;
+  get('sim-start').disabled = true;
+  get('sim-start').hidden = false;
+  get('sim-reset').hidden = true;
+  get('sim-log').replaceChildren();
+  get('sim-log').hidden = true;
+  get('sim-log').removeAttribute('aria-busy');
+  get('sim-reply').value = '';
+  get('sim-reply').disabled = false;
+  get('sim-reply-panel').hidden = true;
+  get('sim-retry').hidden = true;
+  get('sim-finish').disabled = true;
+  get('sim-scorecard').hidden = true;
+  get('sim-status').textContent = simReport && !simContext ? copy.needSkills : '';
+  updateSimReplyCount();
+  updateSimStageHeader();
+}
+
+get('sim-disclaimer-ack')?.addEventListener('change', () => {
+  get('sim-start').disabled = !simContext || !get('sim-disclaimer-ack').checked || Boolean(simSession);
+});
+
+get('sim-start')?.addEventListener('click', async () => {
+  if (!simContext || !get('sim-disclaimer-ack').checked || simSession || simRequest) return;
+  if (!resolveSimApiKey()) return;
+  simSession = newSession(simContext);
+  get('sim-disclaimer-ack').disabled = true;
+  get('sim-start').disabled = true;
+  get('sim-start').hidden = true;
+  get('sim-reset').hidden = false;
+  get('sim-log').replaceChildren();
+  get('sim-scorecard').hidden = true;
+  updateSimStageHeader();
+  await requestNextSimulatorTurn();
+});
+
+get('sim-reply')?.addEventListener('input', updateSimReplyCount);
+
+get('sim-send')?.addEventListener('click', async () => {
+  if (!simSession || simRequest || simSession.stage === 'scorecard') return;
+  const copy = simulatorCopy(simLocale());
+  const replyText = get('sim-reply').value.trim();
+  if (!replyText) {
+    get('sim-status').textContent = copy.emptyReply;
+    get('sim-reply').focus();
+    return;
+  }
+  const prevStage = simSession.stage;
+  recordCandidateReply(simSession, replyText);
+  appendSimMessage('candidate', copy.candidateLabel, simSession.transcript.at(-1).text);
+  get('sim-reply').value = '';
+  updateSimReplyCount();
+  updateSimStageHeader();
+  if (prevStage === 'recruiter' && simSession.stage === 'technical') {
+    appendSimMessage('system', '', copy.transitionNote);
+  }
+  if (simSession.stage === 'scorecard') {
+    await requestSimulatorScorecard();
+  } else {
+    await requestNextSimulatorTurn();
+  }
+});
+
+get('sim-retry')?.addEventListener('click', async () => {
+  if (typeof simRetryAction === 'function') await simRetryAction();
+});
+
+get('sim-finish')?.addEventListener('click', async () => {
+  await requestSimulatorScorecard();
+});
+
+get('sim-reset')?.addEventListener('click', () => {
+  resetSimulator(simReport);
+});
+
+get('sim-copy')?.addEventListener('click', async () => {
+  if (!simSession?.scorecard) return;
+  const copy = simulatorCopy(simLocale());
+  const md = formatScorecardMarkdown(simSession.scorecard, simSession, simLocale());
+  try {
+    await navigator.clipboard.writeText(md);
+    get('sim-status').textContent = copy.copied;
+  } catch {
+    get('sim-status').textContent = copy.copyError;
+  }
+});
+
+get('sim-download')?.addEventListener('click', () => {
+  if (!simSession?.scorecard) return;
+  const md = formatScorecardMarkdown(simSession.scorecard, simSession, simLocale());
+  const url = URL.createObjectURL(new Blob([md], {type: 'text/markdown'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'bars-interview-assessment.md';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+if (standalone) renderSimulatorLabels();

@@ -102,6 +102,48 @@
 <p id="coach-status" role="status"></p>
 <ol id="questions" aria-labelledby="coach-heading"></ol>
 </details>
+<details id="simulator">
+<summary id="sim-heading">Interactive interview simulator (Gemini)</summary>
+<p id="sim-intro"></p>
+<div id="sim-disclaimer" class="note sim-disclaimer" role="note"></div>
+<label class="confirm"><input type="checkbox" id="sim-disclaimer-ack" disabled> <span id="sim-disclaimer-ack-label"></span></label>
+<div class="sim-header">
+  <span id="sim-stage" class="badge"></span>
+  <span id="sim-progress" class="sim-progress" role="status"></span>
+</div>
+<div class="sim-actions">
+  <button type="button" id="sim-start" disabled>Start interactive interview</button>
+  <button type="button" class="secondary" id="sim-reset" hidden>Reset simulation</button>
+</div>
+<div id="sim-log" class="sim-log" role="log" aria-live="polite" aria-labelledby="sim-heading" hidden></div>
+<div id="sim-reply-panel" class="sim-reply-panel" hidden>
+  <label id="sim-reply-label" for="sim-reply">Your answer</label>
+  <textarea id="sim-reply" rows="4" maxlength="2000" aria-describedby="sim-reply-count"></textarea>
+  <p id="sim-reply-count" class="hint"></p>
+  <div class="sim-actions">
+    <button type="button" id="sim-send">Send answer</button>
+    <button type="button" class="secondary" id="sim-retry" hidden>Retry last step</button>
+    <button type="button" class="secondary" id="sim-finish" disabled>Finish &amp; evaluate now</button>
+  </div>
+</div>
+<p id="sim-status" role="status" aria-live="polite"></p>
+<section id="sim-scorecard" class="sim-scorecard" hidden aria-labelledby="sim-scorecard-heading">
+  <h3 id="sim-scorecard-heading"></h3>
+  <div id="sim-scorecard-disclaimer" class="note sim-disclaimer" role="note"></div>
+  <p id="sim-scorecard-overall" class="bars-overall"></p>
+  <p id="sim-scorecard-partial" class="hint"></p>
+  <p id="sim-scorecard-summary"></p>
+  <div id="sim-scorecard-grid" class="bars-grid"></div>
+  <h4 id="sim-strengths-heading"></h4>
+  <ul id="sim-strengths-list"></ul>
+  <h4 id="sim-improvements-heading"></h4>
+  <ul id="sim-improvements-list"></ul>
+  <div class="sim-actions">
+    <button type="button" class="secondary" id="sim-copy"></button>
+    <button type="button" class="secondary" id="sim-download"></button>
+  </div>
+</section>
+</details>
 <h2 id="ats-export-title" data-copy="draft">Export preview</h2>
 <div class="a4-preview-bar" id="a4-preview-bar">
   <label class="confirm"><input type="checkbox" id="a4-preview-toggle" checked aria-describedby="a4-preview-help"> <span data-copy="a4Preview">Show A4 page breaks (estimated)</span></label>
