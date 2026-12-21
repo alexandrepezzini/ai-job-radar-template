@@ -835,6 +835,7 @@ function renderDemoUi() {
   const banner = get('demo-banner');
   if (banner) {
     banner.hidden = !demoMode;
+    banner.setAttribute('aria-label', dc.regionLabel);
     const bannerText = get('demo-banner-text');
     if (bannerText) bannerText.textContent = dc.banner;
     const exitBtn = get('exit-demo');
@@ -842,15 +843,14 @@ function renderDemoUi() {
   }
 }
 
-function enterDemoMode() {
+function enterDemoMode({preserveHandoffJob = false} = {}) {
   if (!standalone) return;
   demoMode = true;
-  if (!get('resume-text').value.trim()) get('resume-text').value = DEMO_ATS.resume;
-  if (!get('ats-job').value.trim()) get('ats-job').value = DEMO_ATS.job;
-  if (!get('contact').value.trim()) {
-    get('contact').value = DEMO_ATS.contact;
-    contactVault = DEMO_ATS.contact;
-  }
+  get('resume-text').value = DEMO_ATS.resume;
+  if (!preserveHandoffJob || !get('ats-job').value.trim()) get('ats-job').value = DEMO_ATS.job;
+  get('contact').value = DEMO_ATS.contact;
+  contactVault = DEMO_ATS.contact;
+  checkJob();
   renderDemoUi();
   analyze();
 }
@@ -866,6 +866,7 @@ function exitDemoMode() {
     const field = get(id);
     if (field) field.value = '';
   }
+  checkJob();
   renderDemoUi();
   get('resume-text')?.focus();
 }
@@ -886,7 +887,7 @@ if (standalone) {
     saveLocalePreference(get('locale').value);
     translate();
   });
-  get('start-demo')?.addEventListener('click', enterDemoMode);
+  get('start-demo')?.addEventListener('click', () => enterDemoMode({preserveHandoffJob: false}));
   get('exit-demo')?.addEventListener('click', exitDemoMode);
   translate();
 }
@@ -1395,7 +1396,7 @@ if (standalone) {
   renderSimulatorLabels();
   renderDemoUi();
   if (isDemoRequested()) {
-    enterDemoMode();
+    enterDemoMode({preserveHandoffJob: true});
   } else if (handoffIntent === 'simulate' && get('ats-job')?.value.trim()) {
     analyze();
   }

@@ -681,9 +681,12 @@ function renderDemoUi() {
   const dc = DEMO_COPY[get('locale').value] ?? DEMO_COPY['en-US'];
   const privacyEl = get('profile-privacy-microcopy');
   if (privacyEl) privacyEl.textContent = dc.privacyMicrocopy;
+  const startBtn = get('start-demo');
+  if (startBtn) startBtn.textContent = dc.tryDemo;
   const banner = get('demo-banner');
   if (!banner) return;
   banner.hidden = !demoMode;
+  banner.setAttribute('aria-label', dc.regionLabel);
   const bannerText = get('demo-banner-text');
   if (bannerText) bannerText.textContent = dc.banner;
   const exitBtn = get('exit-demo');
@@ -695,11 +698,14 @@ function enterDemoMode() {
   get('titles').value = DEMO_PROFILE.titles;
   get('skills').value = DEMO_PROFILE.skills;
   get('region').value = DEMO_PROFILE.region;
-  if (get('salary')) get('salary').value = DEMO_PROFILE.salary;
+  if (get('min-usd')) get('min-usd').value = DEMO_PROFILE.salary;
   get('review').value = DEMO_PROFILE.review;
   ready = true;
+  renderSearch();
+  renderReview();
   renderDemoUi();
   updateButtons();
+  goToStep(2);
 }
 
 function exitDemoMode() {
@@ -708,11 +714,14 @@ function exitDemoMode() {
   get('titles').value = '';
   get('skills').value = '';
   get('region').value = '';
-  if (get('salary')) get('salary').value = '';
+  if (get('min-usd')) get('min-usd').value = '';
   ready = false;
   clearReviewText();
+  renderSearch();
+  renderReview();
   resetReview();
   renderDemoUi();
+  goToStep(1);
 }
 
 // Keep the same preference key and values as the standalone setup guide.
@@ -723,6 +732,7 @@ get('locale').addEventListener('change', () => {
   render();
   renderDemoUi();
 });
+get('start-demo')?.addEventListener('click', enterDemoMode);
 get('exit-demo')?.addEventListener('click', exitDemoMode);
 for (const id of fileInputs) {
   const input = get(id);

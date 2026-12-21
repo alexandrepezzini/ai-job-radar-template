@@ -401,6 +401,7 @@ function renderDemoBanner() {
   if (!banner) return;
   const dc = DEMO_COPY[locale] ?? DEMO_COPY['en-US'];
   banner.hidden = !demoMode;
+  banner.setAttribute('aria-label', dc.regionLabel);
   const textNode = element('demo-banner-text');
   if (textNode) textNode.textContent = dc.banner;
   const exitBtn = element('exit-demo');

@@ -39,7 +39,7 @@ export function openFeedback(trigger, selectedLocale, activeRoute) {
   for (const stale of document.querySelectorAll('dialog.feedback-dialog:not([open])')) stale.remove();
   if (document.querySelector('dialog.feedback-dialog[open]')) return;
   const locale = Object.hasOwn(copy, selectedLocale) ? selectedLocale : 'en-US';
-  const page = /^(?:index|profile|jobs|ats-optimizer)\.html$/u.test(activeRoute) ? activeRoute : 'index.html';
+  const page = /^(?:index|setup|profile|jobs|ats-optimizer)\.html$/u.test(activeRoute) ? activeRoute : 'index.html';
   const [heading, categoryLabel, bug, suggestion, praise, messageLabel, emailLabel, privacy, send, close,
     sending, sent, cooldown, failed, issueLabel, removeCredentials] = copy[locale] ?? copy['en-US'];
   const dialog = add(document.body, 'dialog', '', {class: 'feedback-dialog', 'aria-labelledby': 'feedback-title'});

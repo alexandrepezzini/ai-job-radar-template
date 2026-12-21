@@ -235,19 +235,122 @@ class LandingAndDemoBrowserTests(unittest.TestCase):
             expect(page.locator("#ats-job")).to_have_value("")
             self.assertNotIn("demo=1", page.url)
 
-            # 3) profile.html?demo=1 pre-loads synthetic profile in memory
+            # 3) profile.html?demo=1 pre-loads synthetic profile in memory and switches to Step 2
             page.goto(f"{ORIGIN}/profile.html?demo=1")
             expect(page.locator("#demo-banner")).to_be_visible()
+            expect(page.locator("#profile-step")).to_be_visible()
+            expect(page.locator("#documents")).to_be_hidden()
             expect(page.locator("#titles")).to_have_value(
                 "Senior Full-Stack Engineer, Staff Full-Stack Engineer, Senior Software Engineer, Product Engineer",
             )
+            expect(page.locator("#min-usd")).to_have_value("120000")
+            self.assertIn("linkedin.com", page.locator("#linkedin-search").get_attribute("href") or "")
             self.assertEqual(page.evaluate("localStorage.length"), 0)
             page.locator("#exit-demo").click()
             expect(page.locator("#demo-banner")).to_be_hidden()
+            expect(page.locator("#documents")).to_be_visible()
             expect(page.locator("#titles")).to_have_value("")
+            expect(page.locator("#min-usd")).to_have_value("")
             self.assertNotIn("demo=1", page.url)
+
+            # Empty-state #start-demo on profile.html Step 1 enters Demo Mode and reveals Step 2
+            page.locator("#start-demo").click()
+            expect(page.locator("#demo-banner")).to_be_visible()
+            expect(page.locator("#profile-step")).to_be_visible()
+            expect(page.locator("#min-usd")).to_have_value("120000")
+
+            # 4) ats-optimizer.html #start-demo overrides partial draft and #exit-demo resets cleanly
+            page.goto(f"{ORIGIN}/ats-optimizer.html")
+            page.locator("#resume-text").fill("partial draft")
+            page.locator("#ats-job").fill("https://example.invalid/job")
+            page.locator("#start-demo").click()
+            expect(page.locator("#demo-banner")).to_be_visible()
+            expect(page.locator("#results")).to_be_visible()
+            self.assertIn("Orbit Works", page.locator("#resume-text").input_value())
+            page.locator("#locale").select_option("pt-BR")
+            expect(page.locator("#demo-banner")).to_have_attribute("aria-label", "Modo Demo")
+            page.locator("#exit-demo").click()
+            expect(page.locator("#demo-banner")).to_be_hidden()
+            expect(page.locator("#results")).to_be_hidden()
+            expect(page.locator("#job-link-help")).to_have_text("")
         self.assertEqual(external, [])
         self.assertEqual(errors, [])
+
+    def test_nav_shell_binds_labels_by_href_even_with_stale_cached_html_order(self) -> None:
+        from playwright.sync_api import Route, expect, sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        legacy_nav = (
+            '<nav id="primary-navigation" aria-label="Primary">'
+            '<a href="index.html">Setup Guide</a>'
+            '<a href="profile.html">Profile Builder</a>'
+            '<a href="jobs.html" aria-current="page">Jobs &amp; Audit</a>'
+            '<a href="ats-optimizer.html">ATS Optimizer</a>'
+            '</nav>'
+        )
+        external: list[str] = []
+
+        def serve_stale_jobs_html(route: Route) -> None:
+            if route.request.url == f"{ORIGIN}/jobs.html":
+                html = (DOCS / "jobs.html").read_text(encoding="utf-8")
+                start = html.index('<nav id="primary-navigation"')
+                end = html.index("</nav>", start) + len("</nav>")
+                stale = html[:start] + legacy_nav + html[end:]
+                route.fulfill(status=200, content_type="text/html", body=stale)
+                return
+            serve_profile(route, external)
+
+        expected = {
+            "en-US": {"jobs.html": "Jobs & Audit", "ats-optimizer.html": "ATS Optimizer",
+                      "profile.html": "Profile Builder"},
+            "pt-BR": {"jobs.html": "Vagas e auditoria", "ats-optimizer.html": "Otimizador ATS",
+                      "profile.html": "Criador de perfil"},
+            "es-MX": {"jobs.html": "Empleos y auditoría", "ats-optimizer.html": "Optimizador ATS",
+                      "profile.html": "Creador de perfiles"},
+        }
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            context = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+            context.route("**/*", serve_stale_jobs_html)
+            page = context.new_page()
+            page.goto(f"{ORIGIN}/jobs.html")
+            for locale, mapping in expected.items():
+                page.locator("#language").select_option(locale)
+                for href, label in mapping.items():
+                    expect(page.locator(f'#primary-navigation a[href="{href}"]')).to_have_text(label)
+        self.assertEqual(external, [])
+
+    def test_feedback_dialog_reports_setup_page_route(self) -> None:
+        from playwright.sync_api import Route, expect, sync_playwright
+
+        from test_browser_export import ORIGIN, serve_profile
+
+        external: list[str] = []
+
+        def serve(route: Route) -> None:
+            if route.request.url == f"{ORIGIN}/feedback-config.mjs":
+                route.fulfill(
+                    content_type="text/javascript",
+                    body=(
+                        "export const WEB3FORMS_ACCESS_KEY = '';"
+                        "export const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';"
+                        "export const FEEDBACK_ISSUE_REPO = 'alexandrepezzini/ai-job-radar-template';"
+                    ),
+                )
+                return
+            serve_profile(route, external)
+
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            context = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+            context.route("**/*", serve)
+            page = context.new_page()
+            page.goto(f"{ORIGIN}/setup.html")
+            page.locator(".nav-shell-feedback").click()
+            issue = page.get_by_role("dialog").get_by_role("link", name="Open GitHub Issue")
+            expect(issue).to_be_visible()
+            href = issue.get_attribute("href") or ""
+            self.assertIn("Page%3A+setup.html", href)
+        self.assertEqual(external, [])
 
 
 if __name__ == "__main__":
