@@ -975,7 +975,7 @@ function resetCoach(report) {
   get('coach-send').disabled = true;
   get('questions').replaceChildren();
   get('questions').removeAttribute('aria-busy');
-  get('coach-status').textContent = coachText ? '' : copy[5];
+  statusBanner('coach-status', coachText ? '' : copy[5], 'info');
 }
 
 get('persona')?.addEventListener('change', () => resetCoach(coachReport));
@@ -986,11 +986,10 @@ get('coach-review')?.addEventListener('change', () => {
 get('coach-send')?.addEventListener('click', async () => {
   const locale = get('locale').value;
   const key = get('key').value.trim() || getSessionKey('gemini');
-  const status = get('coach-status');
   if (coachRequest || !coachText || !get('coach-review').checked || coachApproval !== coachText ||
       get('coach-preview').value !== coachText || coachPrompt(coachReport, get('persona').value, locale) !== coachText) return;
   if (!key || key.length > 512 || /\s/u.test(key) || coachText.includes(key)) {
-    status.textContent = key ? geminiMessage(locale, 'invalid_key') : t('keyRequired');
+    statusBanner('coach-status', key ? geminiMessage(locale, 'invalid_key') : t('keyRequired'), 'error');
     get('key').focus();
     return;
   }
@@ -1003,13 +1002,13 @@ get('coach-send')?.addEventListener('click', async () => {
   const list = get('questions');
   list.replaceChildren();
   list.setAttribute('aria-busy', 'true');
-  status.textContent = coachCopy[locale][7];
+  statusBanner('coach-status', coachCopy[locale][7], 'progress');
   try {
     const result = await requestGemini({key, signal: controller.signal, contents: [{role: 'user', parts: [{text}]}]});
     if (controller.signal.aborted) return;
     const questions = coachQuestions(result, text, key);
     if (!questions.length) {
-      status.textContent = geminiMessage(locale, 'bad_response');
+      statusBanner('coach-status', geminiMessage(locale, 'bad_response'), 'error');
       return;
     }
     for (const question of questions) {
@@ -1017,9 +1016,9 @@ get('coach-send')?.addEventListener('click', async () => {
       item.textContent = question;
       list.append(item);
     }
-    status.textContent = coachCopy[locale][6];
+    statusBanner('coach-status', coachCopy[locale][6], 'success');
   } catch (error) {
-    if (!controller.signal.aborted) status.textContent = geminiMessage(locale, error?.reason, error?.status);
+    if (!controller.signal.aborted) statusBanner('coach-status', geminiMessage(locale, error?.reason, error?.status), 'error');
   } finally {
     if (coachRequest === controller) {
       coachRequest = null;
@@ -1126,12 +1125,12 @@ function resolveSimApiKey() {
   const typed = get('key')?.value.trim() || '';
   const key = typed || getSessionKey('gemini');
   if (!key) {
-    get('sim-status').textContent = t('keyRequired');
+    statusBanner('sim-status', t('keyRequired'), 'error');
     get('key')?.focus();
     return '';
   }
   if (key.length > 512 || /\s/u.test(key)) {
-    get('sim-status').textContent = geminiMessage(simLocale(), 'invalid_key');
+    statusBanner('sim-status', geminiMessage(simLocale(), 'invalid_key'), 'error');
     get('key')?.focus();
     return '';
   }
@@ -1190,7 +1189,7 @@ function renderScorecard(scorecard) {
   section.hidden = false;
   get('sim-reply-panel').hidden = true;
   get('sim-retry').hidden = true;
-  get('sim-status').textContent = copy.doneStatus;
+  statusBanner('sim-status', copy.doneStatus, 'success');
 }
 
 async function requestNextSimulatorTurn() {
@@ -1202,7 +1201,7 @@ async function requestNextSimulatorTurn() {
   simRequest = controller;
   simRetryAction = requestNextSimulatorTurn;
   get('sim-retry').hidden = true;
-  get('sim-status').textContent = copy.thinking;
+  statusBanner('sim-status', copy.thinking, 'progress');
   setSimBusy(true);
   try {
     const req = buildTurnRequest(simSession);
@@ -1220,13 +1219,13 @@ async function requestNextSimulatorTurn() {
     const speaker = simSession.stage === 'recruiter' ? copy.interviewerRecruiter : copy.interviewerTechnical;
     appendSimMessage('interviewer', speaker, parsed.message);
     simRetryAction = null;
-    get('sim-status').textContent = '';
+    statusBanner('sim-status');
     get('sim-reply-panel').hidden = false;
     updateSimStageHeader();
     get('sim-reply')?.focus();
   } catch (error) {
     if (!controller.signal.aborted) {
-      get('sim-status').textContent = geminiMessage(simLocale(), error?.reason, error?.status);
+      statusBanner('sim-status', geminiMessage(simLocale(), error?.reason, error?.status), 'error');
       get('sim-retry').hidden = false;
     }
   } finally {
@@ -1241,7 +1240,7 @@ async function requestSimulatorScorecard() {
   if (!simSession || simRequest) return;
   const copy = simulatorCopy(simLocale());
   if (simSession.total_turns < 1) {
-    get('sim-status').textContent = copy.needOneReply;
+    statusBanner('sim-status', copy.needOneReply, 'warning');
     return;
   }
   const key = resolveSimApiKey();
@@ -1250,7 +1249,7 @@ async function requestSimulatorScorecard() {
   simRequest = controller;
   simRetryAction = requestSimulatorScorecard;
   get('sim-retry').hidden = true;
-  get('sim-status').textContent = copy.evaluating;
+  statusBanner('sim-status', copy.evaluating, 'progress');
   setSimBusy(true);
   try {
     const req = buildScorecardRequest(simSession);
@@ -1271,7 +1270,7 @@ async function requestSimulatorScorecard() {
     renderScorecard(scorecard);
   } catch (error) {
     if (!controller.signal.aborted) {
-      get('sim-status').textContent = geminiMessage(simLocale(), error?.reason, error?.status);
+      statusBanner('sim-status', geminiMessage(simLocale(), error?.reason, error?.status), 'error');
       get('sim-retry').hidden = false;
     }
   } finally {
@@ -1307,7 +1306,7 @@ function resetSimulator(report = null) {
   get('sim-retry').hidden = true;
   get('sim-finish').disabled = true;
   get('sim-scorecard').hidden = true;
-  get('sim-status').textContent = simReport && !simContext ? copy.needSkills : '';
+  statusBanner('sim-status', simReport && !simContext ? copy.needSkills : '', 'info');
   updateSimReplyCount();
   updateSimStageHeader();
 }
@@ -1337,7 +1336,7 @@ get('sim-send')?.addEventListener('click', async () => {
   const copy = simulatorCopy(simLocale());
   const replyText = get('sim-reply').value.trim();
   if (!replyText) {
-    get('sim-status').textContent = copy.emptyReply;
+    statusBanner('sim-status', copy.emptyReply, 'warning');
     get('sim-reply').focus();
     return;
   }
@@ -1375,9 +1374,9 @@ get('sim-copy')?.addEventListener('click', async () => {
   const md = formatScorecardMarkdown(simSession.scorecard, simSession, simLocale());
   try {
     await navigator.clipboard.writeText(md);
-    get('sim-status').textContent = copy.copied;
+    statusBanner('sim-status', copy.copied, 'success');
   } catch {
-    get('sim-status').textContent = copy.copyError;
+    statusBanner('sim-status', copy.copyError, 'error');
   }
 });
 

@@ -264,8 +264,14 @@ console.log(JSON.stringify({
             page.evaluate("""() => {
               window.simCalls = 0;
               window.failNextWith402 = false;
+              window.holdNextFetch = false;
+              window.releaseFetch = null;
               window.fetch = async (_, options) => {
                 window.simCalls += 1;
+                if (window.holdNextFetch) {
+                  window.holdNextFetch = false;
+                  await new Promise(resolve => { window.releaseFetch = resolve; });
+                }
                 if (window.failNextWith402) {
                   window.failNextWith402 = false;
                   return new Response(JSON.stringify({error: {message: 'Payment required'}}), {
@@ -311,23 +317,35 @@ console.log(JSON.stringify({
                 page.fill("#key", "synthetic-session-key")
                 page.check("#sim-disclaimer-ack")
                 self.assertFalse(page.is_disabled("#sim-start"))
+                # In-progress tone while Gemini is generating the turn
+                from playwright.sync_api import expect
+
+                page.evaluate("window.holdNextFetch = true;")
                 page.click("#sim-start")
+                expect(page.locator("#sim-status")).to_have_attribute("data-tone", "progress")
+                page.evaluate("window.releaseFetch?.();")
                 page.locator("#sim-log .sim-msg-interviewer").first.wait_for()
+                expect(page.locator("#sim-status")).to_have_attribute("data-tone", "")
                 # Key saved in sessionStorage, NEVER in localStorage
                 self.assertEqual(
                     page.evaluate("sessionStorage.getItem('ai-job-radar:session-key:gemini')"),
                     "synthetic-session-key",
                 )
                 self.assertIsNone(page.evaluate("localStorage.getItem('ai-job-radar:session-key:gemini')"))
-                # Candidate replies once -> 402 failure preserves transcript & shows HTTP 402
+                # Empty reply shows warning tone
+                page.click("#sim-send")
+                expect(page.locator("#sim-status")).to_have_attribute("data-tone", "warning")
+                # Candidate replies once -> 402 failure preserves transcript & shows HTTP 402 in error tone
                 page.evaluate("window.failNextWith402 = true;")
                 page.fill("#sim-reply", "I analyzed Splunk logs and isolated a Linux socket leak.")
                 page.click("#sim-send")
-                page.wait_for_function("document.getElementById('sim-status').textContent.includes('402')")
+                expect(page.locator("#sim-status")).to_have_attribute("data-tone", "error")
+                expect(page.locator('#sim-status [role="alert"]')).to_contain_text("402")
                 self.assertGreaterEqual(page.locator("#sim-log .sim-msg").count(), 2)
-                # Finish & Evaluate Now generates BARS Scorecard with disclaimer & never touches résumé export
+                # Finish & Evaluate Now generates BARS Scorecard with success tone & never touches résumé export
                 page.click("#sim-finish")
                 page.locator("#sim-scorecard .bars-overall").wait_for()
+                expect(page.locator("#sim-status")).to_have_attribute("data-tone", "success")
                 self.assertIn("3.0 / 4.0", page.inner_text("#sim-scorecard"))
                 self.assertNotIn("socket leak", page.input_value("#draft"))
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
