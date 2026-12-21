@@ -14,6 +14,7 @@ from typing import Any, Literal, NamedTuple, TypedDict
 import requests
 
 import config as cfg
+import interview_simulator as _interview_sim
 from core_setup import (
     RESUME_MAX_CHARS,
     enforce_private_actions_guard,
@@ -847,9 +848,7 @@ _PERSONAS = {
     "tech_recruiter": "Focus on motivation, communication, collaboration, transferable experience and learning.",
     "technical_interviewer": "Focus on implementation, debugging, design trade-offs, testing and practical skills.",
 }
-_SKILLS = set(("python sql javascript typescript java react angular node.js docker kubernetes aws azure gcp linux "
-               "git terraform rust go excel tableau powerbi salesforce crm support networking security marketing "
-               "sales analytics agile scrum figma ux design leadership management communication testing").split())
+_SKILLS = _interview_sim.INTERVIEW_SKILLS
 
 
 def coach_prompt(report: ATSAnalysis, persona: str, locale: str) -> str:
@@ -928,6 +927,83 @@ def run_coach(report: ATSAnalysis, persona: str, locale: str) -> int:
     return 0
 
 
+def run_simulator(report: ATSAnalysis, locale: str) -> int:
+    """Run the interactive two-stage Gemini interview simulator in the local CLI (ADR-014)."""
+    enforce_private_actions_guard()
+    copy = _interview_sim.SIMULATOR_COPY.get(locale, _interview_sim.SIMULATOR_COPY["en-US"])
+    context = _interview_sim.create_simulation_context(report, locale)
+    if context is None:
+        print(copy["need_skills"])
+        return 2
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key or len(key) > 512 or re.search(r"\s", key):
+        print(copy["key_error"])
+        return 2
+
+    print(copy["disclaimer"])
+    if input(copy["confirm"]).strip().lower() != ("y" if locale == "en-US" else "s"):
+        return 0
+
+    session = _interview_sim.new_session(context)
+    while session["stage"] != "scorecard":
+        req = _interview_sim.build_turn_request(session)
+        try:
+            response = request_gemini(
+                api_key=key,
+                system_instruction=req["system_instruction"],
+                contents=req["contents"],
+                response_schema=req["response_schema"],
+            )
+        except GeminiRequestError as exc:
+            print(_gemini_error_message(exc, optimizer_strings(locale)))
+            if session["total_turns"] >= 1:
+                break
+            return 1
+        turn = _interview_sim.parse_turn_response(response.data, key)
+        if turn is None:
+            print(copy["key_error"])
+            return 1
+        _interview_sim.apply_interviewer_turn(session, turn)
+        stage_label = copy["stage_recruiter"] if session["stage"] == "recruiter" else copy["stage_technical"]
+        print(f"\n[{stage_label}]\n{turn['message']}")
+        reply = input(copy["prompt_hint"]).strip()
+        if reply.lower() == "/quit":
+            return 0
+        if reply.lower() == "/finish":
+            if session["total_turns"] >= 1:
+                break
+            continue
+        if not reply:
+            continue
+        prev_stage = session["stage"]
+        _interview_sim.record_candidate_reply(session, reply)
+        if prev_stage == "recruiter" and session["stage"] == "technical":
+            print(f"\n--- {copy['transition']} ---")
+
+    if session["total_turns"] < 1:
+        return 0
+
+    score_req = _interview_sim.build_scorecard_request(session)
+    try:
+        score_resp = request_gemini(
+            api_key=key,
+            system_instruction=score_req["system_instruction"],
+            contents=score_req["contents"],
+            response_schema=score_req["response_schema"],
+        )
+    except GeminiRequestError as exc:
+        print(_gemini_error_message(exc, optimizer_strings(locale)))
+        return 1
+    scorecard = _interview_sim.parse_scorecard_response(score_resp.data, key)
+    if scorecard is None:
+        print(copy["key_error"])
+        return 1
+    session["stage"] = "scorecard"
+    session["scorecard"] = scorecard
+    print("\n" + _interview_sim.format_scorecard_markdown(scorecard, session, locale))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Analyze résumé evidence for a target job")
     parser.add_argument("resume", type=Path)
@@ -938,6 +1014,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gemini", action="store_true")
     mode.add_argument("--coach", choices=tuple(_PERSONAS))
+    mode.add_argument("--simulate", action="store_true", help="Run interactive two-stage Gemini interview simulator")
     parser.add_argument("--locale", choices=tuple(JOB_LINK_HELP), default="en-US")
     args = parser.parse_args()
     with args.resume.open(encoding="utf-8") as source:
@@ -977,6 +1054,8 @@ def main() -> int:
         write_resume_text(args.output_md, analysis["markdown"])
     if args.coach:
         return run_coach(analysis, args.coach, args.locale)
+    if args.simulate:
+        return run_simulator(analysis, args.locale)
     return 0
 
 

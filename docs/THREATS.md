@@ -17,3 +17,7 @@ Untrusted names can imply a false employer. Use exact aliases and advisory langu
 
 ### Interview preparation
 Local redaction alone can miss identifiers. Only approved skill, role, level, locale and persona codes enter the reviewed Gemini prompt. No free-form source, employer, contact fields or links. The provider can infer skill interests. Use the existing bounded client and key handling, require fresh consent, reject unsupported skills, markup and reflected keys. Keep output in memory, never merge it into exports. Test tag injection, stale responses and malformed answers offline.
+
+### Interactive interview simulator
+Multi-turn candidate chat introduces prompt-injection, transcript-leakage, quota-burn, and misleading-authority risks. Enforce a deterministic client/CLI state machine (`recruiter` 3–6 turns, `technical` 6–10 turns, hard cap 16 turns + 1 scorecard call, 2,000 chars/reply), wrap every candidate reply in `<untrusted_data>` with fixed `system_instruction` separation, validate strict JSON schemas rejecting HTML markup, URLs, and API key reflection, and compute overall BARS scores deterministically in code. Keep BYOK keys in tab-scoped `sessionStorage` with Clear, keep transcripts strictly in volatile memory (wiped on `pagehide` and input changes, never written to `localStorage` or résumé exports), render chat messages via text nodes only under strict CSP, and gate turn 1 + final BARS scorecard with a localized unofficial-simulation disclaimer.
+

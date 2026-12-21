@@ -974,6 +974,7 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
         assets = {
             "/ats-optimizer.html": "text/html",
             "/ats-optimizer.mjs": "text/javascript",
+            "/interview-simulator.mjs": "text/javascript",
             "/profile-gemini.mjs": "text/javascript",
             "/status-banner.mjs": "text/javascript",
             "/ats-optimizer.css": "text/css",

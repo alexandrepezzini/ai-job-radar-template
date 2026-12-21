@@ -37,6 +37,36 @@ main textarea, #results { display: block; width: 100%; min-width: 0; box-sizing:
   text-transform: none; letter-spacing: .02em; text-align: center;
 }
 .ats-sheet[data-a4-preview="true"] li[data-a4-break-label]::before { margin-inline-start: -1.3em; }
+#simulator { margin-block: 1rem; }
+.sim-disclaimer { margin-block: .65rem; font-size: .92rem; line-height: 1.45; }
+.sim-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .85rem; margin-block: .65rem; }
+.sim-progress { color: var(--muted); font-size: .92rem; font-weight: 600; }
+.sim-actions { display: flex; flex-wrap: wrap; gap: .5rem .75rem; margin-block: .5rem; }
+.sim-log {
+  display: flex; flex-direction: column; gap: .65rem;
+  max-height: 28rem; overflow-y: auto; padding: .85rem; margin-block: .75rem;
+  border: 1px solid var(--edge); border-radius: .65rem; background: var(--canvas);
+}
+.sim-msg {
+  padding: .75rem .9rem; border-radius: .65rem; border: 1px solid var(--edge);
+  background: var(--surface); color: var(--ink); overflow-wrap: anywhere;
+}
+.sim-msg-interviewer { border-inline-start: 4px solid var(--accent); }
+.sim-msg-candidate { background: var(--soft); }
+.sim-msg-system { font-size: .92rem; color: var(--muted); border-style: dashed; }
+.sim-msg-meta { display: block; margin-block-end: .25rem; font-size: .84rem; font-weight: 700; color: var(--accent); }
+.sim-msg-body { margin: 0; white-space: pre-wrap; }
+.sim-reply-panel { margin-block: .75rem; }
+.sim-scorecard {
+  margin-block: 1rem; padding: 1rem; border: 1px solid var(--edge);
+  border-radius: .75rem; background: var(--surface); color: var(--ink);
+}
+.bars-overall { font-size: 1.15rem; font-weight: 700; color: var(--accent); margin-block: .5rem; }
+.bars-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; margin-block: .75rem; }
+.bars-card { padding: .8rem .9rem; border: 1px solid var(--edge); border-radius: .65rem; background: var(--soft); overflow-wrap: anywhere; }
+.bars-card-title { margin: 0 0 .3rem; font-size: .98rem; font-weight: 700; color: var(--ink); }
+.bars-card-score { display: inline-block; margin-block-end: .4rem; }
+.bars-card p { margin: .3rem 0; font-size: .92rem; }
 
 @page { size: A4; margin: 12mm 16mm; }
 @media print {

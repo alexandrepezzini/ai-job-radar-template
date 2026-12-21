@@ -1,3 +1,5 @@
+from typing import Any
+
 CAREER_PRESET_LABELS = {
     "auto_resume": "p_auto",
     "support_sre": "p_sup",
@@ -835,3 +837,103 @@ COACH_COPY = {
     "es-MX": ("Incluye una habilidad reconocida en la vacante, como Python o SQL.",
               "¿Enviar esta solicitud de entrevista a Gemini? [s/N] ", "Verifica GEMINI_API_KEY y la respuesta."),
 }
+
+SIMULATOR_COPY: dict[str, dict[str, Any]] = {
+    "en-US": {
+        "disclaimer": (
+            "Independent AI practice simulation using your own Gemini API key. "
+            "Not affiliated with, endorsed by, or calibrated to any employer. "
+            "BARS bands are educational heuristics and do not predict real hiring outcomes."
+        ),
+        "confirm": "Acknowledge disclaimer and start interactive simulation? [y/N] ",
+        "need_skills": "Include a recognized technical or role skill (such as Python, SQL, Splunk, or Linux).",
+        "key_error": "Check GEMINI_API_KEY and the response.",
+        "stage_recruiter": "Stage 1/2 · Tech Recruiter Screen",
+        "stage_technical": "Stage 2/2 · Technical Interviewer",
+        "transition": "Stage 1 complete. Moving to Stage 2 (Technical Interviewer with probing & STAR).",
+        "prompt_hint": "Type your answer (or /finish to evaluate now, /quit to exit): ",
+        "scorecard_heading": "BARS Interview Assessment (Unofficial Heuristic)",
+        "overall_label": "Overall BARS band",
+        "partial_note": "Evaluation generated from {turns} answered turn(s).",
+        "strengths_heading": "Demonstrated strengths",
+        "improvements_heading": "Priority improvement areas",
+        "bands": {
+            "weak": "1 — Weak (Insufficient evidence)",
+            "mixed": "2 — Mixed (Developing)",
+            "strong": "3 — Strong (Solid for level)",
+            "exceptional": "4 — Exceptional (Reference bar)",
+        },
+        "competencies": {
+            "communication": "Communication & Clarity",
+            "technical_depth": "Technical Depth & Accuracy",
+            "problem_decomposition": "Problem Decomposition & Trade-offs",
+            "star_evidence": "Behavioral Evidence (STAR)",
+            "gap_readiness": "Role Gap Readiness",
+        },
+    },
+    "pt-BR": {
+        "disclaimer": (
+            "Simulação independente de prática com IA usando sua própria chave da API Gemini. "
+            "Não é oficial, não tem vínculo, aprovação nem calibração com nenhuma empresa contratante. "
+            "As faixas BARS são heurísticas educacionais e não preveem resultados em processos reais."
+        ),
+        "confirm": "Confirmar ciência do aviso e iniciar simulação interativa? [s/N] ",
+        "need_skills": "Inclua uma habilidade técnica ou da vaga reconhecida (como Python, SQL, Splunk ou Linux).",
+        "key_error": "Verifique GEMINI_API_KEY e a resposta.",
+        "stage_recruiter": "Etapa 1/2 · Recrutador Técnico (Screening)",
+        "stage_technical": "Etapa 2/2 · Entrevistador Técnico",
+        "transition": "Etapa 1 concluída. Avançando para a Etapa 2 (Entrevistador Técnico com aprofundamento e STAR).",
+        "prompt_hint": "Digite sua resposta (ou /finish para avaliar agora, /quit para sair): ",
+        "scorecard_heading": "Avaliação de Entrevista BARS (Heurística Não Oficial)",
+        "overall_label": "Faixa BARS geral",
+        "partial_note": "Avaliação gerada a partir de {turns} turno(s) respondido(s).",
+        "strengths_heading": "Pontos fortes comprovados",
+        "improvements_heading": "Prioridades de melhoria",
+        "bands": {
+            "weak": "1 — Fraco (Evidência insuficiente)",
+            "mixed": "2 — Misto (Em desenvolvimento)",
+            "strong": "3 — Forte (Sólido para o nível)",
+            "exceptional": "4 — Excepcional (Referência)",
+        },
+        "competencies": {
+            "communication": "Clareza & Comunicação",
+            "technical_depth": "Profundidade Técnica & Precisão",
+            "problem_decomposition": "Decomposição de Problemas & Trade-offs",
+            "star_evidence": "Evidência Comportamental (STAR)",
+            "gap_readiness": "Prontidão para Gaps da Vaga",
+        },
+    },
+    "es-MX": {
+        "disclaimer": (
+            "Simulación independiente de práctica con IA usando tu propia clave de la API de Gemini. "
+            "No es oficial ni tiene vínculo, aval o calibración con ninguna empresa. "
+            "Las bandas BARS son heurísticas educativas y no predicen resultados reales de contratación."
+        ),
+        "confirm": "¿Confirmas el aviso e inicias la simulación interactiva? [s/N] ",
+        "need_skills": "Incluye una habilidad técnica o del puesto reconocida (como Python, SQL, Splunk o Linux).",
+        "key_error": "Verifica GEMINI_API_KEY y la respuesta.",
+        "stage_recruiter": "Etapa 1/2 · Reclutador Técnico",
+        "stage_technical": "Etapa 2/2 · Entrevistador Técnico",
+        "transition": "Etapa 1 completada. Pasando a la Etapa 2 (Entrevistador Técnico con repreguntas y STAR).",
+        "prompt_hint": "Escribe tu respuesta (o /finish para evaluar ahora, /quit para salir): ",
+        "scorecard_heading": "Evaluación de Entrevista BARS (Heurística No Oficial)",
+        "overall_label": "Banda BARS general",
+        "partial_note": "Evaluación generada con {turns} turno(s) respondido(s).",
+        "strengths_heading": "Fortalezas demostradas",
+        "improvements_heading": "Áreas prioritarias de mejora",
+        "bands": {
+            "weak": "1 — Débil (Evidencia insuficiente)",
+            "mixed": "2 — Mixto (En desarrollo)",
+            "strong": "3 — Fuerte (Sólido para el nivel)",
+            "exceptional": "4 — Excepcional (Nivel de referencia)",
+        },
+        "competencies": {
+            "communication": "Claridad y Comunicación",
+            "technical_depth": "Profundidad Técnica y Precisión",
+            "problem_decomposition": "Descomposición de Problemas y Trade-offs",
+            "star_evidence": "Evidencia Conductual (STAR)",
+            "gap_readiness": "Preparación ante Brechas del Puesto",
+        },
+    },
+}
+
