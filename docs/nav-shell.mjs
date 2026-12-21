@@ -5,19 +5,37 @@ const copy = {
     primary: 'Primary', menu: 'Menu', feedback: 'Feedback', language: 'Language', theme: 'Theme',
     githubLabel: 'GitHub (Open Source, opens in a new tab)',
     themes: ['Auto', 'Light', 'Dark'],
-    links: ['Profile Builder', 'Jobs & Audit', 'ATS Optimizer', 'Setup Guide'],
+    links: {
+      'index.html': 'Home',
+      'profile.html': 'Profile Builder',
+      'jobs.html': 'Jobs & Audit',
+      'ats-optimizer.html': 'ATS Optimizer',
+      'setup.html': 'Setup Guide',
+    },
   },
   'pt-BR': {
     primary: 'Principal', menu: 'Menu', feedback: 'Feedback', language: 'Idioma', theme: 'Tema',
     githubLabel: 'GitHub (Código aberto, abre em uma nova aba)',
     themes: ['Automático', 'Claro', 'Escuro'],
-    links: ['Criador de perfil', 'Vagas e auditoria', 'Otimizador ATS', 'Guia de instalação'],
+    links: {
+      'index.html': 'Início',
+      'profile.html': 'Criador de perfil',
+      'jobs.html': 'Vagas e auditoria',
+      'ats-optimizer.html': 'Otimizador ATS',
+      'setup.html': 'Guia de instalação',
+    },
   },
   'es-MX': {
     primary: 'Principal', menu: 'Menú', feedback: 'Comentarios', language: 'Idioma', theme: 'Tema',
     githubLabel: 'GitHub (Código abierto, abre en una pestaña nueva)',
     themes: ['Automático', 'Claro', 'Oscuro'],
-    links: ['Creador de perfiles', 'Empleos y auditoría', 'Optimizador ATS', 'Guía de instalación'],
+    links: {
+      'index.html': 'Inicio',
+      'profile.html': 'Creador de perfiles',
+      'jobs.html': 'Empleos y auditoría',
+      'ats-optimizer.html': 'Optimizador ATS',
+      'setup.html': 'Guía de instalación',
+    },
   },
 };
 
@@ -46,6 +64,10 @@ feedback.addEventListener('click', async () => {
   }
 });
 
+function routeKey(href) {
+  return String(href || '').replace(/^\.\//u, '').split(/[?#]/u, 1)[0];
+}
+
 function translate() {
   const strings = copy[language.value] ?? copy['en-US'];
   nav.setAttribute('aria-label', strings.primary);
@@ -54,8 +76,9 @@ function translate() {
   if (githubLink) githubLink.setAttribute('aria-label', strings.githubLabel);
   language.labels[0].textContent = strings.language;
   theme.labels[0].textContent = strings.theme;
-  for (const [index, link] of [...nav.querySelectorAll('a')].entries()) {
-    if (strings.links[index]) link.textContent = strings.links[index];
+  for (const link of nav.querySelectorAll('a')) {
+    const key = routeKey(link.getAttribute('href'));
+    if (Object.hasOwn(strings.links, key)) link.textContent = strings.links[key];
   }
   for (const [index, option] of [...theme.options].entries()) {
     if (strings.themes[index]) option.textContent = strings.themes[index];

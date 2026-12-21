@@ -1,17 +1,20 @@
 export const DEMO_COPY = {
   'en-US': {
+    regionLabel: 'Demo mode',
     banner: 'Demo Mode active — exploring with sample data.',
     exit: 'Clear Demo & Use My Data',
     tryDemo: 'Try Live Demo (Sample Data)',
     privacyMicrocopy: 'Local browser processing • No personal data is stored on this site.',
   },
   'pt-BR': {
+    regionLabel: 'Modo Demo',
     banner: 'Modo Demo ativo — explorando com dados fictícios.',
     exit: 'Sair da Demo e Usar Meus Dados',
     tryDemo: 'Testar Demo ao Vivo (Dados de Exemplo)',
     privacyMicrocopy: 'Processamento local no navegador • Nenhum dado pessoal é salvo neste site.',
   },
   'es-MX': {
+    regionLabel: 'Modo Demo',
     banner: 'Modo Demo activo — explorando con datos de ejemplo.',
     exit: 'Salir de la Demo y Usar Mis Datos',
     tryDemo: 'Probar Demo en Vivo (Datos de Ejemplo)',

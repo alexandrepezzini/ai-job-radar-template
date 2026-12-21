@@ -20,7 +20,7 @@ BANNERS = {
     'profile.html': {'status', 'publication-status', 'gemini-status', 'gemini-action-status',
                      'gemini-session-status', 'ats-status', 'token-copy-status', 'parsed-repository',
                      'verified-destination', 'session-token-status', 'notify-session-status', 'scan-progress'},
-    'ats-optimizer.html': {'diagnostic-panel', 'tailor-status', 'gemini-session-status'},
+    'ats-optimizer.html': {'diagnostic-panel', 'tailor-status', 'gemini-session-status', 'coach-status', 'sim-status'},
 }
 
 
