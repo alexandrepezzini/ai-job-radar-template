@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.web3forms.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Set up AI Job Radar</title>
+<meta name="description" content="Prepare your AI Job Radar profile in the browser or use the local Python 3.12 setup wizard.">
+<meta property="og:title" content="Set up AI Job Radar — Technical Setup Guide">
+<meta property="og:description" content="Run the Python 3.12 wizard locally or publish to your own private GitHub repository for automated remote job scans.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hunter.p3zz1n1.com/setup.html">
+<meta property="og:image" content="https://hunter.p3zz1n1.com/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://hunter.p3zz1n1.com/og-image.png">
+<link rel="stylesheet" href="status-banner.css">
+<link rel="stylesheet" href="setup.css">
+<link rel="stylesheet" href="nav-shell.css">
+</head>
+<body>
+<header class="nav-shell">
+  <a class="nav-shell-brand" href="index.html">AI Job Radar</a>
+  <button class="nav-shell-toggle" type="button" aria-expanded="false" aria-controls="primary-navigation" hidden>Menu</button>
+  <nav id="primary-navigation" aria-label="Primary">
+    <a href="profile.html">Profile Builder</a>
+    <a href="jobs.html">Jobs &amp; Audit</a>
+    <a href="ats-optimizer.html">ATS Optimizer</a>
+    <a href="setup.html" aria-current="page">Setup Guide</a>
+  </nav>
+  <div class="nav-shell-preferences">
+    <div>
+      <label for="locale">Language</label>
+      <select id="locale">
+        <option value="en-US" lang="en-US">English (US)</option>
+        <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+        <option value="es-MX" lang="es-MX">Español (México)</option>
+      </select>
+    </div>
+    <div id="theme-control">
+      <label for="theme">Theme</label>
+      <select id="theme">
+        <option value="auto">Auto</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </div>
+    <a class="nav-shell-github" href="https://github.com/alexandrepezzini/ai-job-radar-template" target="_blank" rel="noopener noreferrer" aria-label="GitHub (Open Source, opens in a new tab)">
+      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </div>
+</header>
+<main>
+  <header class="hero">
+    <div>
+      <h1 data-t="title">Set up AI Job Radar</h1>
+      <p data-t="intro">Set up your private remote job radar in the browser or locally on your computer.</p>
+      <p class="privacy-microcopy" data-t="privacyMicrocopy">Local browser processing • No personal data is stored on this site.</p>
+      <ul class="trust-pills" role="list">
+        <li class="pill" data-t="siteStorage">No storage on this site</li>
+        <li class="pill" data-t="privatePublishing">Optional private GitHub publishing</li>
+        <li class="pill" data-t="setupModes">Browser or terminal setup</li>
+      </ul>
+    </div>
+    <svg class="hero-radar" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+      <path class="radar-sweep" d="M100 100V14a86 86 0 0 1 74.5 43Z"/>
+      <g fill="none" stroke="currentColor" stroke-width="1.5">
+        <circle cx="100" cy="100" r="86"/><circle cx="100" cy="100" r="64"/>
+        <circle cx="100" cy="100" r="42"/><circle cx="100" cy="100" r="20"/>
+        <path d="M14 100h172M100 14v172" opacity=".55"/>
+      </g>
+      <g fill="currentColor">
+        <circle cx="100" cy="100" r="3"/><circle cx="139" cy="61" r="5"/>
+        <circle cx="68" cy="119" r="4"/><circle cx="124" cy="152" r="4"/>
+      </g>
+    </svg>
+  </header>
+  <noscript><p>JavaScript is required to generate the command. See the <a href="https://github.com/alexandrepezzini/ai-job-radar-template#prerequisites-and-setup">manual setup instructions</a>.</p><p lang="pt-BR">É preciso ativar o JavaScript para gerar o comando.</p><p lang="es-MX">Necesitas activar JavaScript para generar el comando.</p></noscript>
+  <section class="modes mode-card" aria-labelledby="browser-wizard-title">
+    <h2 id="browser-wizard-title" data-t="browserProfile">Configure Online in Browser (No Installation Required)</h2>
+    <p data-t="cloudMode">Prepare your profile in the browser. Download your files or publish them to a verified private GitHub copy to run scheduled searches.</p>
+    <a id="browser-wizard" class="btn-primary" href="profile.html" data-t="browserCta">Configure Online in Browser</a>
+  </section>
+  <details id="local-setup" class="mode-card">
+  <summary data-t="localAlternative">Alternative: Run Wizard Locally via Terminal (Python 3.12)</summary>
+  <ol class="stepper" role="list">
+    <li>
+      <span class="step-marker" aria-hidden="true">1</span>
+      <section aria-labelledby="account-title">
+        <div class="step-heading">
+          <h2 id="account-title" data-t="accountTitle">1. Check your GitHub account</h2>
+          <span class="pill" data-t="optional">Optional for local setup</span>
+        </div>
+        <p data-t="account">Already signed in to GitHub? Skip to Step 2.</p>
+        <details><summary data-t="beginner">I don’t have an account yet</summary>
+          <p data-t="signupHelp">Create a free account, verify your email, then sign in and return here.</p>
+          <a href="https://github.com/signup" rel="noreferrer" data-t="signup">Create a GitHub account</a>
+        </details>
+      </section>
+    </li>
+    <li>
+      <span class="step-marker" aria-hidden="true">2</span>
+      <section aria-labelledby="repo-title">
+        <div class="step-heading">
+          <h2 id="repo-title" data-t="repoTitle">2. Create your private copy</h2>
+          <span class="pill" data-t="optional">Optional for local setup</span>
+          <span class="pill" data-t="formatAccepted" hidden>Name format accepted</span>
+        </div>
+        <p data-t="privacy">On GitHub, choose Private before creating the repository. Do not select Public. The local wizard will independently verify that your copy is private before publishing anything.</p>
+        <a class="action" href="https://github.com/new?template_owner=alexandrepezzini&amp;template_name=ai-job-radar-template&amp;visibility=private" rel="noopener noreferrer" target="_blank" data-t="create">Create a copy on GitHub (new tab)</a>
+        <p id="destination-help" data-t="destination">To set up optional publishing, enter the owner and repository name exactly as shown in your new GitHub URL. Leave both blank for local-only setup. Do not enter a password or token here.</p>
+        <label for="repo" data-t="repoInput">GitHub repository URL or owner/repo</label>
+        <input id="repo" maxlength="164" aria-describedby="destination-help input-error repo-preview" autocomplete="off" spellcheck="false">
+        <div id="repo-preview" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+        <div id="input-error" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+      </section>
+    </li>
+    <li>
+      <span class="step-marker" aria-hidden="true">3</span>
+      <section aria-labelledby="setup-title">
+        <div class="step-heading">
+          <h2 id="setup-title" tabindex="-1" data-t="setupTitle">3. Install and start the wizard</h2>
+          <span class="pill" data-t="commandReady" hidden>Command ready</span>
+        </div>
+        <p data-t="choose">Pick your operating system if the selection below is incorrect.</p>
+        <div class="tabs" role="tablist" aria-labelledby="setup-title">
+          <button id="windows" type="button" role="tab" aria-controls="setup-panel" aria-selected="true">Windows</button>
+          <button id="macos" type="button" role="tab" aria-controls="setup-panel" aria-selected="false" tabindex="-1">macOS</button>
+          <button id="linux" type="button" role="tab" aria-controls="setup-panel" aria-selected="false" tabindex="-1">Linux</button>
+        </div>
+        <div id="setup-panel" role="tabpanel" aria-labelledby="windows" tabindex="0">
+          <p id="os-help"></p>
+          <p data-t="whatRuns">The command downloads the public template, creates a new local folder and Python environment, installs the locked dependencies, and starts the wizard. Read the command before running it. It does not publish to GitHub.</p>
+          <p data-t="paste">Copy the line below, paste it into your terminal, and press Enter. When setup starts, open the local address printed in the terminal. Do not share that address.</p>
+          <div class="terminal">
+            <div class="terminal-bar">
+              <span class="terminal-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="terminal-shell"></span>
+              <button id="copy" type="button" data-t="copy" disabled>Copy setup command</button>
+            </div>
+            <pre><code id="command"></code></pre>
+          </div>
+          <div id="status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
+        </div>
+      </section>
+    </li>
+  </ol>
+  </details>
+</main>
+<script type="module" src="setup.mjs"></script>
+<script type="module" src="nav-shell.mjs"></script>
+</body>
+</html>

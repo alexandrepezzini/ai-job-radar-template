@@ -207,6 +207,7 @@ class WizardEndToEndTests(NotificationBrowserFixture):
             route.fulfill(path=DOCS / urlsplit(route.request.url).path.lstrip("/"))
 
         for asset in ("jobs.html", "jobs-viewer.mjs", "jobs.css", "session-keys.mjs",
+                      "locale-pref.mjs", "demo-data.mjs",
                       "status-banner.mjs", "status-banner.css", "nav-shell.mjs", "nav-shell.css"):
             page.route(f"{ORIGIN}/{asset}", serve_viewer_asset)
         page.locator('#open-private-viewer').click()

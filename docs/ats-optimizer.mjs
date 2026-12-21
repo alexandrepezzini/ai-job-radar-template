@@ -9,6 +9,8 @@ import {
   formatScorecardMarkdown, newSession, parseScorecardResponse, parseTurnResponse,
   recordCandidateReply, simulatorCopy,
 } from './interview-simulator.mjs';
+import {resolveInitialLocale, saveLocalePreference} from './locale-pref.mjs';
+import {DEMO_ATS, DEMO_COPY, clearDemoQueryParam, isDemoRequested} from './demo-data.mjs';
 
 const standalone = typeof document !== 'undefined' && Boolean(document.getElementById('analyze'));
 const get = id => standalone ? document.getElementById(id) : null;
@@ -821,6 +823,52 @@ let simContext = null;
 let simSession = null;
 let simRequest = null;
 let simRetryAction = null;
+let demoMode = false;
+
+function renderDemoUi() {
+  if (!standalone) return;
+  const dc = DEMO_COPY[get('locale')?.value] ?? DEMO_COPY['en-US'];
+  const privacyEl = get('ats-privacy-microcopy');
+  if (privacyEl) privacyEl.textContent = dc.privacyMicrocopy;
+  const startBtn = get('start-demo');
+  if (startBtn) startBtn.textContent = dc.tryDemo;
+  const banner = get('demo-banner');
+  if (banner) {
+    banner.hidden = !demoMode;
+    const bannerText = get('demo-banner-text');
+    if (bannerText) bannerText.textContent = dc.banner;
+    const exitBtn = get('exit-demo');
+    if (exitBtn) exitBtn.textContent = dc.exit;
+  }
+}
+
+function enterDemoMode() {
+  if (!standalone) return;
+  demoMode = true;
+  if (!get('resume-text').value.trim()) get('resume-text').value = DEMO_ATS.resume;
+  if (!get('ats-job').value.trim()) get('ats-job').value = DEMO_ATS.job;
+  if (!get('contact').value.trim()) {
+    get('contact').value = DEMO_ATS.contact;
+    contactVault = DEMO_ATS.contact;
+  }
+  renderDemoUi();
+  analyze();
+}
+
+function exitDemoMode() {
+  if (!standalone) return;
+  demoMode = false;
+  clearDemoQueryParam();
+  clear();
+  resetSimulator();
+  contactVault = autoContact = '';
+  for (const id of ['resume-text', 'ats-job', 'contact']) {
+    const field = get(id);
+    if (field) field.value = '';
+  }
+  renderDemoUi();
+  get('resume-text')?.focus();
+}
 
 function translate() {
   checkJob();
@@ -828,11 +876,20 @@ function translate() {
   document.title = t('title');
   for (const element of document.querySelectorAll('[data-copy]')) element.textContent = t(element.dataset.copy);
   renderSessionKey();
+  renderDemoUi();
   if (!get('results').hidden) analyze();
   else renderSimulatorLabels();
 }
-get('locale')?.addEventListener('change', translate);
-if (standalone) translate();
+if (standalone) {
+  get('locale').value = resolveInitialLocale();
+  get('locale').addEventListener('change', () => {
+    saveLocalePreference(get('locale').value);
+    translate();
+  });
+  get('start-demo')?.addEventListener('click', enterDemoMode);
+  get('exit-demo')?.addEventListener('click', exitDemoMode);
+  translate();
+}
 try {
   const raw = standalone ? sessionStorage.getItem('ats-job-context') : null;
   if (standalone) sessionStorage.removeItem('ats-job-context');
@@ -1336,7 +1393,10 @@ get('sim-download')?.addEventListener('click', () => {
 
 if (standalone) {
   renderSimulatorLabels();
-  if (handoffIntent === 'simulate' && get('ats-job')?.value.trim()) {
+  renderDemoUi();
+  if (isDemoRequested()) {
+    enterDemoMode();
+  } else if (handoffIntent === 'simulate' && get('ats-job')?.value.trim()) {
     analyze();
   }
 }

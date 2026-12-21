@@ -82,7 +82,9 @@ class JobsViewerBrowserTests(unittest.TestCase):
         url = urlsplit(request.url)
         origin = f'{url.scheme}://{url.netloc}'
         assets = {'/jobs.html': 'text/html', '/jobs-viewer.mjs': 'text/javascript', '/jobs.css': 'text/css',
-                  '/favicon.svg': 'image/svg+xml', '/session-keys.mjs': 'text/javascript',
+                  '/favicon.svg': 'image/svg+xml', '/og-image.png': 'image/png',
+                  '/session-keys.mjs': 'text/javascript', '/locale-pref.mjs': 'text/javascript',
+                  '/demo-data.mjs': 'text/javascript',
                   '/status-banner.mjs': 'text/javascript', '/status-banner.css': 'text/css',
                   '/nav-shell.mjs': 'text/javascript', '/nav-shell.css': 'text/css'}
         if origin == ORIGIN and request.method == 'GET' and url.path in assets and not url.query:
@@ -332,7 +334,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         expect(self.page.locator('#session-status')).to_have_attribute('data-tone', 'warning')
         expect(self.page.locator('#session-status').get_by_role('status')).to_contain_text('could not be loaded')
         expect(self.page.locator('#jobs-status')).to_have_attribute('data-tone', 'warning')
-        expect(self.page.locator('#primary-navigation a[href="index.html"]')).to_have_text('Setup Guide')
+        expect(self.page.locator('#primary-navigation a[href="setup.html"]')).to_have_text('Setup Guide')
         expect(self.page.locator('#token')).to_have_value('')
         for locale, branch in (('en-US', 'default branch'), ('pt-BR', 'branch padrão'),
                                ('es-MX', 'rama predeterminada')):

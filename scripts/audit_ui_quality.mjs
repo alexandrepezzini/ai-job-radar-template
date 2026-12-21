@@ -21,8 +21,10 @@ const axeTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const profilePanels = ['documents', 'profile-step', 'save-step', 'alerts-step', 'scan-step'];
 const wizardPanels = ['step-1', 'step-2', 'step-3'];
 const paths = [
-  'index.html', 'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
-  'ats-optimizer.html', 'ats-optimizer.mjs', 'ats-optimizer.css', 'interview-simulator.mjs', 'favicon.svg',
+  'index.html', 'landing.css', 'landing.mjs', 'setup.html', 'setup.css', 'setup.mjs',
+  'jobs.html', 'jobs.css', 'jobs-viewer.mjs', 'profile.html', 'profile.css',
+  'ats-optimizer.html', 'ats-optimizer.mjs', 'ats-optimizer.css', 'interview-simulator.mjs',
+  'favicon.svg', 'og-image.png', 'locale-pref.mjs', 'demo-data.mjs',
   'status-banner.css', 'status-banner.mjs', 'nav-shell.css', 'nav-shell.mjs', 'feedback-modal.mjs', 'feedback-config.mjs',
   'session-keys.mjs',
   'profile.mjs', 'profile-data.mjs', 'profile-gemini.mjs', 'profile-publication.mjs', 'profile-suggestions.mjs',
@@ -45,9 +47,15 @@ async function serveDocs() {
     } else if (!assets.has(path)) {
       response.writeHead(404).end();
     } else {
-      const types = {html: 'text/html', css: 'text/css', svg: 'image/svg+xml', mjs: 'text/javascript', js: 'text/javascript'};
+      const types = {
+        html: 'text/html', css: 'text/css', svg: 'image/svg+xml', png: 'image/png',
+        mjs: 'text/javascript', js: 'text/javascript',
+      };
       const type = types[path.split('.').at(-1)];
-      response.writeHead(200, {'Content-Type': `${type}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff'});
+      response.writeHead(200, {
+        'Content-Type': type === 'image/png' ? type : `${type}; charset=utf-8`,
+        'X-Content-Type-Options': 'nosniff',
+      });
       response.end(assets.get(path));
     }
   });
@@ -205,18 +213,19 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
         icon.src = link.href;
         await icon.decode();
       });
-      if (state.name === 'guide' && !await page.$eval('#browser-wizard', link => link.offsetHeight >= 44)) {
-        throw new Error('guide CTA is below 44 px');
+      if ((state.name === 'landing' || state.name === 'guide') &&
+          !await page.$eval('#browser-wizard', link => link.offsetHeight >= 44)) {
+        throw new Error('primary CTA is below 44 px');
       }
       const toggle = '.nav-shell-toggle';
       const nav = '#primary-navigation';
       const navigation = await page.$eval(nav, node => ({
         visible: node.checkVisibility(),
         links: [...node.querySelectorAll('a')].map(link => link.getAttribute('href')),
-        current: [...node.querySelectorAll('[aria-current="page"]')].map(link => link.href),
+        current: [...document.querySelectorAll('header.nav-shell [aria-current="page"]')].map(link => link.href),
       }));
       if (navigation.visible === mobile ||
-          navigation.links.join(',') !== 'index.html,profile.html,jobs.html,ats-optimizer.html' ||
+          navigation.links.join(',') !== 'profile.html,jobs.html,ats-optimizer.html,setup.html' ||
           navigation.current.length !== 1 || navigation.current[0] !== state.url) {
         throw new Error('unexpected primary navigation state');
       }
@@ -371,7 +380,8 @@ async function main() {
     const origin = `http://127.0.0.1:${docs.address().port}`;
     const origins = new Set([origin, new URL(wizardUrl).origin]);
     const cases = [
-      {name: 'guide', url: `${origin}/index.html`, primaryEntry: true},
+      {name: 'landing', url: `${origin}/index.html`, primaryEntry: true},
+      {name: 'guide', url: `${origin}/setup.html`, primaryEntry: true},
       {name: 'viewer/no-session', url: `${origin}/jobs.html`, primaryEntry: true},
       {name: 'ats-optimizer', url: `${origin}/ats-optimizer.html`, primaryEntry: true},
       {name: 'ats-optimizer/results', url: `${origin}/ats-optimizer.html`, atsResults: true},
@@ -401,7 +411,7 @@ async function main() {
         const heroWidths = shellGroup.map(item => item.heroW);
         const heroBgs = new Set(shellGroup.map(item => item.heroBg));
         const tag = `${dimensions.width}x${dimensions.height} ${theme}`;
-        if (shellGroup.length !== 4 || Math.max(...navHeights) - Math.min(...navHeights) > 2 ||
+        if (shellGroup.length !== 5 || Math.max(...navHeights) - Math.min(...navHeights) > 2 ||
             Math.max(...mainWidths) - Math.min(...mainWidths) > 2 ||
             Math.max(...heroWidths) - Math.min(...heroWidths) > 2 || heroBgs.size !== 1) {
           parityFailures++;

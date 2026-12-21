@@ -16,14 +16,15 @@ from web_setup import SetupServer
 AXE_PATH = Path(__file__).parent / "vendor" / "axe-4.11.1.min.js"
 
 
-NAV_PAGES = ("index.html", "profile.html", "jobs.html", "ats-optimizer.html")
+NAV_PAGES = ("index.html", "profile.html", "jobs.html", "ats-optimizer.html", "setup.html")
+NAV_LINKS = ("profile.html", "jobs.html", "ats-optimizer.html", "setup.html")
 NAV_COPY = {
     "en-US": ("Primary", "Menu", "Language", "Theme",
-              ["Setup Guide", "Profile Builder", "Jobs & Audit", "ATS Optimizer"]),
+              ["Profile Builder", "Jobs & Audit", "ATS Optimizer", "Setup Guide"]),
     "pt-BR": ("Principal", "Menu", "Idioma", "Tema",
-              ["Guia de instalação", "Criador de perfil", "Vagas e auditoria", "Otimizador ATS"]),
+              ["Criador de perfil", "Vagas e auditoria", "Otimizador ATS", "Guia de instalação"]),
     "es-MX": ("Principal", "Menú", "Idioma", "Tema",
-              ["Guía de instalación", "Creador de perfiles", "Empleos y auditoría", "Optimizador ATS"]),
+              ["Creador de perfiles", "Empleos y auditoría", "Optimizador ATS", "Guía de instalación"]),
 }
 
 
@@ -69,9 +70,9 @@ class NavigationMarkupTests(unittest.TestCase):
                 if header is None:
                     self.fail("Missing shared navigation header")
                 links = header.select('nav[aria-label="Primary"] a')
-                self.assertEqual([link["href"] for link in links], list(NAV_PAGES))
+                self.assertEqual([link["href"] for link in links], list(NAV_LINKS))
                 self.assertEqual([link.get_text(strip=True) for link in links], NAV_COPY["en-US"][4])
-                self.assertEqual([link["href"] for link in links if link.get("aria-current") == "page"], [name])
+                self.assertEqual([link["href"] for link in header.select('[aria-current="page"]')], [name])
                 self.assertEqual([label.get_text(strip=True) for label in header.select("label")],
                                  ["Language", "Theme"])
                 self.assertEqual([option["value"] for option in header.select("#theme option")],
@@ -176,7 +177,7 @@ class NavigationAccessibilityTests(unittest.TestCase):
                 page.set_viewport_size({"width": width, "height": 812})
                 for locale, (_, menu, _, _, labels) in NAV_COPY.items():
                     with self.subTest(width=width, locale=locale):
-                        page.goto(f"{ORIGIN}/index.html")
+                        page.goto(f"{ORIGIN}/setup.html")
                         page.locator("#locale").select_option(locale)
                         card = page.locator("main .modes")
                         expect(card.get_by_role("link")).to_have_count(1)
@@ -189,9 +190,9 @@ class NavigationAccessibilityTests(unittest.TestCase):
                                 [...node.parentElement.children].filter(child => child.checkVisibility())
                                     .every(child => child.innerText.trim() && child.getBoundingClientRect().height > 0)
                             """))
-                        for index, (route, label) in enumerate(zip(NAV_PAGES, labels, strict=True)):
+                        for index, (route, label) in enumerate(zip(NAV_LINKS, labels, strict=True)):
                             if index:
-                                page.goto(f"{ORIGIN}/index.html")
+                                page.goto(f"{ORIGIN}/setup.html")
                                 page.locator("#locale").select_option(locale)
                             if width == 375:
                                 page.get_by_role("button", name=menu, exact=True).click()
@@ -345,6 +346,8 @@ class ProfileReviewAccessibilityTests(unittest.TestCase):
                             with self.subTest(scheme=scheme, locale=locale, step=index):
                                 button = nav.locator(f'[data-step="{index}"]')
                                 page.locator("#theme").press("Tab")
+                                expect(page.locator(".nav-shell-github")).to_be_focused()
+                                page.keyboard.press("Tab")
                                 expect(page.locator(".nav-shell-feedback")).to_be_focused()
                                 for _ in range(index):
                                     page.keyboard.press("Tab")
@@ -983,6 +986,9 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
             "/nav-shell.css": "text/css",
             "/favicon.svg": "image/svg+xml",
             "/nav-shell.mjs": "text/javascript",
+            "/locale-pref.mjs": "text/javascript",
+            "/demo-data.mjs": "text/javascript",
+            "/og-image.png": "image/png",
             "/profile-data.mjs": "text/javascript",
             "/profile-suggestions.mjs": "text/javascript",
             "/pdf-extract.mjs": "text/javascript",

@@ -8,6 +8,13 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <title>AI Job Radar: Private viewer</title>
   <meta name="description" content="Open job matches and weekly audit snapshots from your private AI Job Radar repository.">
+  <meta property="og:title" content="AI Job Radar — Jobs &amp; Audit Viewer">
+  <meta property="og:description" content="Review curated remote opportunities with transparent, deterministic match scores privately in your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://hunter.p3zz1n1.com/jobs.html">
+  <meta property="og:image" content="https://hunter.p3zz1n1.com/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://hunter.p3zz1n1.com/og-image.png">
   <link rel="stylesheet" href="jobs.css">
   <link rel="stylesheet" href="status-banner.css">
   <script type="module" src="jobs-viewer.mjs"></script>
@@ -18,10 +25,10 @@
   <a class="nav-shell-brand" href="index.html">AI Job Radar</a>
   <button class="nav-shell-toggle" type="button" aria-expanded="false" aria-controls="primary-navigation" hidden>Menu</button>
   <nav id="primary-navigation" aria-label="Primary">
-    <a href="index.html">Setup Guide</a>
     <a href="profile.html">Profile Builder</a>
     <a href="jobs.html" aria-current="page">Jobs &amp; Audit</a>
     <a href="ats-optimizer.html">ATS Optimizer</a>
+    <a href="setup.html">Setup Guide</a>
   </nav>
   <div class="nav-shell-preferences">
     <div>
@@ -40,6 +47,10 @@
         <option value="dark">Dark</option>
       </select>
     </div>
+    <a class="nav-shell-github" href="https://github.com/alexandrepezzini/ai-job-radar-template" target="_blank" rel="noopener noreferrer" aria-label="GitHub (Open Source, opens in a new tab)">
+      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+      <span>GitHub</span>
+    </a>
   </div>
 </header>
 <main>
@@ -48,7 +59,12 @@
     <p class="eyebrow" data-t="eyebrow">AI Job Radar / Jobs &amp; audit</p>
     <h1 data-t="title">AI Job Radar: Private viewer</h1>
     <p data-t="subtitle">Review your private job matches and weekly audit snapshots directly in this browser tab.</p>
+    <p class="privacy-microcopy" data-t="privacyMicrocopy">Local browser processing • No personal data is stored on this site.</p>
   </header>
+  <div id="demo-banner" class="demo-banner" role="region" aria-label="Demo mode" hidden>
+    <p id="demo-banner-text">Demo Mode active — exploring with sample data.</p>
+    <button id="exit-demo" type="button">Clear Demo &amp; Use My Data</button>
+  </div>
   <section class="card" aria-labelledby="access-title">
     <h2 id="access-title" data-t="access">Open your private repository</h2>
     <p id="token-help" data-t="tokenHelp">Use a short-lived, fine-grained GitHub token scoped to only this private repository, with Contents: Read-only and Metadata: Read-only. No write permission is needed.</p>
@@ -71,6 +87,7 @@
       <div class="actions">
         <button id="load" type="submit" data-t="load">Load private results</button>
         <button id="clear" type="button" data-t="clear">Clear session</button>
+        <button id="start-demo" type="button" data-t="tryDemo">Try Live Demo (Sample Data)</button>
       </div>
     </form>
     <div id="session-status" class="status-banner" data-tone=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 11v5m0-8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg><span role="status" aria-atomic="true"></span><span role="alert" aria-atomic="true"></span></div>
