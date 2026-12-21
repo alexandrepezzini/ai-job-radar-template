@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import audit_staging
@@ -22,6 +23,11 @@ class _FakeResponse:
         self.status_code = status_code
         self.text = text
         self.headers = headers or {}
+
+    def json(self) -> Any:
+        import json
+
+        return json.loads(self.text) if self.text else {}
 
 
 class Cumulative429BreakerTests(unittest.TestCase):
@@ -305,6 +311,126 @@ class AuditStagingAndBatchedFlowTests(unittest.TestCase):
         self.assertIn("state/audit_staging.json", audit_wf)
         self.assertIn("state/audit_staging.json", audit_batches_wf)
         self.assertIn("state/audit_staging.json) private_export=true", commit_sh)
+
+    def test_reloc_probe_providers_exclude_nonexistent_greenhouse_eu(self) -> None:
+        import board_health
+
+        self.assertNotIn("greenhouse_eu", board_health._RELOC_PROBE_PROVIDERS)
+
+    def test_relocate_rotten_entry_and_sweep_honor_inner_deadline(self) -> None:
+        import board_health
+        import company_catalog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_path = Path(tmp) / "company_catalog.json"
+            rep_path = Path(tmp) / "board_health_report.json"
+            entry = company_catalog.make_catalog_entry(company="SlowCo", ats="ashby", slug="slowco")
+            entry["needs_relocation"] = True
+            company_catalog.save_catalog([entry], path=cat_path)
+
+            calls: list[str] = []
+
+            def fake_get(url: str, **_kw: Any) -> Any:
+                calls.append(url)
+                return _FakeResponse(404, "{}")
+
+            def fake_post(url: str, **_kw: Any) -> Any:
+                calls.append(url)
+                return _FakeResponse(404, "{}")
+
+            ticks = iter([0.0, 0.0, 25.0, 25.0, 25.0])
+            with mock.patch.object(board_health.time, "monotonic", side_effect=lambda: next(ticks, 25.0)):
+                report = board_health.run_health_and_relocation_sweep(
+                    catalog_path=cat_path,
+                    report_path=rep_path,
+                    max_relocations=5,
+                    max_seconds=10,
+                    http_get=fake_get,
+                    http_post=fake_post,
+                    now=datetime(2026, 12, 21, 14, 0, tzinfo=UTC),
+                )
+
+            self.assertEqual(report["skipped_budget_count"], 1)
+            self.assertEqual(report["quarantined_count"], 0)
+            self.assertGreaterEqual(report["active_count"], 1)
+            self.assertLessEqual(len(calls), 2)
+            entries_after = company_catalog.load_unified_entries(catalog_path=cat_path, include_quarantined=True)
+            saved = {e["id"]: e for e in entries_after}
+            self.assertEqual(saved[entry["id"]]["status"], "active")
+            self.assertTrue(saved[entry["id"]]["needs_relocation"])
+
+    def test_known_ats_boards_includes_company_catalog_and_skips_reprobe(self) -> None:
+        import company_catalog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_path = Path(tmp) / "company_catalog.json"
+            entries = [
+                company_catalog.make_catalog_entry(company="Anthropic", ats="greenhouse", slug="anthropic"),
+                company_catalog.make_catalog_entry(company="1Password", ats="ashby", slug="1password"),
+                company_catalog.make_catalog_entry(company="15Five", ats="lever", slug="15five"),
+            ]
+            company_catalog.save_catalog(entries, path=cat_path)
+
+            raw_jobs = [
+                {
+                    "url": "https://boards.greenhouse.io/anthropic/jobs/1",
+                    "description": "Also https://boards.greenhouse.io/brandnewco/jobs/2",
+                },
+                {
+                    "url": "https://jobs.ashbyhq.com/1password/abc",
+                    "description": "Also https://jobs.lever.co/15five/xyz",
+                },
+            ]
+            probed: list[str] = []
+
+            def fake_check(_ats: str, url: str, _title_key: str, **_kw: Any) -> bool:
+                probed.append(url)
+                return "brandnewco" in url
+
+            with (
+                mock.patch.object(company_catalog, "CATALOG_PATH", cat_path),
+                mock.patch.object(audit.cfg, "TITLE_KEYWORDS", ["support engineer"]),
+                mock.patch.object(audit, "load_registry", return_value={"greenhouse": [], "lever": [], "ashby": []}),
+                mock.patch.object(audit, "_board_has_matching_title", side_effect=fake_check),
+                mock.patch.object(
+                    audit, "register_boards", side_effect=lambda d: [f"{k}:{s}" for k, vs in d.items() for s in vs]
+                ),
+            ):
+                discovered = audit.discover_new_ats_boards(raw_jobs)
+                self.assertEqual(discovered, {"greenhouse": ["brandnewco"]})
+
+                added = audit.auto_register_verified_boards(
+                    {"greenhouse": ["anthropic", "brandnewco"], "ashby": ["1password"], "lever": ["15five"]}
+                )
+                self.assertEqual(added, ["greenhouse:brandnewco"])
+                self.assertEqual(len(probed), 1)
+                self.assertIn("brandnewco", probed[0])
+
+    def test_auto_register_verified_boards_honors_max_seconds(self) -> None:
+        import company_catalog
+
+        probed: list[str] = []
+
+        def fake_check(_ats: str, url: str, _title_key: str, **_kw: Any) -> bool:
+            probed.append(url)
+            return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_path = Path(tmp) / "company_catalog.json"
+            company_catalog.save_catalog([], path=cat_path)
+            ticks = iter([0.0, 0.0, 100.0, 100.0])
+            with (
+                mock.patch.object(company_catalog, "CATALOG_PATH", cat_path),
+                mock.patch.object(audit.cfg, "TITLE_KEYWORDS", ["support engineer"]),
+                mock.patch.object(audit, "load_registry", return_value={"greenhouse": [], "lever": [], "ashby": []}),
+                mock.patch.object(audit, "_board_has_matching_title", side_effect=fake_check),
+                mock.patch.object(audit.time, "monotonic", side_effect=lambda: next(ticks, 100.0)),
+            ):
+                audit.auto_register_verified_boards(
+                    {"greenhouse": ["slugone", "slugtwo", "slugthree"]},
+                    max_seconds=10,
+                )
+        self.assertEqual(len(probed), 1)
 
 
 if __name__ == "__main__":

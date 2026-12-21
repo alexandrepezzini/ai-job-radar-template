@@ -2,6 +2,7 @@ import os
 import re
 import json
 import logging
+import time
 from itertools import islice
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -176,7 +177,24 @@ BOARD_CHECKS = {
 
 def _known_ats_boards() -> dict[str, set[str]]:
     registry = load_registry()
-    return {ats: set(cfg.ATS_BOARDS[ats]) | set(registry[ats]) for ats in BOARD_CHECKS}
+    known = {ats: set(cfg.ATS_BOARDS[ats]) | set(registry[ats]) for ats in BOARD_CHECKS}
+    if company_catalog.CATALOG_PATH.exists():
+        try:
+            entries = company_catalog.load_unified_entries(include_quarantined=True)
+        except Exception:
+            entries = []
+        for entry in entries:
+            ats = str(entry.get("ats") or "").lower()
+            slug = str(entry.get("slug") or "").lower().strip()
+            if not slug:
+                continue
+            if ats in ("greenhouse", "greenhouse_eu"):
+                known["greenhouse"].add(slug)
+            elif ats in ("lever", "lever_eu"):
+                known["lever"].add(slug)
+            elif ats == "ashby":
+                known["ashby"].add(slug)
+    return known
 
 
 def _board_has_matching_title(
@@ -204,17 +222,30 @@ def _board_has_matching_title(
     return False
 
 
-def auto_register_verified_boards(new_boards: dict[str, list[str]]) -> list[str]:
+def auto_register_verified_boards(
+    new_boards: dict[str, list[str]],
+    *,
+    max_seconds: int = 60,
+    max_candidates_per_ats: int = 20,
+) -> list[str]:
     if not new_boards or not cfg.TITLE_KEYWORDS:
         return []
     known = _known_ats_boards()
     verified: dict[str, list[str]] = {}
+    deadline = time.monotonic() + max(1, int(max_seconds))
     count = 0
     for ats, (url_template, title_key) in BOARD_CHECKS.items():
+        probed_for_ats = 0
         for slug in new_boards.get(ats, []):
+            if probed_for_ats >= max_candidates_per_ats:
+                break
+            if time.monotonic() >= deadline:
+                logger.info("[AUTO REGISTER] time budget reached (%ds); stopping verification", max_seconds)
+                return register_boards(verified) if verified else []
             if not valid_slug(slug) or slug in known[ats]:
                 continue
             known[ats].add(slug)
+            probed_for_ats += 1
             if _board_has_matching_title(ats, PROTO + url_template.format(slug=slug), title_key):
                 verified.setdefault(ats, []).append(slug)
                 count += 1
@@ -1225,7 +1256,9 @@ def _emit_audit_outputs(
     health_sweep: board_health.HealthSweepReport | None = None
     if company_catalog.CATALOG_PATH.exists():
         try:
-            health_sweep = board_health.run_health_and_relocation_sweep(now=run_time, write_if_idle=False)
+            health_sweep = board_health.run_health_and_relocation_sweep(
+                max_seconds=120, now=run_time, write_if_idle=False
+            )
         except Exception as exc:
             logger.warning("[BOARD HEALTH] Weekly relocation sweep failed (%s)", type(exc).__name__)
     if health_sweep is not None:
