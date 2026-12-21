@@ -648,6 +648,9 @@ function checkJob() {
   return !blocked;
 }
 
+let handoffIntent = '';
+let pendingSimulateOpen = standalone && window.location.hash === '#simulator';
+
 function analyze() {
   clear();
   if (!checkJob()) {
@@ -673,6 +676,12 @@ function analyze() {
   renderSessionKey();
   get('results').hidden = false;
   preview();
+  if (pendingSimulateOpen && get('simulator')) {
+    pendingSimulateOpen = false;
+    get('simulator').open = true;
+    get('simulator').scrollIntoView?.({behavior: 'auto', block: 'start'});
+    (get('sim-disclaimer-ack')?.disabled ? get('sim-heading') : get('sim-disclaimer-ack'))?.focus?.();
+  }
 }
 
 get('analyze')?.addEventListener('click', analyze);
@@ -831,6 +840,10 @@ try {
     const job = JSON.parse(raw);
     get('ats-job').value = [job.title, job.company, job.description_excerpt]
       .filter(value => typeof value === 'string').join('\n').slice(0, maxChars);
+    if (job.intent === 'simulate') {
+      handoffIntent = 'simulate';
+      pendingSimulateOpen = true;
+    }
   }
 } catch {
   // Manual job entry remains available when storage is disabled.
@@ -1321,4 +1334,9 @@ get('sim-download')?.addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-if (standalone) renderSimulatorLabels();
+if (standalone) {
+  renderSimulatorLabels();
+  if (handoffIntent === 'simulate' && get('ats-job')?.value.trim()) {
+    analyze();
+  }
+}

@@ -8,7 +8,7 @@ const DAY = 86_400_000;
 // UI strings only. Source names, diagnostics and job descriptions are artifact data.
 const strings = {
   'en-US': {
-    tailorAts: 'Tailor résumé for ATS', apply: 'Apply / View job',
+    tailorAts: 'Tailor résumé for ATS', simulateInterview: 'Simulate interview', apply: 'Apply / View job',
     eyebrow: 'AI Job Radar / Jobs & audit',
     title: 'AI Job Radar: Private viewer',
     subtitle: 'Review your private job matches and weekly audit snapshots directly in this browser tab.',
@@ -49,7 +49,7 @@ const strings = {
     undisclosed_staffing: 'End employer may be undisclosed', glassdoor: 'Learn more about the company (Glassdoor)', connections: 'LinkedIn connections',
   },
   'pt-BR': {
-    tailorAts: 'Adaptar currículo para ATS', apply: 'Candidatar-se / Ver vaga',
+    tailorAts: 'Adaptar currículo para ATS', simulateInterview: 'Simular entrevista', apply: 'Candidatar-se / Ver vaga',
     eyebrow: 'AI Job Radar / Vagas e auditoria',
     title: 'AI Job Radar: Visualizador privado',
     subtitle: 'Revise suas vagas compatíveis e os registros de auditoria semanal diretamente nesta aba do navegador.',
@@ -90,7 +90,7 @@ const strings = {
     undisclosed_staffing: 'O empregador final pode não ter sido divulgado', glassdoor: 'Saiba mais sobre a empresa (Glassdoor)', connections: 'Conexões no LinkedIn',
   },
   'es-MX': {
-    tailorAts: 'Adaptar currículum para ATS', apply: 'Postularse / Ver vacante',
+    tailorAts: 'Adaptar currículum para ATS', simulateInterview: 'Simular entrevista', apply: 'Postularse / Ver vacante',
     eyebrow: 'AI Job Radar / Vacantes y auditoría',
     title: 'AI Job Radar: Visor privado',
     subtitle: 'Revisa tus vacantes compatibles y los registros de auditoría semanal directamente en esta pestaña del navegador.',
@@ -497,6 +497,21 @@ function renderJobs() {
       window.location.assign('ats-optimizer.html');
     });
     actions.append(tailor);
+    const simulate = make('button', t('simulateInterview'));
+    simulate.type = 'button';
+    simulate.addEventListener('click', () => {
+      try {
+        const {title, company, description_excerpt} = job;
+        sessionStorage.setItem(
+          'ats-job-context',
+          JSON.stringify({title, company, description_excerpt, intent: 'simulate'}),
+        );
+      } catch {
+        // The simulator supports manual entry when storage is unavailable.
+      }
+      window.location.assign('ats-optimizer.html#simulator');
+    });
+    actions.append(simulate);
     if (job.glassdoor) appendLink(actions, t('glassdoor'), job.glassdoor);
     card.append(actions);
     fragment.append(card);

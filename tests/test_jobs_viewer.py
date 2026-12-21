@@ -204,17 +204,21 @@ class JobsViewerBrowserTests(unittest.TestCase):
         ]
         self.load()
         self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text())
-        for locale, label in (('en-US', 'Apply / View job'), ('pt-BR', 'Candidatar-se / Ver vaga'),
-                              ('es-MX', 'Postularse / Ver vacante')):
+        for locale, label, sim_label in (
+            ('en-US', 'Apply / View job', 'Simulate interview'),
+            ('pt-BR', 'Candidatar-se / Ver vaga', 'Simular entrevista'),
+            ('es-MX', 'Postularse / Ver vacante', 'Simular entrevista'),
+        ):
             self.page.locator('#language').select_option(locale)
             for theme in ('light', 'dark'):
                 with self.subTest(locale=locale, theme=theme):
                     self.page.locator('#theme').select_option(theme)
                     actions = self.page.locator('.card-actions')
                     expect(actions).to_have_count(2)
-                    expect(actions.first.locator(':scope > *')).to_have_count(3)
-                    expect(actions.last.locator(':scope > *')).to_have_count(2)
+                    expect(actions.first.locator(':scope > *')).to_have_count(4)
+                    expect(actions.last.locator(':scope > *')).to_have_count(3)
                     apply = actions.first.get_by_role('link', name=label)
+                    expect(actions.first.get_by_role('button', name=sim_label)).to_be_visible()
                     expect(apply).to_have_attribute('href', 'https://jobs.example.invalid/role')
                     expect(apply).to_have_attribute('target', '_blank')
                     expect(apply).to_have_attribute('rel', 'noopener noreferrer')
