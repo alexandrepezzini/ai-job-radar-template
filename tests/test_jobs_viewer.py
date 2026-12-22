@@ -480,3 +480,49 @@ class JobsViewerBrowserTests(unittest.TestCase):
             self.page.locator('#audit-tab').click()
             expect(self.page.locator('#audit-status')).to_contain_text(day)
             expect(self.page.locator('#audit-status')).to_contain_text('11:30 UTC')
+
+    def test_job_card_matches_preview_layout_and_csp_meter(self) -> None:
+        from playwright.sync_api import expect
+
+        now = datetime.now(UTC)
+        self.jobs['matches'] = [
+            {
+                **self.job('Senior Full-Stack Engineer', 'Northstar Cloud', 88, now),
+                'location': 'Remote — Americas / Global',
+                'source': 'Greenhouse',
+                'salary_info': '$140,000 – $165,000 USD',
+                'description_excerpt': 'TypeScript, React, Node.js, PostgreSQL, AWS',
+                'connection_count': 2,
+                'connection_names': ['Sample A', 'Sample B'],
+            },
+        ]
+        self.load()
+        card = self.page.locator('#job-results > li.job-card').first
+        expect(card).to_be_visible()
+        expect(card.locator('.job-card-top .job-kicker')).to_contain_text('Greenhouse')
+        expect(card.locator('.job-card-top .job-kicker')).to_contain_text('Listed company')
+        expect(card.locator('.job-card-top .job-score')).to_contain_text('88%')
+        expect(card.locator('h2.job-title a')).to_have_text('Senior Full-Stack Engineer')
+        expect(card.locator('.job-meta')).to_contain_text('Northstar Cloud')
+        expect(card.locator('.job-meta')).to_contain_text('Remote — Americas / Global')
+        expect(card.locator('.job-meta')).to_contain_text('Found:')
+        tags = card.locator('.job-tags span')
+        expect(tags).to_have_count(7)  # 5 skills + salary + referrals
+        expect(card.locator('.job-tags')).to_contain_text('TypeScript')
+        expect(card.locator('.job-tags')).to_contain_text('AWS')
+        expect(card.locator('.job-tags .job-tag-salary')).to_contain_text('$140,000')
+        expect(card.locator('.job-tags .job-tag-referral')).to_contain_text('Sample A')
+        meter = card.locator('progress.job-meter')
+        expect(meter).to_have_attribute('max', '100')
+        expect(meter).to_have_attribute('value', '88')
+        expect(meter).to_have_attribute('aria-hidden', 'true')
+        # Strict Pack A CSP: zero inline style attributes anywhere inside the rendered card
+        self.assertEqual(card.locator('[style]').count(), 0)
+        # Verify contrast & zero overflow in both Light & Dark themes
+        self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8'))
+        for theme in ('light', 'dark'):
+            self.page.locator('#theme').select_option(theme)
+            self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+            violations = self.page.evaluate("""async () => (await axe.run('#job-results', {runOnly: {type: 'tag',
+                values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}})).violations.map(i => i.id)""")
+            self.assertEqual(violations, [])

@@ -470,6 +470,27 @@ function updateOptions(id, key, values) {
   select.value = sorted.includes(selected) ? selected : '';
 }
 
+function extractJobTags(job) {
+  const raw = Array.isArray(job.tags)
+    ? job.tags
+    : typeof job.description_excerpt === 'string' && job.description_excerpt.includes(',')
+      ? job.description_excerpt.split(',')
+      : [];
+  const tags = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim();
+    if (!clean || clean.length > 32 || /[!?:;]|\.\s|\.$|^\s*$/u.test(clean) || clean.split(/\s+/u).length > 4) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(clean);
+    if (tags.length >= 6) break;
+  }
+  return tags;
+}
+
 function renderJobs() {
   const snapshot = artifacts.jobs?.data;
   const result = element('job-results');
@@ -498,19 +519,64 @@ function renderJobs() {
   const fragment = document.createDocumentFragment();
   for (const job of visible) {
     const card = make('li');
+    card.className = 'job-card';
+
+    const top = make('div');
+    top.className = 'job-card-top';
+    const disclosure = companyDisclosure(job.company);
+    const kicker = make('span', `${job.source} · ${t(disclosure)}`);
+    kicker.className = 'job-kicker';
+    if (disclosure === 'undisclosed_staffing') kicker.dataset.disclosure = disclosure;
+    const score = make('span', `${t('fit')}: ${percent.format(job.fit / 100)}`);
+    score.className = 'job-score';
+    top.append(kicker, score);
+
     const heading = make('h2');
+    heading.className = 'job-title';
     appendLink(heading, job.title, job.url);
-    card.append(heading, make('p', job.company), make('p', t(companyDisclosure(job.company))));
-    if (job.location) labeled(card, 'location', job.location);
-    labeled(card, 'source', job.source);
-    labeled(card, 'fit', percent.format(job.fit / 100));
-    labeled(card, 'foundOn', `${displayDate(job.found)} UTC`);
-    if (job.salary) labeled(card, 'salary', job.salary);
-    if (job.connectionNames.length) {
-      const referrals = make('p');
-      referrals.textContent = `${t('connections')} (${number.format(job.connectionCount)}): ${job.connectionNames.join(', ')}`;
-      card.append(referrals);
+
+    const meta = make('p');
+    meta.className = 'job-meta';
+    const companyEl = make('strong', job.company);
+    companyEl.className = 'job-company';
+    const metaParts = [];
+    if (job.location) metaParts.push(job.location);
+    metaParts.push(`${t('foundOn')}: ${displayDate(job.found)} UTC`);
+    meta.append(companyEl, ` · ${metaParts.join(' · ')}`);
+
+    card.append(top, heading, meta);
+
+    const skillTags = extractJobTags(job);
+    const hasTags = skillTags.length || job.salary || job.connectionNames.length;
+    if (hasTags) {
+      const tags = make('div');
+      tags.className = 'job-tags';
+      for (const label of skillTags) {
+        const chip = make('span', label);
+        chip.className = 'job-tag-skill';
+        tags.append(chip);
+      }
+      if (job.salary) {
+        const sal = make('span', `${t('salary')}: ${job.salary}`);
+        sal.className = 'job-tag-salary';
+        tags.append(sal);
+      }
+      if (job.connectionNames.length) {
+        const ref = make('span');
+        ref.className = 'job-tag-referral';
+        ref.textContent = `${t('connections')} (${number.format(job.connectionCount)}): ${job.connectionNames.join(', ')}`;
+        tags.append(ref);
+      }
+      card.append(tags);
     }
+
+    const meter = document.createElement('progress');
+    meter.className = 'job-meter';
+    meter.max = 100;
+    meter.value = Math.max(0, Math.min(100, Math.round(job.fit)));
+    meter.setAttribute('aria-hidden', 'true');
+    card.append(meter);
+
     const actions = make('div');
     actions.className = 'card-actions';
     appendLink(actions, t('apply'), job.url);

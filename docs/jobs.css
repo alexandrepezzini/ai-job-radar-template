@@ -7,6 +7,26 @@
   --accent: #134a8e;
   --selected: #dceaff;
   --focus: #8d3206;
+  --job-card-bg: #f8fbfe;
+  --job-card-border: #8ea6be;
+  --job-kicker: #1a4b6e;
+  --job-kicker-warn: #694105;
+  --job-score-bg: #e3f6ef;
+  --job-score-border: #0f766e;
+  --job-score-ink: #064e3b;
+  --job-title: #0f2e52;
+  --job-meta: #2b3f54;
+  --job-tag-bg: #eaf2f9;
+  --job-tag-border: #8ea8c2;
+  --job-tag-ink: #13314f;
+  --job-salary-bg: #e6f5ee;
+  --job-salary-border: #2e7d63;
+  --job-salary-ink: #0b4a36;
+  --job-ref-bg: #eef2ff;
+  --job-ref-border: #5b6fc7;
+  --job-ref-ink: #24347a;
+  --job-meter-track: #d8e4ef;
+  --job-meter-fill: linear-gradient(90deg, #0284c7, #059669);
   font: 1rem/1.5 system-ui, sans-serif;
 }
 :root[data-theme='dark'] {
@@ -18,6 +38,26 @@
   --accent: #a7d0ff;
   --selected: #243f5b;
   --focus: #ffba90;
+  --job-card-bg: #0d1f35;
+  --job-card-border: #355a7c;
+  --job-kicker: #9ad8f0;
+  --job-kicker-warn: #ffe1a3;
+  --job-score-bg: #11433a;
+  --job-score-border: #53cfb2;
+  --job-score-ink: #b7f8e8;
+  --job-title: #f0f7ff;
+  --job-meta: #c7dcf0;
+  --job-tag-bg: #193554;
+  --job-tag-border: #3a6288;
+  --job-tag-ink: #dff0ff;
+  --job-salary-bg: #123c33;
+  --job-salary-border: #48b89b;
+  --job-salary-ink: #c8faec;
+  --job-ref-bg: #1f2f58;
+  --job-ref-border: #6b85d6;
+  --job-ref-ink: #e0e8ff;
+  --job-meter-track: #1d3957;
+  --job-meter-fill: linear-gradient(90deg, #38bdf8, #4ade80);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]), :root[data-theme='auto'] {
@@ -29,6 +69,26 @@
     --accent: #a7d0ff;
     --selected: #243f5b;
     --focus: #ffba90;
+    --job-card-bg: #0d1f35;
+    --job-card-border: #355a7c;
+    --job-kicker: #9ad8f0;
+    --job-kicker-warn: #ffe1a3;
+    --job-score-bg: #11433a;
+    --job-score-border: #53cfb2;
+    --job-score-ink: #b7f8e8;
+    --job-title: #f0f7ff;
+    --job-meta: #c7dcf0;
+    --job-tag-bg: #193554;
+    --job-tag-border: #3a6288;
+    --job-tag-ink: #dff0ff;
+    --job-salary-bg: #123c33;
+    --job-salary-border: #48b89b;
+    --job-salary-ink: #c8faec;
+    --job-ref-bg: #1f2f58;
+    --job-ref-border: #6b85d6;
+    --job-ref-ink: #e0e8ff;
+    --job-meter-track: #1d3957;
+    --job-meter-fill: linear-gradient(90deg, #38bdf8, #4ade80);
   }
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -53,13 +113,118 @@ button[aria-selected='true'] { background: var(--selected); border-color: var(--
 .session-key-bar .status-banner { flex: 1 1 14rem; margin: 0; }
 .session-key-bar button { flex: none; }
 fieldset { margin: 0; padding: .75rem; border: 1px solid var(--border); border-radius: .45rem; }
-.results { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.results { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; }
 .results > li { padding: .75rem; border: 1px solid var(--border); border-radius: .45rem; }
+.results > li.job-card {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--job-card-border);
+  border-radius: .85rem;
+  background: var(--job-card-bg);
+}
+.job-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem .75rem;
+  margin-block-end: .45rem;
+}
+.job-kicker {
+  color: var(--job-kicker);
+  font-size: .78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.job-kicker[data-disclosure='undisclosed_staffing'] { color: var(--job-kicker-warn); }
+.job-score {
+  display: inline-flex;
+  align-items: center;
+  padding: .18rem .65rem;
+  border-radius: 999px;
+  background: var(--job-score-bg);
+  border: 1px solid var(--job-score-border);
+  color: var(--job-score-ink);
+  font-weight: 700;
+  font-size: .84rem;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.job-title {
+  margin: .1rem 0 .25rem;
+  font-size: 1.2rem;
+  line-height: 1.3;
+}
+.job-title a {
+  color: var(--job-title);
+  text-decoration: none;
+  font-weight: 750;
+}
+.job-title a:hover { text-decoration: underline; text-underline-offset: .18em; }
 .results p { margin-block: .25rem; }
+.results p.job-meta {
+  margin: .15rem 0 .6rem;
+  color: var(--job-meta);
+  font-size: .92rem;
+  line-height: 1.45;
+}
+.job-company { color: var(--job-title); font-weight: 600; }
+.job-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-block: .5rem .65rem;
+}
+.job-tags span {
+  display: inline-flex;
+  align-items: center;
+  padding: .18rem .55rem;
+  border-radius: .4rem;
+  background: var(--job-tag-bg);
+  border: 1px solid var(--job-tag-border);
+  color: var(--job-tag-ink);
+  font-size: .82rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.job-tags span.job-tag-salary {
+  background: var(--job-salary-bg);
+  border-color: var(--job-salary-border);
+  color: var(--job-salary-ink);
+}
+.job-tags span.job-tag-referral {
+  background: var(--job-ref-bg);
+  border-color: var(--job-ref-border);
+  color: var(--job-ref-ink);
+}
+progress.job-meter {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: .45rem;
+  margin-block: .45rem .8rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--job-meter-track);
+  overflow: hidden;
+}
+progress.job-meter::-webkit-progress-bar {
+  background: var(--job-meter-track);
+  border-radius: 999px;
+}
+progress.job-meter::-webkit-progress-value {
+  background: var(--job-meter-fill);
+  border-radius: 999px;
+}
+progress.job-meter::-moz-progress-bar {
+  background: var(--job-meter-fill);
+  border-radius: 999px;
+}
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: .75rem; }
 .card-actions > a {
   display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 24px; max-width: 100%;
-  padding: .35rem .65rem; border: 1px solid var(--border); border-radius: .45rem;
+  padding: .35rem .65rem; border: 1px solid var(--border); border-radius: .45rem; background: var(--surface);
 }
 .card-actions > a:first-child {
   color: var(--surface); background: var(--accent); border-color: var(--accent); font-weight: 700;
