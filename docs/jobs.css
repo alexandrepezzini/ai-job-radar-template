@@ -114,33 +114,45 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--page); color: var(--text); overflow-wrap: anywhere; }
+body { margin: 0; background: var(--page); color: var(--text); overflow-wrap: anywhere; font: 1rem/1.55 system-ui, -apple-system, sans-serif; }
 main { max-width: 62rem; margin-inline: auto; padding: 1rem; }
-h1 { line-height: 1.15; }
-h2, h3 { margin-block: .25rem .5rem; }
+h1 { line-height: 1.15; letter-spacing: -.03em; }
+h2, h3 { margin-block: .25rem .5rem; letter-spacing: -.02em; }
 a { color: var(--accent); display: inline-block; min-height: 24px; }
-.card { margin-block: 1rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: .75rem; }
+.card {
+  margin-block: 1rem; padding: clamp(1rem, 3vw, 1.35rem);
+  background: var(--surface); border: 1px solid var(--border-subtle, var(--border));
+  border-radius: var(--radius-md, 12px); box-shadow: var(--shadow-card);
+}
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
 .grid > div, fieldset { min-width: 0; }
 .preferences { max-width: 32rem; }
-label { display: block; font-weight: 600; }
-input, select, button { min-height: 2.75rem; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: .45rem; padding: .35rem .65rem; }
+label { display: block; font-weight: 600; font-size: .92rem; margin-block-end: .2rem; }
+input, select, button {
+  min-height: 2.75rem; font: inherit; color: inherit; background: var(--surface);
+  border: 1px solid var(--border-control, var(--border)); border-radius: var(--radius-sm, 8px);
+  padding: .45rem .75rem;
+}
+input:hover:not(:disabled), select:hover:not(:disabled), button:hover:not(:disabled) { border-color: var(--accent); transition: var(--transition-ui); }
 input, select { width: 100%; }
-button { min-width: 2.75rem; cursor: pointer; }
+button { min-width: 2.75rem; cursor: pointer; font-weight: 600; }
+button:hover:not(:disabled) { background: var(--btn-sec-hover); transition: var(--transition-ui); }
 button[aria-selected='true'] { background: var(--selected); border-color: var(--accent); font-weight: 700; }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+:focus-visible { outline: 2.5px solid var(--ring-focus, var(--focus)); outline-offset: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: .75rem; }
 .session-key-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: .75rem; }
 .session-key-bar .status-banner { flex: 1 1 14rem; margin: 0; }
 .session-key-bar button { flex: none; }
-fieldset { margin: 0; padding: .75rem; border: 1px solid var(--border); border-radius: .45rem; }
-.results { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; }
-.results > li { padding: .75rem; border: 1px solid var(--border); border-radius: .45rem; }
+fieldset { margin: 0; padding: .85rem; border: 1px solid var(--border-subtle, var(--border)); border-radius: var(--radius-sm, 8px); }
+.results { list-style: none; margin: 0; padding: 0; display: grid; gap: .95rem; }
+.results > li { padding: .85rem; border: 1px solid var(--border-subtle, var(--border)); border-radius: var(--radius-md, 12px); }
 .results > li.job-card {
-  padding: 1rem 1.1rem;
+  padding: 1.05rem 1.15rem;
   border: 1px solid var(--job-card-border);
-  border-radius: .85rem;
+  border-radius: var(--radius-md, 12px);
   background: var(--job-card-bg);
+  box-shadow: var(--shadow-card);
+  transition: var(--transition-ui);
 }
 .job-card-top {
   display: flex;

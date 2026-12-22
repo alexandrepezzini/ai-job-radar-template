@@ -74,9 +74,11 @@ class NavigationMarkupTests(unittest.TestCase):
                 self.assertEqual([link.get_text(strip=True) for link in links], NAV_COPY["en-US"][4])
                 self.assertEqual([link["href"] for link in header.select('[aria-current="page"]')], [name])
                 self.assertEqual([label.get_text(strip=True) for label in header.select("label")],
-                                 ["Language", "Theme"])
-                self.assertEqual([option["value"] for option in header.select("#theme option")],
-                                 ["auto", "light", "dark"])
+                                 ["Language"])
+                theme_btn = header.select_one("button#theme.nav-shell-theme")
+                if theme_btn is None:
+                    self.fail("Missing compact theme icon toggle button")
+                self.assertEqual(theme_btn.get("data-theme-value"), "auto")
                 self.assertIsNotNone(page.select_one("main > header.hero h1"))
 
 
@@ -219,13 +221,13 @@ class NavigationAccessibilityTests(unittest.TestCase):
                 nav = header.locator("nav")
                 expect(toggle).to_have_attribute("aria-controls", "primary-navigation")
                 if name != NAV_PAGES[0]:
-                    expect(header.locator("#theme")).to_have_value("dark")
+                    expect(header.locator("#theme")).to_have_attribute("data-theme-value", "dark")
                 for locale, (primary, menu, language, theme_label, links) in NAV_COPY.items():
                     with self.subTest(page=name, locale=locale):
                         locale_select = header.locator("#locale, #language")
                         locale_select.select_option(locale)
                         expect(locale_select).to_have_accessible_name(language)
-                        expect(header.locator("#theme")).to_have_accessible_name(theme_label)
+                        expect(header.locator("#theme")).to_have_accessible_name(re.compile(rf"^{re.escape(theme_label)}:"))
                         expect(toggle).to_have_accessible_name(menu)
                         expect(nav).to_have_attribute("aria-label", primary)
                         expect(nav.locator("a")).to_have_text(links)
@@ -236,7 +238,12 @@ class NavigationAccessibilityTests(unittest.TestCase):
                         page.keyboard.press("Tab")
                         expect(nav.locator("a").first).to_be_focused()
                         for theme in ("light", "dark"):
-                            header.locator("#theme").select_option(theme)
+                            theme_btn = header.locator("#theme")
+                            for _ in range(3):
+                                if theme_btn.get_attribute("data-theme-value") == theme:
+                                    break
+                                theme_btn.click()
+                            self.assertEqual(theme_btn.get_attribute("data-theme-value"), theme)
                             expect(page.locator("html")).to_have_attribute("data-theme", theme)
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
                             self.assertTrue(header.evaluate("""node =>
@@ -251,7 +258,7 @@ class NavigationAccessibilityTests(unittest.TestCase):
                         expect(nav).to_be_hidden()
                         expect(toggle).to_have_attribute("aria-expanded", "false")
                         expect(toggle).to_be_focused()
-                page.set_viewport_size({"width": 768, "height": 812})
+                page.set_viewport_size({"width": 960, "height": 812})
                 expect(toggle).to_be_hidden()
                 self.assertTrue(all(link.is_visible() for link in nav.locator("a").all()))
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
@@ -272,7 +279,12 @@ class NavigationAccessibilityTests(unittest.TestCase):
                     metrics: list[tuple[str, float, float, float, str]] = []
                     for name in NAV_PAGES:
                         page.goto(f"{ORIGIN}/{name}")
-                        page.locator(".nav-shell #theme").select_option(theme)
+                        theme_btn = page.locator(".nav-shell #theme")
+                        for _ in range(3):
+                            if theme_btn.get_attribute("data-theme-value") == theme:
+                                break
+                            theme_btn.click()
+                        self.assertEqual(theme_btn.get_attribute("data-theme-value"), theme)
                         measured = page.evaluate("""() => {
                             const nav = document.querySelector('body > header.nav-shell');
                             const main = document.querySelector('body > header.nav-shell + main');
@@ -1184,7 +1196,12 @@ class ATSOptimizerAccessibilityTests(unittest.TestCase):
                 page.locator("#locale").select_option(locale)
                 for theme in ("auto", "light", "dark"):
                     with self.subTest(locale=locale, theme=theme):
-                        page.locator("#theme").select_option(theme)
+                        btn = page.locator("#theme")
+                        for _ in range(3):
+                            if btn.get_attribute("data-theme-value") == theme:
+                                break
+                            btn.click()
+                        self.assertEqual(btn.get_attribute("data-theme-value"), theme)
                         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                         self.assertEqual(page.evaluate("async () => (await axe.run()).violations.map(v => v.id)"), [])
             page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))")

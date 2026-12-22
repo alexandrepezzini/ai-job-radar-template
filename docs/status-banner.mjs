@@ -18,7 +18,7 @@ export function renderStatusBanner(banner, message, tone = 'info') {
   const state = text ? tone : '';
   if (banner.dataset.tone !== state) banner.dataset.tone = state;
   if (state) {
-    const icon = banner.querySelector('svg path');
+    const icon = banner.querySelector('svg:not([data-icon="custom"]) path');
     if (icon && icon.getAttribute('d') !== icons[tone]) icon.setAttribute('d', icons[tone]);
   }
   for (const role of ['status', 'alert']) {

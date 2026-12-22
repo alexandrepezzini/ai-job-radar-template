@@ -111,6 +111,14 @@ class JobsViewerBrowserTests(unittest.TestCase):
         self.page.locator('#token').fill(TOKEN)
         self.page.locator('#load').click()
 
+    def set_theme(self, theme: str) -> None:
+        btn = self.page.locator('#theme')
+        for _ in range(3):
+            if btn.get_attribute('data-theme-value') == theme:
+                return
+            btn.click()
+        self.assertEqual(btn.get_attribute('data-theme-value'), theme)
+
     def test_template_invalid_and_nonprivate_repos_are_blocked(self) -> None:
         from playwright.sync_api import expect
 
@@ -215,7 +223,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
             self.page.locator('#language').select_option(locale)
             for theme in ('light', 'dark'):
                 with self.subTest(locale=locale, theme=theme):
-                    self.page.locator('#theme').select_option(theme)
+                    self.set_theme(theme)
                     actions = self.page.locator('.card-actions')
                     expect(actions).to_have_count(3)
                     expect(actions.nth(0).locator(':scope > *')).to_have_count(4)
@@ -444,7 +452,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
             self.page.locator('#language').select_option(locale)
             expect(self.page.locator('html')).to_have_attribute('lang', locale)
             for theme in ('light', 'dark', 'auto'):
-                self.page.locator('#theme').select_option(theme)
+                self.set_theme(theme)
                 for tab in ('#jobs-tab', '#audit-tab'):
                     with self.subTest(locale=locale, theme=theme, tab=tab):
                         self.page.locator(tab).click()
@@ -521,7 +529,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         # Verify contrast & zero overflow in both Light & Dark themes
         self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8'))
         for theme in ('light', 'dark'):
-            self.page.locator('#theme').select_option(theme)
+            self.set_theme(theme)
             self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
             violations = self.page.evaluate("""async () => (await axe.run('#job-results', {runOnly: {type: 'tag',
                 values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}})).violations.map(i => i.id)""")
@@ -561,7 +569,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         # Verify all 4 action controls have unified non-underlined button styling and identical secondary chrome
         self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8'))
         for theme in ('light', 'dark'):
-            self.page.locator('#theme').select_option(theme)
+            self.set_theme(theme)
             styles = card.locator('.card-actions > *').evaluate_all("""nodes => nodes.map(node => {
                 const cs = getComputedStyle(node);
                 return {

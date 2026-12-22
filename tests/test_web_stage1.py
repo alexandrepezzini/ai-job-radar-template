@@ -335,7 +335,7 @@ class StaticThemeBrowserTests(unittest.TestCase):
         docs = Path(__file__).resolve().parents[1] / "docs"
         key = "ai_job_radar_theme"
         if TYPE_CHECKING:
-            from playwright.sync_api import Route
+            from playwright.sync_api import Page, Route
 
         def serve(route: "Route") -> None:
             url = route.request.url
@@ -352,6 +352,14 @@ class StaticThemeBrowserTests(unittest.TestCase):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             try:
+                def set_theme(target_page: "Page", mode: str) -> None:
+                    btn = target_page.locator("#theme")
+                    for _ in range(3):
+                        if btn.get_attribute("data-theme-value") == mode:
+                            return
+                        btn.click()
+                    self.assertEqual(btn.get_attribute("data-theme-value"), mode)
+
                 context = browser.new_context(viewport={"width": 375, "height": 812}, color_scheme="dark",
                                               service_workers="block", locale="en-US")
                 context.route("**/*", serve)
@@ -360,34 +368,34 @@ class StaticThemeBrowserTests(unittest.TestCase):
                 page.goto(origin + "index.html")
                 theme = page.locator("#theme")
                 root = page.locator("html")
-                expect(theme).to_have_value("auto", timeout=2000)
+                expect(theme).to_have_attribute("data-theme-value", "auto", timeout=2000)
                 expect(root).to_have_css("color-scheme", "dark")
                 dark = page.locator("body").evaluate("el => getComputedStyle(el).backgroundColor")
                 page.locator("#locale").press("Tab")
                 expect(theme).to_be_focused()
                 expect(theme).to_have_css("outline-style", "solid")
-                theme.select_option("light")
+                theme.click()
+                expect(theme).to_have_attribute("data-theme-value", "light")
                 expect(root).to_have_css("color-scheme", "light")
                 expect(page.locator("body")).not_to_have_css("background-color", dark)
                 self.assertEqual(page.evaluate("() => Object.entries(localStorage)"), [[key, "light"]])
                 page.reload()
-                expect(theme).to_have_value("light")
-                page.get_by_role("link", name="Configure Online in Browser", exact=False).click()
-                expect(theme).to_have_value("light")
+                expect(theme).to_have_attribute("data-theme-value", "light")
+                page.locator("#browser-wizard").click()
+                expect(theme).to_have_attribute("data-theme-value", "light")
                 expect(root).to_have_css("color-scheme", "light")
                 axe = Path(__file__).with_name("vendor") / "axe-4.11.1.min.js"
                 for name in ("profile.html", "index.html"):
                     page.goto(origin + name)
                     initial = page.locator("body").evaluate("el => getComputedStyle(el).backgroundColor")
-                    for locale, label, options in (
-                        ("en-US", "Theme", ["Auto (system)", "Light", "Dark"]),
-                        ("pt-BR", "Tema", ["Automático (sistema)", "Claro", "Escuro"]),
-                        ("es-MX", "Tema", ["Automático (sistema)", "Claro", "Oscuro"]),
+                    for locale, label_prefix in (
+                        ("en-US", "Theme:"),
+                        ("pt-BR", "Tema:"),
+                        ("es-MX", "Tema:"),
                     ):
                         with self.subTest(page=name, locale=locale):
                             page.locator("#locale").select_option(locale)
-                            expect(page.get_by_label(label, exact=True)).to_have_attribute("id", "theme")
-                            self.assertEqual(theme.locator("option").all_text_contents(), options)
+                            self.assertTrue((theme.get_attribute("aria-label") or "").startswith(label_prefix))
                             if name == 'profile.html':
                                 labels = {
                                     'en-US': ('Scan frequency', 'Time zone (fixed UTC offset)', 'Four times daily'),
@@ -400,33 +408,33 @@ class StaticThemeBrowserTests(unittest.TestCase):
                                 expect(page.get_by_label(labels[1], exact=True)).to_have_attribute('id', 'utc-offset')
                                 expect(page.locator('#schedule option[value="4x"]')).to_have_text(labels[2])
                             for mode in ("light", "dark"):
-                                theme.select_option(mode)
+                                set_theme(page, mode)
                                 expect(root).to_have_css("color-scheme", mode)
                                 self.assertEqual(page.evaluate("window.innerWidth"), 375)
                                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 375)
                                 box = theme.bounding_box()
                                 if box is None:
-                                    self.fail("Theme selector is not visible")
-                                self.assertGreaterEqual(min(box["width"], box["height"]), 24)
+                                    self.fail("Theme toggle button is not visible")
+                                self.assertGreaterEqual(min(box["width"], box["height"]), 34)
                     expect(page.locator("body")).not_to_have_css("background-color", initial)
                     for mode in ("light", "dark"):
-                        theme.select_option(mode)
+                        set_theme(page, mode)
                         # DevTools evaluation keeps the production CSP in place.
                         page.evaluate(axe.read_text(encoding="utf-8"))
-                        selectors = ['label[for=theme]', '#theme']
+                        selectors = ['#theme']
                         selectors += ['#review-title', '#schedule', '#utc-offset'] if name == 'profile.html' else [
-                            '#browser-wizard', '#local-setup > summary',
+                            '#browser-wizard', '#try-demo',
                         ]
                         violations = page.evaluate("""async selectors => (await axe.run(selectors, {
                           runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}
                         })).violations.map(v => v.id)""", selectors)
                         self.assertEqual(violations, [], (name, mode))
-                    theme.select_option("auto")
+                    set_theme(page, "auto")
                     expect(root).to_have_css("color-scheme", "dark")
                     page.emulate_media(color_scheme="light")
                     expect(root).to_have_css("color-scheme", "light")
                     page.emulate_media(color_scheme="dark")
-                    theme.select_option("light")
+                    set_theme(page, "light")
                     expect(root).to_have_css("color-scheme", "light")
                     page.emulate_media(color_scheme="light")
                     page.emulate_media(color_scheme="dark")
@@ -434,9 +442,9 @@ class StaticThemeBrowserTests(unittest.TestCase):
 
                     page.evaluate("key => localStorage.setItem(key, '__proto__')", key)
                     page.reload()
-                    expect(theme).to_have_value("auto")
+                    expect(theme).to_have_attribute("data-theme-value", "auto")
                     expect(root).to_have_css("color-scheme", "dark")
-                    theme.select_option("light")
+                    set_theme(page, "light")
 
                 blocked = context.new_page()
                 blocked.add_init_script("""Object.defineProperty(window, 'localStorage', {
@@ -444,8 +452,9 @@ class StaticThemeBrowserTests(unittest.TestCase):
                 })""")
                 for name in ("index.html", "profile.html"):
                     blocked.goto(origin + name)
-                    expect(blocked.locator("#theme")).to_have_value("auto")
-                    blocked.locator("#theme").select_option("light")
+                    expect(blocked.locator("#theme")).to_have_attribute("data-theme-value", "auto")
+                    blocked.locator("#theme").click()
+                    expect(blocked.locator("#theme")).to_have_attribute("data-theme-value", "light")
                     expect(blocked.locator("html")).to_have_css("color-scheme", "light")
             finally:
                 browser.close()
