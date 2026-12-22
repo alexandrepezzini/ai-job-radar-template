@@ -72,7 +72,7 @@ class JobsViewerBrowserTests(unittest.TestCase):
         self.page.goto(f'{ORIGIN}/jobs.html')
 
     @staticmethod
-    def job(title: str, company: str, fit: int, date: datetime) -> dict[str, object]:
+    def job(title: str, company: str, fit: int | float, date: datetime) -> dict[str, object]:
         return {'id': company, 'title': title, 'company': company, 'location': 'Remote',
                 'source': 'fixture', 'url': 'https://jobs.example.invalid/role', 'fit_percent': fit,
                 'salary_info': None, 'matched_at': date.isoformat()}
@@ -523,6 +523,73 @@ class JobsViewerBrowserTests(unittest.TestCase):
         for theme in ('light', 'dark'):
             self.page.locator('#theme').select_option(theme)
             self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+            violations = self.page.evaluate("""async () => (await axe.run('#job-results', {runOnly: {type: 'tag',
+                values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}})).violations.map(i => i.id)""")
+            self.assertEqual(violations, [])
+
+    def test_matched_and_missing_skills_and_unified_card_buttons(self) -> None:
+        from playwright.sync_api import expect
+
+        now = datetime.now(UTC)
+        self.jobs['matches'] = [
+            {
+                **self.job('Senior Engineer, Security Engineering', 'Techunting', 63.9, now),
+                'location': 'Remote - Latin America',
+                'source': 'LinkedIn',
+                'description_excerpt': '',
+                'matched_skills': ['SIEM', 'SOC', 'Incident Response'],
+                'missing_skills': ['Terraform', 'Kubernetes'],
+            },
+        ]
+        self.load()
+        card = self.page.locator('#job-results > li.job-card').first
+        expect(card.locator('.job-tags .job-tag-matched')).to_have_count(3)
+        expect(card.locator('.job-tags .job-tag-missing')).to_have_count(2)
+        expect(card.locator('.job-tags .job-tag-matched').first).to_contain_text('SIEM')
+        expect(card.locator('.job-tags .job-tag-missing').first).to_contain_text('Terraform')
+
+        # Verify localized aria-label cues for matched & missing chips (WCAG 1.4.1 non-color cue)
+        for locale, matched_lbl, missing_lbl in (
+            ('en-US', 'Matched skill: SIEM', 'Missing skill: Terraform'),
+            ('pt-BR', 'Habilidade compatível: SIEM', 'Habilidade faltante: Terraform'),
+            ('es-MX', 'Habilidad compatible: SIEM', 'Habilidad faltante: Terraform'),
+        ):
+            self.page.locator('#language').select_option(locale)
+            expect(card.locator('.job-tags .job-tag-matched').first).to_have_attribute('aria-label', matched_lbl)
+            expect(card.locator('.job-tags .job-tag-missing').first).to_have_attribute('aria-label', missing_lbl)
+
+        # Verify all 4 action controls have unified non-underlined button styling and identical secondary chrome
+        self.page.evaluate((ROOT / 'tests/vendor/axe-4.11.1.min.js').read_text(encoding='utf-8'))
+        for theme in ('light', 'dark'):
+            self.page.locator('#theme').select_option(theme)
+            styles = card.locator('.card-actions > *').evaluate_all("""nodes => nodes.map(node => {
+                const cs = getComputedStyle(node);
+                return {
+                    tag: node.tagName,
+                    deco: cs.textDecorationLine,
+                    color: cs.color,
+                    bg: cs.backgroundColor,
+                    border: cs.borderColor,
+                    weight: cs.fontWeight,
+                };
+            })""")
+            self.assertEqual(len(styles), 4)
+            for item in styles:
+                self.assertEqual(item['deco'], 'none', f'Unexpected underline on {item}')
+            # Secondary controls (Tailor button, Simulate button, Company link) must share identical button chrome
+            for sec in styles[2:]:
+                self.assertEqual(sec['color'], styles[1]['color'])
+                self.assertEqual(sec['bg'], styles[1]['bg'])
+                self.assertEqual(sec['border'], styles[1]['border'])
+                self.assertEqual(sec['weight'], styles[1]['weight'])
+            # Missing skills chip must be visually distinct from matched skill chip
+            chip_colors = card.evaluate("""node => {
+                const m = getComputedStyle(node.querySelector('.job-tag-matched'));
+                const g = getComputedStyle(node.querySelector('.job-tag-missing'));
+                return [m.backgroundColor, g.backgroundColor, m.color, g.color];
+            }""")
+            self.assertNotEqual(chip_colors[0], chip_colors[1])
+            self.assertNotEqual(chip_colors[2], chip_colors[3])
             violations = self.page.evaluate("""async () => (await axe.run('#job-results', {runOnly: {type: 'tag',
                 values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}})).violations.map(i => i.id)""")
             self.assertEqual(violations, [])

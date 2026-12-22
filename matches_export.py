@@ -35,6 +35,8 @@ class Match(TypedDict):
     salary_info: str | None
     matched_at: str
     description_excerpt: NotRequired[str]
+    matched_skills: NotRequired[list[str]]
+    missing_skills: NotRequired[list[str]]
     glassdoor_url: NotRequired[str | None]
     connection_names: NotRequired[list[str]]
     connection_count: NotRequired[int]
@@ -191,6 +193,27 @@ def job_description_excerpt(value: object) -> str:
     return ", ".join(list(matches)[:30])
 
 
+def clean_skill_labels(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for entry in value[:20]:
+        if not isinstance(entry, str):
+            continue
+        cleaned = entry.strip()
+        if not is_diagnostic_skill(cleaned):
+            continue
+        key = cleaned.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(cleaned)
+        if len(result) >= 10:
+            break
+    return result
+
+
 def _match(raw: Mapping[str, object], when: str) -> Match | None:
     key, score = raw.get("id"), raw.get("fit_percent")
     url = safe_posting_url(raw.get("url"))
@@ -209,6 +232,12 @@ def _match(raw: Mapping[str, object], when: str) -> Match | None:
     excerpt = job_description_excerpt(raw.get("description_excerpt"))
     if excerpt:
         result["description_excerpt"] = excerpt
+    matched_skills = clean_skill_labels(raw.get("matched_skills"))
+    if matched_skills:
+        result["matched_skills"] = matched_skills
+    missing_skills = clean_skill_labels(raw.get("missing_skills"))
+    if missing_skills:
+        result["missing_skills"] = missing_skills
     names = clean_connection_names(raw.get("connection_names"))
     count = raw.get("connection_count")
     if names and isinstance(count, int) and not isinstance(count, bool) and len(names) <= count <= 2**53 - 1:

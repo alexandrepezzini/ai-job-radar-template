@@ -193,3 +193,30 @@ class MatchesExportTests(unittest.TestCase):
                     run(export_local=True)
             profile.assert_not_called()
             self.assertFalse(self.path.exists())
+
+    def test_exports_sanitized_matched_and_missing_skills(self) -> None:
+        now = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+        row = {
+            "id": "a" * 64,
+            "title": "Senior Engineer, Security Engineering",
+            "company": "Techunting",
+            "location": "Remote - Latin America",
+            "source": "LinkedIn",
+            "url": "https://jobs.example.invalid/security-engineer",
+            "fit_percent": 63.9,
+            "salary_info": None,
+            "matched_at": now.isoformat(),
+            "matched_skills": ["SIEM", "SOC", "Incident Response", "SIEM", "<script>x</script>", ""],
+            "missing_skills": ["Terraform", "Kubernetes", "x" * 81, "bad\nline"],
+        }
+        write_matches(self.path, [row], now=now)
+        snapshot = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(snapshot["schema_version"], 1)
+        saved = snapshot["matches"][0]
+        self.assertEqual(saved.get("matched_skills"), ["SIEM", "SOC", "Incident Response"])
+        self.assertEqual(saved.get("missing_skills"), ["Terraform", "Kubernetes"])
+        reloaded = read_snapshot(self.path, "matches")
+        if reloaded is None:
+            self.fail("Expected matches snapshot to reload cleanly")
+        self.assertEqual(reloaded["matches"][0].get("matched_skills"), ["SIEM", "SOC", "Incident Response"])
+        self.assertEqual(reloaded["matches"][0].get("missing_skills"), ["Terraform", "Kubernetes"])

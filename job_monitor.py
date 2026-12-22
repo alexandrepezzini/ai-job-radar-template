@@ -2524,6 +2524,8 @@ def _export_matches(
             "source": posting.job.get("source"), "url": posting.url, "fit_percent": fit["fit_percent"],
             "salary_info": assess_salary(posting.description)[1], "matched_at": first_seen,
             "description_excerpt": job_description_excerpt(posting.description),
+            "matched_skills": list(fit.get("top_ats", ())),
+            "missing_skills": list(fit.get("missing", ())),
         })
     def details(company: str) -> tuple[int, list[str]]:
         names = _matching_connection_names(company, connection_names)
@@ -2710,6 +2712,8 @@ def _export_staged_matches(
             "salary_info": cand["salary_info"],
             "matched_at": first_seen or cand["matched_at"],
             "description_excerpt": cand["description_excerpt"],
+            "matched_skills": list(cand.get("top_ats", ())),
+            "missing_skills": list(cand.get("missing", ())),
         })
 
     funnel_raw = payload["funnel"]
