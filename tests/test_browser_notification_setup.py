@@ -355,7 +355,12 @@ class BrowserNotificationSetupTests(NotificationBrowserFixture):
         axe = (DOCS.parent / 'tests/vendor/axe-4.11.1.min.js').read_text()
         self.page.evaluate(axe)
         for theme in ('light', 'dark'):
-            self.page.locator('#theme').select_option(theme)
+            theme_btn = self.page.locator('#theme')
+            for _ in range(3):
+                if theme_btn.get_attribute('data-theme-value') == theme:
+                    break
+                theme_btn.click()
+            self.assertEqual(theme_btn.get_attribute('data-theme-value'), theme)
             self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
             violations = self.page.evaluate("""async () => (await axe.run('#notification-secrets', {
               runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}

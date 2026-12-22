@@ -299,7 +299,12 @@ class BrowserExportTests(unittest.TestCase):
                         page = context.new_page()
                         page.goto(f"{ORIGIN}/profile.html")
                         page.locator("#locale").select_option(locale)
-                        page.locator("#theme").select_option(theme)
+                        theme_btn = page.locator("#theme")
+                        for _ in range(3):
+                            if theme_btn.get_attribute("data-theme-value") == theme:
+                                break
+                            theme_btn.click()
+                        self.assertEqual(theme_btn.get_attribute("data-theme-value"), theme)
                         page.locator(".nav-shell-toggle").click()
                         expect(page.get_by_role("link", name=jobs, exact=True)).to_have_attribute("href", "jobs.html")
                         page.keyboard.press("Escape")

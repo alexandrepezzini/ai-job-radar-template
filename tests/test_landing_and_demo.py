@@ -126,12 +126,34 @@ class LandingAndDemoBrowserTests(unittest.TestCase):
             for width in (375, 1280):
                 page.set_viewport_size({"width": width, "height": 812})
                 for theme in ("light", "dark"):
-                    page.locator("#theme").select_option(theme)
+                    theme_btn = page.locator("#theme")
+                    for _ in range(3):
+                        if theme_btn.get_attribute("data-theme-value") == theme:
+                            break
+                        theme_btn.click()
+                    self.assertEqual(theme_btn.get_attribute("data-theme-value"), theme)
                     for locale, expected_h1 in headings.items():
                         with self.subTest(width=width, theme=theme, locale=locale):
                             page.locator("#locale").select_option(locale)
                             expect(page.locator("html")).to_have_attribute("lang", locale)
                             expect(page.locator("h1")).to_have_text(expected_h1)
+                            if width == 1280:
+                                header_metrics = page.evaluate("""() => {
+                                    const header = document.querySelector('header.nav-shell');
+                                    const brand = header.querySelector('.nav-shell-brand');
+                                    const links = [...header.querySelectorAll('#primary-navigation a')];
+                                    const cs = getComputedStyle(header);
+                                    return {
+                                        position: cs.position,
+                                        height: Math.round(header.getBoundingClientRect().height),
+                                        brandBg: getComputedStyle(brand).backgroundColor,
+                                        decos: links.map(a => getComputedStyle(a).textDecorationLine),
+                                    };
+                                }""")
+                                self.assertEqual(header_metrics["position"], "sticky")
+                                self.assertLessEqual(abs(header_metrics["height"] - 64), 4)
+                                self.assertEqual(header_metrics["brandBg"], "rgba(0, 0, 0, 0)")
+                                self.assertEqual(header_metrics["decos"], ["none", "none", "none", "none"])
                             self.assertTrue(
                                 page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
                                 f"Horizontal overflow on index.html ({width}px {theme} {locale})",
