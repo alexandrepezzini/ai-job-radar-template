@@ -196,7 +196,10 @@ async function auditCase({browser, state, dimensions, theme, lighthouse, pa11y, 
     };
     if (mode === 'navigation') {
       stage = 'Lighthouse navigation';
-      const result = await lighthouse.navigation(page, state.url, {flags});
+      let result = await lighthouse.navigation(page, state.url, {flags});
+      if (typeof result?.lhr?.categories?.performance?.score !== 'number') {
+        result = await lighthouse.navigation(page, state.url, {flags});
+      }
       results.push(`Lighthouse navigation ${checkLighthouse(result?.lhr, mode, dimensions, problems)}`);
       // Lighthouse ends navigation by clearing device metrics. Restore our explicit viewport for DOM audits.
       await page.setViewport(viewport);
@@ -395,6 +398,9 @@ async function main() {
       })),
     ];
     browser = await launchAuditBrowser(puppeteer, scratch);
+    const warmup = await browser.newPage();
+    await warmup.goto('about:blank', {waitUntil: 'load'});
+    await warmup.close();
     console.log(`UI quality audit: ${await browser.version()}, Lighthouse ${lighthouseVersion}, `
       + `Pa11y ${pa11yVersion}, axe-core 4.11.1`);
     let passed = 0;

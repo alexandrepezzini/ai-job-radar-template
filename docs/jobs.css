@@ -17,8 +17,11 @@
   --job-title: #0f2e52;
   --job-meta: #2b3f54;
   --job-tag-bg: #eaf2f9;
-  --job-tag-border: #8ea8c2;
-  --job-tag-ink: #13314f;
+  --job-tag-border: #7fa0be;
+  --job-tag-ink: #103252;
+  --job-missing-bg: #fce9eb;
+  --job-missing-border: #c96b7b;
+  --job-missing-ink: #7f1d2e;
   --job-salary-bg: #e6f5ee;
   --job-salary-border: #2e7d63;
   --job-salary-ink: #0b4a36;
@@ -27,6 +30,10 @@
   --job-ref-ink: #24347a;
   --job-meter-track: #d8e4ef;
   --job-meter-fill: linear-gradient(90deg, #0284c7, #059669);
+  --btn-sec-bg: #ffffff;
+  --btn-sec-border: #6c788b;
+  --btn-sec-ink: #192536;
+  --btn-sec-hover: #e8f1fb;
   font: 1rem/1.5 system-ui, sans-serif;
 }
 :root[data-theme='dark'] {
@@ -50,6 +57,9 @@
   --job-tag-bg: #193554;
   --job-tag-border: #3a6288;
   --job-tag-ink: #dff0ff;
+  --job-missing-bg: #411e27;
+  --job-missing-border: #b85a6c;
+  --job-missing-ink: #ffd5dc;
   --job-salary-bg: #123c33;
   --job-salary-border: #48b89b;
   --job-salary-ink: #c8faec;
@@ -58,6 +68,10 @@
   --job-ref-ink: #e0e8ff;
   --job-meter-track: #1d3957;
   --job-meter-fill: linear-gradient(90deg, #38bdf8, #4ade80);
+  --btn-sec-bg: #152b44;
+  --btn-sec-border: #6d8fb0;
+  --btn-sec-ink: #edf4fc;
+  --btn-sec-hover: #1e3a5a;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]), :root[data-theme='auto'] {
@@ -81,6 +95,9 @@
     --job-tag-bg: #193554;
     --job-tag-border: #3a6288;
     --job-tag-ink: #dff0ff;
+    --job-missing-bg: #411e27;
+    --job-missing-border: #b85a6c;
+    --job-missing-ink: #ffd5dc;
     --job-salary-bg: #123c33;
     --job-salary-border: #48b89b;
     --job-salary-ink: #c8faec;
@@ -89,6 +106,10 @@
     --job-ref-ink: #e0e8ff;
     --job-meter-track: #1d3957;
     --job-meter-fill: linear-gradient(90deg, #38bdf8, #4ade80);
+    --btn-sec-bg: #152b44;
+    --btn-sec-border: #6d8fb0;
+    --btn-sec-ink: #edf4fc;
+    --btn-sec-hover: #1e3a5a;
   }
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -187,6 +208,11 @@ fieldset { margin: 0; padding: .75rem; border: 1px solid var(--border); border-r
   font-weight: 600;
   line-height: 1.35;
 }
+.job-tags span.job-tag-missing {
+  background: var(--job-missing-bg);
+  border-color: var(--job-missing-border);
+  color: var(--job-missing-ink);
+}
 .job-tags span.job-tag-salary {
   background: var(--job-salary-bg);
   border-color: var(--job-salary-border);
@@ -222,12 +248,39 @@ progress.job-meter::-moz-progress-bar {
   border-radius: 999px;
 }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: .75rem; }
-.card-actions > a {
-  display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 24px; max-width: 100%;
-  padding: .35rem .65rem; border: 1px solid var(--border); border-radius: .45rem; background: var(--surface);
+.card-actions > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  max-width: 100%;
+  padding: .45rem .85rem;
+  border: 1px solid var(--btn-sec-border);
+  border-radius: .5rem;
+  background: var(--btn-sec-bg);
+  color: var(--btn-sec-ink);
+  font: inherit;
+  font-size: .92rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+}
+.card-actions > :is(a, button):hover {
+  background: var(--btn-sec-hover);
+  text-decoration: underline;
+  text-underline-offset: .18em;
 }
 .card-actions > a:first-child {
-  color: var(--surface); background: var(--accent); border-color: var(--accent); font-weight: 700;
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.card-actions > a:first-child:hover {
+  background: var(--accent);
+  text-decoration: underline;
 }
 #audit-results > section + section { margin-block-start: 1rem; }
 [id$='-status']:empty, .results:empty { margin: 0; }

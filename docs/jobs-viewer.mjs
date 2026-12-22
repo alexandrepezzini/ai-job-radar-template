@@ -52,6 +52,7 @@ const strings = {
     skills: 'Skill candidates', skill: 'Skill', none: 'No entries.', newTab: 'opens in a new tab', disclosed: 'Listed company',
     undisclosed_staffing: 'End employer may be undisclosed', glassdoor: 'Learn more about the company (Glassdoor)',
     companySearch: 'Learn more about the company (search)', connections: 'LinkedIn connections',
+    matchedSkill: 'Matched skill', missingSkill: 'Missing skill',
   },
   'pt-BR': {
     tailorAts: 'Adaptar currículo para ATS', simulateInterview: 'Simular entrevista', apply: 'Candidatar-se / Ver vaga',
@@ -94,6 +95,7 @@ const strings = {
     skills: 'Habilidades sugeridas', skill: 'Habilidade', none: 'Nenhum registro.', newTab: 'abre em uma nova aba', disclosed: 'Empresa anunciada',
     undisclosed_staffing: 'O empregador final pode não ter sido divulgado', glassdoor: 'Saiba mais sobre a empresa (Glassdoor)',
     companySearch: 'Saiba mais sobre a empresa (pesquisa)', connections: 'Conexões no LinkedIn',
+    matchedSkill: 'Habilidade compatível', missingSkill: 'Habilidade faltante',
   },
   'es-MX': {
     tailorAts: 'Adaptar currículum para ATS', simulateInterview: 'Simular entrevista', apply: 'Postularse / Ver vacante',
@@ -136,6 +138,7 @@ const strings = {
     skills: 'Habilidades sugeridas', skill: 'Habilidad', none: 'Sin registros.', newTab: 'abre en una pestaña nueva', disclosed: 'Empresa anunciada',
     undisclosed_staffing: 'Es posible que no se indique el empleador final', glassdoor: 'Conoce más sobre la empresa (Glassdoor)',
     companySearch: 'Conoce más sobre la empresa (búsqueda)', connections: 'Contactos de LinkedIn',
+    matchedSkill: 'Habilidad compatible', missingSkill: 'Habilidad faltante',
   },
 };
 
@@ -282,6 +285,22 @@ function parseDiagnostics(value) {
   return {stages, groups};
 }
 
+function parseSkillList(raw) {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 10) throw new ViewerError('invalidData');
+  const seen = new Set();
+  return raw.map(item => {
+    const label = text(item, 80);
+    if (label !== label.trim() || !/[\p{L}\p{N}]/u.test(label) || /[^\p{L}\p{N} +#.-]/u.test(label)) {
+      throw new ViewerError('invalidData');
+    }
+    const key = label.toLowerCase();
+    if (seen.has(key)) throw new ViewerError('invalidData');
+    seen.add(key);
+    return label;
+  });
+}
+
 function parseSnapshot(input, kind) {
   const data = fields(input);
   if (data.schema_version !== 1) throw new ViewerError('invalidData');
@@ -299,8 +318,11 @@ function parseSnapshot(input, kind) {
       const connectionNames = rawNames.map(name => text(name, 192));
       const connectionCount = row.connection_count === undefined ? 0 : count(row.connection_count);
       if (connectionNames.length > connectionCount) throw new ViewerError('invalidData');
+      const matchedSkills = parseSkillList(row.matched_skills);
+      const missingSkills = parseSkillList(row.missing_skills);
       return {title: text(row.title, 512), company,
         description_excerpt: row.description_excerpt === undefined ? '' : text(row.description_excerpt, 2000, true),
+        matchedSkills, missingSkills,
         location: text(row.location, 512, true),
         source: text(row.source, 512), url: jobURL(row.url), fit: row.fit_percent,
         salary: row.salary_info === null ? null : text(row.salary_info, 400, true), found: utc(row.matched_at),
@@ -546,24 +568,39 @@ function renderJobs() {
 
     card.append(top, heading, meta);
 
-    const skillTags = extractJobTags(job);
-    const hasTags = skillTags.length || job.salary || job.connectionNames.length;
+    const matchedSkills = Array.isArray(job.matchedSkills) && job.matchedSkills.length
+      ? job.matchedSkills
+      : extractJobTags(job);
+    const missingSkills = Array.isArray(job.missingSkills) ? job.missingSkills : [];
+    const hasTags = matchedSkills.length || missingSkills.length || job.salary || job.connectionNames.length;
     if (hasTags) {
       const tags = make('div');
       tags.className = 'job-tags';
-      for (const label of skillTags) {
-        const chip = make('span', label);
-        chip.className = 'job-tag-skill';
+      tags.setAttribute('role', 'list');
+      for (const label of matchedSkills) {
+        const chip = make('span', `✓ ${label}`);
+        chip.className = 'job-tag-matched';
+        chip.setAttribute('role', 'listitem');
+        chip.setAttribute('aria-label', `${t('matchedSkill')}: ${label}`);
+        tags.append(chip);
+      }
+      for (const label of missingSkills) {
+        const chip = make('span', `− ${label}`);
+        chip.className = 'job-tag-missing';
+        chip.setAttribute('role', 'listitem');
+        chip.setAttribute('aria-label', `${t('missingSkill')}: ${label}`);
         tags.append(chip);
       }
       if (job.salary) {
         const sal = make('span', `${t('salary')}: ${job.salary}`);
         sal.className = 'job-tag-salary';
+        sal.setAttribute('role', 'listitem');
         tags.append(sal);
       }
       if (job.connectionNames.length) {
         const ref = make('span');
         ref.className = 'job-tag-referral';
+        ref.setAttribute('role', 'listitem');
         ref.textContent = `${t('connections')} (${number.format(job.connectionCount)}): ${job.connectionNames.join(', ')}`;
         tags.append(ref);
       }
@@ -577,6 +614,7 @@ function renderJobs() {
     meter.setAttribute('aria-hidden', 'true');
     card.append(meter);
 
+    const atsExcerpt = job.description_excerpt || [...matchedSkills, ...missingSkills].join(', ');
     const actions = make('div');
     actions.className = 'card-actions';
     appendLink(actions, t('apply'), job.url);
@@ -584,8 +622,8 @@ function renderJobs() {
     tailor.type = 'button';
     tailor.addEventListener('click', () => {
       try {
-        const {title, company, description_excerpt} = job;
-        sessionStorage.setItem('ats-job-context', JSON.stringify({title, company, description_excerpt}));
+        const {title, company} = job;
+        sessionStorage.setItem('ats-job-context', JSON.stringify({title, company, description_excerpt: atsExcerpt}));
       } catch {
         // The optimizer supports manual entry when storage is unavailable.
       }
@@ -596,10 +634,10 @@ function renderJobs() {
     simulate.type = 'button';
     simulate.addEventListener('click', () => {
       try {
-        const {title, company, description_excerpt} = job;
+        const {title, company} = job;
         sessionStorage.setItem(
           'ats-job-context',
-          JSON.stringify({title, company, description_excerpt, intent: 'simulate'}),
+          JSON.stringify({title, company, description_excerpt: atsExcerpt, intent: 'simulate'}),
         );
       } catch {
         // The simulator supports manual entry when storage is unavailable.
